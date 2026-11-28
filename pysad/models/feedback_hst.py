@@ -143,7 +143,7 @@ class FeedbackHST(BaseModel):
         >>> # Prequential evaluation with simulated feedback
         >>> for i, x in enumerate(X):
         ...     score = model.score_partial(x)
-        ...     model.fit_partial(x)
+        ...     _ = model.fit_partial(x)
         ...     if model.should_query() and i < 10:  # Simulate human feedback
         ...         label = 1 if np.random.rand() < 0.1 else 0
         ...         model.provide_feedback(x, label)

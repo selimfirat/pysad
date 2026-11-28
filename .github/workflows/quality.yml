@@ -1,0 +1,85 @@
+name: quality
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - "pysad/**"
+      - "pyproject.toml"
+      - ".github/workflows/quality.yml"
+  pull_request:
+    paths:
+      - "pysad/**"
+      - "pyproject.toml"
+      - ".github/workflows/quality.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: "pyproject.toml"
+          cache-suffix: quality-312
+          prune-cache: true
+
+      - name: Install package and static quality tools
+        run: uv pip install --system --group runtime --group mcp --group test -e . "deptry==0.25.1" "ty==0.0.112" "griffe==2.4.1" "licensecheck==2026.0.8"
+
+      - name: Check dependency hygiene (deptry)
+        run: deptry .
+
+      - name: Check runtime dependency licenses (licensecheck)
+        run: licensecheck --format markdown --zero
+
+      - name: Type-check with ty
+        run: ty check pysad
+
+      - name: Run docstring doctests
+        run: python -m pytest --doctest-modules pysad -q
+
+      - name: Check public API compatibility (griffe)
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          git fetch --depth=50 origin "$BASE_REF"
+          set +e
+          output=$(griffe check pysad -a "origin/$BASE_REF" 2>&1)
+          rc=$?
+          set -e
+          {
+            echo "### Public API Check (griffe)"
+            echo '```'
+            printf '%s\n' "${output:-No public API changes detected.}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          breaking_re='^[a-z]+(\([^)]*\))?!:'
+          if [ "$rc" -ne 0 ]; then
+            if [[ "$PR_TITLE" =~ $breaking_re ]]; then
+              echo "Breaking API change allowed by conventional PR title."
+              exit 0
+            fi
+            printf '%s\n' "$output" >&2
+            exit "$rc"
+          fi

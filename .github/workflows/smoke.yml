@@ -43,17 +43,23 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true
           cache-dependency-glob: "pyproject.toml"
           cache-suffix: smoke-${{ matrix.extra }}
           prune-cache: true
 
-      - name: Build the core wheel
+      - name: Build distribution archives
         run: |
           rm -rf dist
-          uv build --wheel --out-dir dist
+          uv build --out-dir dist
+
+      - name: Validate wheel contents and package metadata
+        if: matrix.extra == ''
+        run: |
+          uvx check-wheel-contents==0.6.3 dist/*.whl
+          uvx twine==7.0.0 check --strict dist/*
 
       - name: Create a clean environment
         run: python -m venv .venv
@@ -75,11 +81,13 @@ jobs:
           . .venv/bin/activate
           python - <<'PY'
           import os
+          from pathlib import Path
 
           import numpy as np
 
           import pysad
           assert pysad.__version__
+          assert (Path(pysad.__file__).parent / "py.typed").is_file(), "py.typed missing from installed wheel"
 
           from pysad.models import HalfSpaceTrees, LODA, xStream
           from pysad.transform.ensemble import AverageScoreEnsembler

@@ -97,7 +97,7 @@ class ApproxStorm(BaseModel):
 
         return self
 
-    def _neighbors(self, X: NDArray[np.float64]) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    def _neighbors(self, X: NDArray[np.float64]) -> tuple[NDArray[np.intp], NDArray[np.bool_]]:
         """Returns the kept slots, except the slot of the next instance, and which of them are neighbors of X."""
         kept = np.flatnonzero(self.kept_)
         kept = kept[kept != self._next]

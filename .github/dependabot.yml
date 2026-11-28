@@ -65,3 +65,17 @@ updates:
       build-tools:
         patterns:
           - "*"
+
+  # Rust crate dependencies for the optional pysad_kernels extension.
+  - package-ecosystem: "cargo"
+    directory: "/rust"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    cooldown:
+      default-days: 7
+    labels:
+      - "dependencies"
+      - "rust"
+    commit-message:
+      prefix: "build"

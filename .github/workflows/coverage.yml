@@ -23,12 +23,15 @@ on:
       - ".github/workflows/lint-workflows.yml"
       - ".github/workflows/pr-labels.yml"
       - ".github/workflows/publish.yml"
+      - ".github/workflows/quality.yml"
       - ".github/workflows/scorecard.yml"
       - ".github/workflows/stale.yml"
       - ".github/workflows/weekly.yml"
       - ".clusterfuzzlite/**"
       - ".github/workflows/cflite.yml"
       - "fuzz/**"
+      - "_typos.toml"
+      - "lychee.toml"
   pull_request:
     paths-ignore:
       - "docs/**"
@@ -50,12 +53,15 @@ on:
       - ".github/workflows/lint-workflows.yml"
       - ".github/workflows/pr-labels.yml"
       - ".github/workflows/publish.yml"
+      - ".github/workflows/quality.yml"
       - ".github/workflows/scorecard.yml"
       - ".github/workflows/stale.yml"
       - ".github/workflows/weekly.yml"
       - ".clusterfuzzlite/**"
       - ".github/workflows/cflite.yml"
       - "fuzz/**"
+      - "_typos.toml"
+      - "lychee.toml"
 
 permissions:
   contents: read
@@ -127,7 +133,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true
           cache-dependency-glob: "pyproject.toml"
@@ -163,7 +169,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true
           cache-dependency-glob: "pyproject.toml"
@@ -189,7 +195,7 @@ jobs:
       - name: Upload to Qlty
         # Forked PRs get no OIDC token, so upload only from this repo.
         if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
-        uses: qltysh/qlty-action/coverage@0ff2178667bf8eb28ed0013a7ef54857a24d4056 # v2.7.0
+        uses: qltysh/qlty-action/coverage@a46e29cfd54065ae8a2c6b1fd3446aed1b1a4257 # v2.8.0
         with:
           oidc: true
           files: coverage.lcov
@@ -218,7 +224,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python }}
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true
           cache-dependency-glob: "pyproject.toml"
@@ -288,7 +294,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true
           cache-dependency-glob: "pyproject.toml"
@@ -329,7 +335,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true
           cache-dependency-glob: "pyproject.toml"
@@ -375,7 +381,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true
           cache-dependency-glob: "pyproject.toml"

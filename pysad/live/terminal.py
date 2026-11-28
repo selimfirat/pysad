@@ -90,6 +90,61 @@ class StreamState:
     calibrator_name: str = "Calibrator"
 
 
+@dataclass
+class DashboardUpdate:
+    """Data for a single dashboard update step."""
+
+    feature_vector: NDArray[Any]
+    score: float
+    calibrated_score: float
+    lower_bound: float | None = None
+    upper_bound: float | None = None
+    alert: bool = False
+    label: int | None = None
+
+
+@dataclass
+class DashboardMetadata:
+    """Metadata for the dashboard display."""
+
+    detector_name: str
+    calibrator_name: str
+    threshold: float
+    feature_names: list[str] | None = None
+
+
+@dataclass
+class CSVStreamConfig:
+    """Configuration for CSV stream parsing."""
+
+    delimiter: str = ","
+    has_header: bool = True
+    feature_columns: tuple[int, ...] | None = None
+    label_column: int | None = None
+    target_column: str | int | None = None
+    timestamp_column: str | int | None = None
+
+
+@dataclass
+class CSVLayout:
+    """CSV layout information from header row."""
+
+    header: list[str] | None
+    width: int | None
+    has_header: bool
+
+
+@dataclass
+class CSVStreamParams:
+    """Parameters for CSV streaming."""
+
+    source: str
+    max_points: int | None
+    delimiter: str
+    has_header: bool
+    kwargs: dict[str, Any]
+
+
 class TerminalDashboard:
     """Live terminal dashboard for streaming anomaly detection."""
 
@@ -124,6 +179,7 @@ class TerminalDashboard:
         self,
         values: list[float],
         width: int,
+        *,
         color: str = WHITE,
         reference: float | None = None,
     ) -> str:
@@ -131,37 +187,48 @@ class TerminalDashboard:
         if not values:
             return " " * width
 
-        # Take the last `width` values
-        recent = values[-width:]
+        recent = self._get_recent_values(values, width)
         if len(recent) < 2:
-            return " " * (width - len(recent)) + "●" * len(recent)
+            return self._render_single_points(recent, width)
 
-        min_val = min(recent)
-        max_val = max(recent)
+        min_val, max_val = self._get_value_range(recent)
+        spark_str = self._build_spark_string(recent, min_val, max_val)
+
+        # Reference parameter kept for API compatibility; not rendered inline
+        _ = reference
+
+        return f"{color}{spark_str}{RESET}"
+
+    def _get_recent_values(self, values: list[float], width: int) -> list[float]:
+        """Get the most recent values up to width."""
+        return values[-width:]
+
+    def _render_single_points(self, recent: list[float], width: int) -> str:
+        """Render sparkline for 0 or 1 data points."""
+        return " " * (width - len(recent)) + "●" * len(recent)
+
+    def _get_value_range(self, values: list[float]) -> tuple[float, float]:
+        """Get min and max values with a minimum span."""
+        min_val = min(values)
+        max_val = max(values)
         if max_val == min_val:
             max_val = min_val + 1e-6
+        return min_val, max_val
 
-        # Sparkline characters (8 levels)
+    def _build_spark_string(self, values: list[float], min_val: float, max_val: float) -> str:
+        """Build the sparkline string from normalized values."""
         sparks = " ▁▂▃▄▅▆▇█"
         num_levels = len(sparks) - 1
+        span = max_val - min_val
 
         result = []
-        for v in recent:
-            normalized = (v - min_val) / (max_val - min_val)
+        for v in values:
+            normalized = (v - min_val) / span
             level = int(normalized * num_levels)
             level = max(0, min(level, num_levels))
             result.append(sparks[level])
 
-        spark_str = "".join(result)
-
-        # Add reference line marker if provided
-        if reference is not None and min_val <= reference <= max_val:
-            ref_level = int(((reference - min_val) / (max_val - min_val)) * num_levels)
-            ref_level = max(0, min(ref_level, num_levels))
-            # We can't easily mark the reference in a single-line sparkline,
-            # so we'll just note it in the label
-
-        return f"{color}{spark_str}{RESET}"
+        return "".join(result)
 
     def _render_score_bar(self, score: float, threshold: float, width: int = 30) -> str:
         """Render a horizontal bar for the current score."""
@@ -210,47 +277,75 @@ class TerminalDashboard:
             return ""
 
         recent_lower = self.state.lower_bounds[-width:]
-        recent_upper = self.state.upper_bounds[-width:]
-        recent_scores = self.state.calibrated_scores[-width:]
         if len(recent_lower) < 2:
             return ""
 
+        upper_line, lower_line = self._build_ribbon_lines(width)
+
+        return f"{''.join(upper_line)}\n{''.join(lower_line)}"
+
+    def _get_ribbon_range(
+        self,
+        recent_lower: list[float],
+        recent_upper: list[float],
+        recent_scores: list[float],
+    ) -> tuple[float, float, float]:
+        """Get min, max, and span for ribbon rendering."""
         min_val = min(min(recent_lower), min(recent_scores))
         max_val = max(max(recent_upper), max(recent_scores))
         span = max_val - min_val if max_val != min_val else 1e-6
+        return min_val, max_val, span
+
+    def _build_ribbon_lines(self, width: int) -> tuple[list[str], list[str]]:
+        """Build upper and lower ribbon lines from state."""
+        recent_lower = self.state.lower_bounds[-width:]
+        recent_upper = self.state.upper_bounds[-width:]
+        recent_scores = self.state.calibrated_scores[-width:]
+        min_val, _, span = self._get_ribbon_range(recent_lower, recent_upper, recent_scores)
 
         upper_line: list[str] = []
         lower_line: list[str] = []
-        for i in range(len(recent_lower)):
+        for i, (low, up) in enumerate(zip(recent_lower, recent_upper, strict=False)):
             s_val = recent_scores[i] if i < len(recent_scores) else 0
-            u_pos = self._norm_pos(recent_upper[i], min_val, span, width)
-            l_pos = self._norm_pos(recent_lower[i], min_val, span, width)
+            u_pos = self._norm_pos(up, min_val, span, width)
+            l_pos = self._norm_pos(low, min_val, span, width)
             s_pos = self._norm_pos(s_val, min_val, span, width)
             u_char, l_char = self._ribbon_chars(l_pos, u_pos, s_pos, width)
             upper_line.append(u_char)
             lower_line.append(l_char)
-
-        return f"{''.join(upper_line)}\n{''.join(lower_line)}"
+        return upper_line, lower_line
 
     def _build_header_box(self) -> str:
         """Build the bordered ANSI header box for the terminal dashboard."""
         cfg = self.config
         state = self.state
-        plain_header = (
+        plain_header = self._build_plain_header(state)
+        colored_header = self._build_colored_header(state)
+        box_width = max(cfg.width, len(plain_header) + 4)
+        border = "═" * (box_width - 2)
+        pad = " " * (box_width - 4 - len(plain_header))
+        return self._format_header_box(colored_header, pad, border)
+
+    def _build_plain_header(self, state: StreamState) -> str:
+        """Build the plain text header for width calculation."""
+        return (
             f"PySAD Live Anomaly Detection │ "
             f"{state.detector_name} + {state.calibrator_name} │ "
             f"Step: {state.step} │ "
             f"Threshold: {state.threshold:.3f}"
         )
-        colored_header = (
+
+    def _build_colored_header(self, state: StreamState) -> str:
+        """Build the ANSI-colored header."""
+        return (
             f"{BRIGHT_CYAN}PySAD Live Anomaly Detection{RESET} │ "
             f"{CYAN}{state.detector_name}{RESET} + {CYAN}{state.calibrator_name}{RESET} │ "
             f"{YELLOW}Step: {state.step}{RESET} │ "
             f"{RED}Threshold: {state.threshold:.3f}{RESET}"
         )
-        box_width = max(cfg.width, len(plain_header) + 4)
-        pad = " " * (box_width - 4 - len(plain_header))
-        border = "═" * (box_width - 2)
+
+    def _format_header_box(self, colored_header: str, pad: str, border: str) -> str:
+        """Format the header box with borders."""
         return (
             f"{BRIGHT_WHITE}╔{border}╗{RESET}\n"
             f"{BRIGHT_WHITE}║{RESET} {colored_header}{pad} {BRIGHT_WHITE}║{RESET}\n"
@@ -273,7 +368,7 @@ class TerminalDashboard:
             )
             feat_vals = [v[feat_idx] for v in state.feature_values]
             color = FEATURE_COLORS[feat_idx % len(FEATURE_COLORS)]
-            spark = self._render_sparkline(feat_vals, cfg.width - 20, color)
+            spark = self._render_sparkline(feat_vals, cfg.width - 20, color=color)
             lines.append(f"  {color}{feat_name:<16}{RESET} {spark} {feat_vals[-1]:>8.3f}")
         return lines
 
@@ -323,63 +418,108 @@ class TerminalDashboard:
 
         cfg = self.config
         state = self.state
+        lines = self._build_all_lines(cfg, state)
+
+        self._write("\n".join(lines) + "\n")
+        self._lines_rendered = len(lines)
+
+    def _build_all_lines(self, cfg: TerminalConfig, state: StreamState) -> list[str]:
+        """Build all dashboard lines."""
         lines = [self._build_header_box()]
         lines.extend(self._build_feature_lines())
         lines.append(f"  {DIM_COLOR}{'─' * (cfg.width - 4)}{RESET}")
         lines.extend(self._build_score_lines())
+        lines.extend(self._build_history_lines(cfg, state))
+        lines.append(self._build_footer_line(state))
+        return lines
 
+    def _build_history_lines(self, cfg: TerminalConfig, state: StreamState) -> list[str]:
+        """Build history lines for alerts and labels."""
+        lines: list[str] = []
         if state.alerts:
             lines.append(self._build_history_line("Alerts:", YELLOW, state.alerts, "🔴"))
         if cfg.show_labels and state.labels:
             lines.append(
                 self._build_history_line("Labels:", GREEN, [lab == 1 for lab in state.labels], "🟢")
             )
+        return lines
 
+    def _build_footer_line(self, state: StreamState) -> str:
+        """Build the footer line with stats."""
         elapsed = time.time() - getattr(self, "_start_time", time.time())
         rate = state.step / elapsed if elapsed > 0 else 0
-        lines.append(
+        return (
             f"  {DIM_COLOR}Points: {state.step} │ Rate: {rate:.1f} pts/s │ "
             f"Alerts: {sum(state.alerts)} │ "
             f"Press Ctrl+C to stop{RESET}"
         )
 
-        self._write("\n".join(lines) + "\n")
-        self._lines_rendered = len(lines)
-
     def update(
         self,
-        feature_vector: NDArray[Any],
-        score: float,
-        calibrated_score: float,
+        feature_vector: NDArray[Any] | DashboardUpdate,
+        *,
+        score: float | None = None,
+        calibrated_score: float | None = None,
         lower_bound: float | None = None,
         upper_bound: float | None = None,
         alert: bool = False,
         label: int | None = None,
     ) -> None:
-        """Update the dashboard with a new data point."""
+        """Update the dashboard with a new data point.
+
+        Args:
+            feature_vector: Feature array or a DashboardUpdate object.
+            score: Raw anomaly score (ignored if feature_vector is DashboardUpdate).
+            calibrated_score: Calibrated anomaly score (ignored if feature_vector is DashboardUpdate).
+            lower_bound: Lower conformal bound.
+            upper_bound: Upper conformal bound.
+            alert: Whether this point triggered an alert.
+            label: Ground truth label if available.
+        """
+        if isinstance(feature_vector, DashboardUpdate):
+            update = feature_vector
+        else:
+            update = DashboardUpdate(
+                feature_vector=feature_vector,
+                score=score if score is not None else 0.0,
+                calibrated_score=calibrated_score if calibrated_score is not None else 0.0,
+                lower_bound=lower_bound,
+                upper_bound=upper_bound,
+                alert=alert,
+                label=label,
+            )
+        self._apply_update(update)
+        self.render()
+
+    def _apply_update(self, update: DashboardUpdate) -> None:
+        """Apply a dashboard update to the internal state."""
         state = self.state
 
         # Initialize feature names if first update
-        if not state.feature_names and len(feature_vector) > 0:
-            state.feature_names = [f"sensor_{i + 1}" for i in range(len(feature_vector))]
+        if not state.feature_names and len(update.feature_vector) > 0:
+            state.feature_names = [f"sensor_{i + 1}" for i in range(len(update.feature_vector))]
 
         state.step += 1
-        state.feature_values.append(feature_vector.tolist())
-        state.scores.append(score)
-        state.calibrated_scores.append(calibrated_score)
+        state.feature_values.append(update.feature_vector.tolist())
+        state.scores.append(update.score)
+        state.calibrated_scores.append(update.calibrated_score)
 
-        if lower_bound is not None:
-            state.lower_bounds.append(lower_bound)
-        if upper_bound is not None:
-            state.upper_bounds.append(upper_bound)
+        if update.lower_bound is not None:
+            state.lower_bounds.append(update.lower_bound)
+        if update.upper_bound is not None:
+            state.upper_bounds.append(update.upper_bound)
 
-        state.alerts.append(alert)
-        if label is not None:
-            state.labels.append(label)
+        state.alerts.append(update.alert)
+        if update.label is not None:
+            state.labels.append(update.label)
 
         # Trim history
+        self._trim_history(state)
+
+    def _trim_history(self, state: StreamState) -> None:
+        """Trim all history lists to the configured maximum length."""
         max_hist = self.config.history_length
-        for attr in [
+        for attr in (
             "feature_values",
             "scores",
             "calibrated_scores",
@@ -387,26 +527,41 @@ class TerminalDashboard:
             "upper_bounds",
             "alerts",
             "labels",
-        ]:
+        ):
             lst = getattr(state, attr)
             if len(lst) > max_hist:
                 setattr(state, attr, lst[-max_hist:])
 
-        self.render()
-
     def set_metadata(
         self,
-        detector_name: str,
-        calibrator_name: str,
-        threshold: float,
+        detector_name: str | DashboardMetadata,
+        calibrator_name: str | None = None,
+        *,
+        threshold: float | None = None,
         feature_names: list[str] | None = None,
     ) -> None:
-        """Set metadata for the dashboard."""
-        self.state.detector_name = detector_name
-        self.state.calibrator_name = calibrator_name
-        self.state.threshold = threshold
-        if feature_names:
-            self.state.feature_names = feature_names
+        """Set metadata for the dashboard.
+
+        Args:
+            detector_name: Detector name or a DashboardMetadata object.
+            calibrator_name: Calibrator name (ignored if detector_name is DashboardMetadata).
+            threshold: Alert threshold (ignored if detector_name is DashboardMetadata).
+            feature_names: Optional feature names (ignored if detector_name is DashboardMetadata).
+        """
+        if isinstance(detector_name, DashboardMetadata):
+            meta = detector_name
+        else:
+            meta = DashboardMetadata(
+                detector_name=detector_name,
+                calibrator_name=calibrator_name or "",
+                threshold=threshold or 0.95,
+                feature_names=feature_names,
+            )
+        self.state.detector_name = meta.detector_name
+        self.state.calibrator_name = meta.calibrator_name
+        self.state.threshold = meta.threshold
+        if meta.feature_names:
+            self.state.feature_names = meta.feature_names
 
     def start_timer(self) -> None:
         """Start the timing for rate calculation."""
@@ -461,58 +616,103 @@ def _parse_csv_col_spec(
     width: int | None,
 ) -> int:
     """Resolve a CSV column name or integer index into a validated 0-based column index."""
-    if isinstance(spec, int):
-        idx = spec
-    elif has_header and header is not None and spec in header:
-        idx = header.index(spec)
-    elif spec.strip().isdigit():
-        idx = int(spec.strip())
-    elif not has_header:
-        raise ValueError(f"CSV column name {spec!r} requires has_header=True.")
-    else:
-        raise ValueError(f"Unknown CSV column {spec!r}; header columns are {header!r}.")
-
-    if idx < 0 or (width is not None and idx >= width):
-        raise ValueError(f"CSV column index {idx} is out of range for width {width}.")
+    idx = _resolve_column_index(spec, header, has_header)
+    _validate_column_index(idx, width)
     return idx
 
 
-def _peek_csv_layout(
-    source: str, delimiter: str, has_header: bool
-) -> tuple[list[str] | None, int | None]:
+def _resolve_column_index(spec: str | int, header: list[str] | None, has_header: bool) -> int:
+    """Resolve a column specification to an index."""
+    if isinstance(spec, int):
+        return spec
+    if has_header and header is not None and spec in header:
+        return header.index(spec)
+    if spec.strip().isdigit():
+        return int(spec.strip())
+    if not has_header:
+        raise ValueError(f"CSV column name {spec!r} requires has_header=True.")
+    raise ValueError(f"Unknown CSV column {spec!r}; header columns are {header!r}.")
+
+
+def _validate_column_index(idx: int, width: int | None) -> None:
+    """Validate that a column index is within bounds."""
+    if idx < 0 or (width is not None and idx >= width):
+        raise ValueError(f"CSV column index {idx} is out of range for width {width}.")
+
+
+def _peek_csv_layout(source: str, delimiter: str, has_header: bool) -> CSVLayout:
     """Read header names (if `has_header`) and column width from the first CSV row."""
     with open(source, encoding="utf-8", newline="") as f:
         first_row = next(csv.reader(f, delimiter=delimiter), None)
     if first_row is None:
-        return None, None
-    return (first_row if has_header else None), len(first_row)
+        return CSVLayout(header=None, width=None, has_header=has_header)
+    return CSVLayout(
+        header=first_row if has_header else None,
+        width=len(first_row),
+        has_header=has_header,
+    )
 
 
 def _resolve_csv_columns(
     source: str,
     delimiter: str,
     has_header: bool,
-    kwargs: dict[str, Any],
+    config: CSVStreamConfig,
 ) -> tuple[Any, int | None]:
     """Resolve `target_column` and `timestamp_column` CLI options into CSVStreamer indices."""
-    feature_columns = kwargs.pop("feature_columns", None)
-    label_column = kwargs.pop("label_column", None)
-    target_column = kwargs.pop("target_column", None)
-    timestamp_column = kwargs.pop("timestamp_column", None)
+    if config.target_column is None and config.timestamp_column is None:
+        return config.feature_columns, config.label_column
 
-    if target_column is None and timestamp_column is None:
-        return feature_columns, label_column
-
-    header, width = _peek_csv_layout(source, delimiter, has_header)
-    if label_column is None and target_column is not None:
-        label_column = _parse_csv_col_spec(target_column, header, has_header, width)
-
-    if timestamp_column is not None:
-        ts_idx = _parse_csv_col_spec(timestamp_column, header, has_header, width)
-        if feature_columns is None and width is not None:
-            feature_columns = tuple(i for i in range(width) if i not in (label_column, ts_idx))
+    layout = _peek_csv_layout(source, delimiter, has_header)
+    label_column = _resolve_label_column(config, layout)
+    feature_columns = _resolve_feature_columns(config, layout, label_column)
 
     return feature_columns, label_column
+
+
+def _build_csv_config(kwargs: dict[str, Any]) -> CSVStreamConfig:
+    """Build CSVStreamConfig from kwargs."""
+    return CSVStreamConfig(
+        feature_columns=kwargs.pop("feature_columns", None),
+        label_column=kwargs.pop("label_column", None),
+        target_column=kwargs.pop("target_column", None),
+        timestamp_column=kwargs.pop("timestamp_column", None),
+    )
+
+
+def _resolve_label_column(config: CSVStreamConfig, layout: CSVLayout) -> int | None:
+    """Resolve the label column from target_column if needed."""
+    if config.label_column is not None or config.target_column is None:
+        return config.label_column
+    return _parse_csv_col_spec(config.target_column, layout.header, layout.has_header, layout.width)
+
+
+def _resolve_feature_columns(
+    config: CSVStreamConfig, layout: CSVLayout, label_column: int | None
+) -> tuple[int, ...] | None:
+    """Resolve feature columns, excluding timestamp and label columns."""
+    if config.timestamp_column is None:
+        return config.feature_columns
+
+    ts_idx = _parse_csv_col_spec(
+        config.timestamp_column, layout.header, layout.has_header, layout.width
+    )
+    if config.feature_columns is not None or layout.width is None:
+        return config.feature_columns
+
+    return _compute_feature_columns(layout.width, ts_idx, label_column)
+
+
+def _compute_feature_columns(
+    width: int | None, ts_idx: int, label_column: int | None
+) -> tuple[int, ...] | None:
+    """Compute feature column indices excluding timestamp and label."""
+    if width is None:
+        return None
+    excluded = {ts_idx}
+    if label_column is not None:
+        excluded.add(label_column)
+    return tuple(i for i in range(width) if i not in excluded)
 
 
 def _iter_csv_items(
@@ -535,24 +735,21 @@ def _iter_csv_items(
         count += 1
 
 
-def _stream_csv(
-    source: str,
-    max_points: int | None,
-    delimiter: str,
-    has_header: bool,
-    kwargs: dict[str, Any],
-) -> Iterator[tuple[NDArray[Any], int | None]]:
+def _stream_csv(params: CSVStreamParams) -> Iterator[tuple[NDArray[Any], int | None]]:
     """Yield `(x, label)` pairs from a local CSV file."""
     from pysad.utils import CSVStreamer
 
-    feature_columns, label_column = _resolve_csv_columns(source, delimiter, has_header, kwargs)
+    config = _build_csv_config(params.kwargs)
+    feature_columns, label_column = _resolve_csv_columns(
+        params.source, params.delimiter, params.has_header, config
+    )
     csv_streamer = CSVStreamer(
         feature_columns=feature_columns,
         label_column=label_column,
-        delimiter=delimiter,
-        has_header=has_header,
+        delimiter=params.delimiter,
+        has_header=params.has_header,
     )
-    return _iter_csv_items(csv_streamer, source, max_points)
+    return _iter_csv_items(csv_streamer, params.source, params.max_points)
 
 
 def create_data_stream(
@@ -574,7 +771,14 @@ def create_data_stream(
         dataset_file, drop_ts = _DATASET_STREAMS[source]
         return _stream_remote_dataset(dataset_file, drop_ts, max_points)
     if source.endswith(".csv"):
-        return _stream_csv(source, max_points, delimiter, has_header, kwargs)
+        params = CSVStreamParams(
+            source=source,
+            max_points=max_points,
+            delimiter=delimiter,
+            has_header=has_header,
+            kwargs=kwargs,
+        )
+        return _stream_csv(params)
     raise ValueError(f"Unknown data source: {source}")
 
 
@@ -598,6 +802,22 @@ def compute_feature_bounds(
     return np.min(arr, axis=0), np.max(arr, axis=0)
 
 
+_DETECTOR_REGISTRY: dict[str, tuple[str, str]] = {
+    "loda": ("pysad.models", "LODA"),
+    "half_space_trees": ("pysad.models", "HalfSpaceTrees"),
+    "rs_hash": ("pysad.models", "RSHash"),
+    "local_outlier_probability": ("pysad.models", "LocalOutlierProbability"),
+    "robust_random_cut_forest": ("pysad.models", "RobustRandomCutForest"),
+    "knncad": ("pysad.models", "KNNCAD"),
+    "smart_sifter": ("pysad.models", "SmartSifter"),
+    "seasonal_hybrid_esd": ("pysad.models", "SeasonalHybridESD"),
+    "xstream": ("pysad.models", "xStream"),
+    "median_absolute_deviation": ("pysad.models", "MedianAbsoluteDeviation"),
+}
+
+_DETECTORS_NEEDING_BOUNDS = {"half_space_trees", "rs_hash"}
+
+
 def get_detector(
     name: str,
     feature_mins: NDArray[Any] | None = None,
@@ -615,37 +835,47 @@ def get_detector(
     Returns:
         Detector instance.
     """
-    detectors = {
-        "loda": ("pysad.models", "LODA"),
-        "half_space_trees": ("pysad.models", "HalfSpaceTrees"),
-        "rs_hash": ("pysad.models", "RSHash"),
-        "local_outlier_probability": ("pysad.models", "LocalOutlierProbability"),
-        "robust_random_cut_forest": ("pysad.models", "RobustRandomCutForest"),
-        "knncad": ("pysad.models", "KNNCAD"),
-        "smart_sifter": ("pysad.models", "SmartSifter"),
-        "seasonal_hybrid_esd": ("pysad.models", "SeasonalHybridESD"),
-        "xstream": ("pysad.models", "xStream"),
-        "median_absolute_deviation": ("pysad.models", "MedianAbsoluteDeviation"),
-    }
+    name_lower = _normalize_name(name)
+    _validate_detector(name_lower)
 
-    name_lower = name.lower().replace("-", "_")
-    if name_lower not in detectors:
-        raise ValueError(f"Unknown detector: {name}. Available: {list(detectors.keys())}")
+    module_name, class_name = _DETECTOR_REGISTRY[name_lower]
+    detector_class = _import_detector_class(module_name, class_name)
 
-    module_name, class_name = detectors[name_lower]
-    module = __import__(module_name, fromlist=[class_name])
-    detector_class = getattr(module, class_name)
-
-    # Inject feature bounds for detectors that require them
-    if name_lower in ("half_space_trees", "rs_hash"):
-        if feature_mins is not None and feature_maxes is not None:
-            kwargs.setdefault("feature_mins", feature_mins)
-            kwargs.setdefault("feature_maxes", feature_maxes)
+    _inject_feature_bounds(name_lower, feature_mins, feature_maxes, kwargs)
 
     return detector_class(**kwargs)
 
 
-_CALIBRATOR_CLASSES = {
+def _normalize_name(name: str) -> str:
+    """Normalize detector/calibrator name to lowercase with underscores."""
+    return name.lower().replace("-", "_")
+
+
+def _validate_detector(name: str) -> None:
+    """Validate that a detector name is known."""
+    if name not in _DETECTOR_REGISTRY:
+        raise ValueError(f"Unknown detector: {name}. Available: {list(_DETECTOR_REGISTRY.keys())}")
+
+
+def _import_detector_class(module_name: str, class_name: str) -> Any:
+    """Import and return a detector class."""
+    module = __import__(module_name, fromlist=[class_name])
+    return getattr(module, class_name)
+
+
+def _inject_feature_bounds(
+    name: str,
+    feature_mins: NDArray[Any] | None,
+    feature_maxes: NDArray[Any] | None,
+    kwargs: dict[str, Any],
+) -> None:
+    """Inject feature bounds into kwargs for detectors that require them."""
+    if name in _DETECTORS_NEEDING_BOUNDS and feature_mins is not None and feature_maxes is not None:
+        kwargs.setdefault("feature_mins", feature_mins)
+        kwargs.setdefault("feature_maxes", feature_maxes)
+
+
+_CALIBRATOR_CLASSES: dict[str, str] = {
     "conformal": "ConformalProbabilityCalibrator",
     "spot": "SPOTProbabilityCalibrator",
     "conformal_tsfm": "ConformalTSFMCalibrator",
@@ -657,15 +887,22 @@ _CALIBRATOR_CLASSES = {
 
 def get_calibrator(name: str, **kwargs: Any) -> Any:
     """Get a calibrator instance by name."""
-    name_lower = name.lower().replace("-", "_")
-    class_name = _CALIBRATOR_CLASSES.get(name_lower)
-    if class_name is None:
+    name_lower = _normalize_name(name)
+    _validate_calibrator(name_lower)
+
+    class_name = _CALIBRATOR_CLASSES[name_lower]
+    module = importlib.import_module("pysad.transform.probability_calibration")
+    calibrator_class = getattr(module, class_name)
+
+    return calibrator_class(**kwargs)
+
+
+def _validate_calibrator(name: str) -> None:
+    """Validate that a calibrator name is known."""
+    if name not in _CALIBRATOR_CLASSES:
         raise ValueError(
             f"Unknown calibrator: {name}. Available: {list(_CALIBRATOR_CLASSES.keys())}"
         )
-
-    module = importlib.import_module("pysad.transform.probability_calibration")
-    return getattr(module, class_name)(**kwargs)
 
 
 def _quantile_interval(sorted_scores: Sequence[float], confidence: float) -> tuple[float, float]:

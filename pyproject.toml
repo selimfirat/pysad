@@ -80,6 +80,7 @@ Changelog = "https://github.com/selimfirat/pysad/releases"
 
 [project.optional-dependencies]
 mcp = ["mcp>=2.0.0,<3"]
+kernels = ["pysad_kernels>=0.1.0"]
 
 [project.scripts]
 pysad-live = "pysad.live.cli:main"
@@ -114,7 +115,7 @@ test = [
   "pillow>=12.3.0",
   # Adapters for River pipelines in pysad.integrations.
   "river==0.27.0",
-  "hypothesis==6.170.15",
+  "hypothesis==6.170.17",
   # The reference that StreamhashProjector's NumPy MurmurHash3 is tested against.
   "mmh3==5.3.1",
   "pytest==9.2.0",
@@ -260,10 +261,28 @@ warn_unused_ignores = false
 
 # Dependencies without type hints or stubs.
 [[tool.mypy.overrides]]
-module = ["pandas.*", "polars.*", "river.*", "scipy.*", "sklearn.*"]
+module = ["matplotlib.*", "pandas.*", "polars.*", "river.*", "scipy.*", "sklearn.*"]
 ignore_missing_imports = true
 
 # Allow subclassing sklearn's IsolationForest (typed as Any due to missing stubs).
 [[tool.mypy.overrides]]
 module = "pysad.models.iforest_asd"
 disallow_subclassing_any = false
+
+[tool.deptry]
+known_first_party = ["pysad"]
+exclude = [".venv", "tests", "examples", "benchmarks", "docs", "scripts", "fuzz", "rust", "spaces", "build", "dist", "loops"]
+ignore_notebooks = true
+
+[tool.deptry.package_module_name_map]
+scikit-learn = "sklearn"
+
+[tool.deptry.per_rule_ignores]
+DEP002 = ["pysad_kernels"]
+DEP004 = ["matplotlib", "polars", "river"]
+
+[tool.ty.environment]
+python-version = "3.11"
+
+[tool.ty.rules]
+redundant-cast = "ignore"

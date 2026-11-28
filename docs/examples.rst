@@ -429,12 +429,6 @@ MemStream trains a denoising autoencoder on a small normal calibration block, th
    :language: python
    :caption: examples/example_memstream.py
 
-It prints:
-
-.. code-block:: text
-
-   AUROC: 0.766
-
 Detect a burst of graph edges
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

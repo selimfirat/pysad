@@ -281,6 +281,7 @@ scikit-learn = "sklearn"
 
 [tool.deptry.per_rule_ignores]
 DEP002 = ["pysad_kernels"]
+DEP003 = ["uvicorn"]
 DEP004 = ["matplotlib", "polars", "river"]
 
 [tool.ty.environment]

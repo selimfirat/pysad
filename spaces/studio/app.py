@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Any
 
 import gradio as gr
@@ -34,14 +33,8 @@ CUSTOM_CSS = """
 
 
 def _read_csv_upload(csv_file: Any) -> bytes | None:
-    if csv_file is None:
-        return None
-    if isinstance(csv_file, (str, Path)):
-        return Path(csv_file).read_bytes()
-    if isinstance(csv_file, dict) and "path" in csv_file:
-        return Path(csv_file["path"]).read_bytes()
-    if hasattr(csv_file, "name"):
-        return Path(csv_file.name).read_bytes()
+    if isinstance(csv_file, (bytes, bytearray)):
+        return bytes(csv_file)
     return None
 
 
@@ -225,7 +218,9 @@ def build_demo() -> gr.Blocks:
                             choices=engine.STREAM_CHOICES,
                             value=engine.STREAM_SYNTHETIC,
                         )
-                        csv_file = gr.File(label="Upload CSV (optional)", file_types=[".csv"])
+                        csv_file = gr.File(
+                            label="Upload CSV (optional)", file_types=[".csv"], type="binary"
+                        )
                         num_points = gr.Slider(
                             label="Stream points", minimum=400, maximum=3000, step=100, value=1200
                         )

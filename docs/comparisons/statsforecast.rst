@@ -1,8 +1,8 @@
 .. meta::
-   :description: PySAD vs StatsForecast/Nixtla for time series anomaly detection: compare point-by-point streaming detectors with high-performance batch forecasting models.
+   :description: PySAD vs StatsForecast for time series anomaly detection: compare point-by-point streaming detectors with high-performance batch forecasting models.
 
-PySAD vs StatsForecast / Nixtla
-===============================
+PySAD vs StatsForecast
+======================
 
 `StatsForecast <https://github.com/Nixtla/statsforecast>`_ is a high-performance time series forecasting library from Nixtla. It provides fast implementations of statistical models such as AutoARIMA, AutoETS, MSTL, Theta, and Croston. It forecasts a whole series or a batch of series. It does not learn from one point at a time. This page compares PySAD with StatsForecast 1.7.0.
 

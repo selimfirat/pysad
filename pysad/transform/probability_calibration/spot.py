@@ -221,14 +221,19 @@ def _grimshaw(peaks: NDArray[np.float64]) -> tuple[float, float]:
     # The grids are dense near both ends of each interval.
     s = np.r_[np.geomspace(1e-6, 0.5, 20), 1 - np.geomspace(0.5, 1e-6, 20)[1:]]  # (39,) in (0, 1)
     grids = [-s / high]
-    upper = 2 * (mean - low) / low**2
+    # Peaks that are almost zero make the bound overflow, so it is capped where x * peaks stays finite.
+    with np.errstate(divide="ignore", over="ignore"):
+        upper = min(2 * (mean - low) / low**2, 1e12 / high)
     if upper > 1e-6 / high:
         grids.append(np.geomspace(1e-6 / high, upper, 40))
 
     candidates = [(0.0, float(mean))]  # gamma = 0 is the exponential distribution.
     for grid in grids:
         values = w(grid)
-        for i in np.flatnonzero(np.sign(values[:-1]) != np.sign(values[1:])):
+        finite = np.isfinite(values)
+        for i in np.flatnonzero(
+            finite[:-1] & finite[1:] & (np.sign(values[:-1]) != np.sign(values[1:]))
+        ):
             x = brentq(w, grid[i], grid[i + 1])
             gamma = float(np.log1p(x * peaks).mean())
             candidates.append((gamma, gamma / x))

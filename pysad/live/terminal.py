@@ -5,7 +5,6 @@ from __future__ import annotations
 import csv
 import importlib
 import inspect
-import re
 import sys
 import time
 from collections.abc import Iterator, Sequence
@@ -16,6 +15,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from pysad.utils import ArrayStreamer, Data, generate_stream
+from pysad.utils._naming import calibrator_alias, snake_case
 
 # ANSI escape codes
 CSI = "\x1b["
@@ -804,38 +804,16 @@ def compute_feature_bounds(
     return np.min(arr, axis=0), np.max(arr, axis=0)
 
 
-_DETECTOR_REGISTRY: dict[str, tuple[str, str]] = {
-    "loda": ("pysad.models", "LODA"),
-    "half_space_trees": ("pysad.models", "HalfSpaceTrees"),
-    "rs_hash": ("pysad.models", "RSHash"),
-    "local_outlier_probability": ("pysad.models", "LocalOutlierProbability"),
-    "robust_random_cut_forest": ("pysad.models", "RobustRandomCutForest"),
-    "knncad": ("pysad.models", "KNNCAD"),
-    "smart_sifter": ("pysad.models", "SmartSifter"),
-    "seasonal_hybrid_esd": ("pysad.models", "SeasonalHybridESD"),
-    "xstream": ("pysad.models", "xStream"),
-    "median_absolute_deviation": ("pysad.models", "MedianAbsoluteDeviation"),
-}
-
-_DETECTORS_NEEDING_BOUNDS = {"half_space_trees", "rs_hash"}
-
-
-def _to_snake_key(name: str) -> str:
-    """Convert a class name such as `HalfSpaceTrees` to `half_space_trees`."""
-    s1 = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", name)
-    return re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1_\2", s1).lower()
-
-
 def _discover_detector_classes() -> dict[str, tuple[str, str]]:
     """Return a lookup map from normalized detector keys to `(module, class_name)`."""
     models_mod = importlib.import_module("pysad.models")
-    mapping = dict(_DETECTOR_REGISTRY)
+    mapping: dict[str, tuple[str, str]] = {}
     for class_name in getattr(models_mod, "__all__", ()):
         cls = getattr(models_mod, class_name, None)
         if cls is None or not getattr(cls, "_is_detector", True):
             continue
         mapping.setdefault(class_name.lower(), ("pysad.models", class_name))
-        mapping.setdefault(_to_snake_key(class_name), ("pysad.models", class_name))
+        mapping.setdefault(snake_case(class_name), ("pysad.models", class_name))
     return mapping
 
 
@@ -869,9 +847,7 @@ def get_detector(
     name_norm = _normalize_name(name)
     module_name, class_name = _resolve_detector_entry(name, name_norm)
     detector_class = _import_detector_class(module_name, class_name)
-    _inject_detector_defaults(
-        detector_class, class_name, name_norm, feature_mins, feature_maxes, kwargs
-    )
+    _inject_detector_defaults(detector_class, class_name, feature_mins, feature_maxes, kwargs)
     return detector_class(**kwargs)
 
 
@@ -885,9 +861,7 @@ def _resolve_detector_entry(raw_name: str, name_norm: str) -> tuple[str, str]:
     detectors = _discover_detector_classes()
     entry = detectors.get(name_norm) or detectors.get(name_norm.replace("_", ""))
     if entry is None:
-        raise ValueError(
-            f"Unknown detector: {raw_name}. Available: {list(_DETECTOR_REGISTRY.keys())}"
-        )
+        raise ValueError(f"Unknown detector: {raw_name}. Available: {sorted(set(detectors))}")
     return entry
 
 
@@ -900,7 +874,6 @@ def _import_detector_class(module_name: str, class_name: str) -> Any:
 def _inject_detector_defaults(
     detector_class: Any,
     class_name: str,
-    name_norm: str,
     feature_mins: NDArray[Any] | None,
     feature_maxes: NDArray[Any] | None,
     kwargs: dict[str, Any],
@@ -922,13 +895,9 @@ def _inject_detector_defaults(
         if hasattr(detector_class, "_required_init_params")
         else set()
     )
-    if "feature_mins" in required or (
-        name_norm in _DETECTORS_NEEDING_BOUNDS and feature_mins is not None
-    ):
+    if "feature_mins" in required:
         kwargs.setdefault("feature_mins", mins)
-    if "feature_maxes" in required or (
-        name_norm in _DETECTORS_NEEDING_BOUNDS and feature_maxes is not None
-    ):
+    if "feature_maxes" in required:
         kwargs.setdefault("feature_maxes", maxes)
 
     scalar_defaults: dict[str, Any] = {
@@ -960,14 +929,15 @@ def _inject_detector_defaults(
         kwargs.pop("random_state", None)
 
 
-_CALIBRATOR_CLASSES: dict[str, str] = {
-    "conformal": "ConformalProbabilityCalibrator",
-    "spot": "SPOTProbabilityCalibrator",
-    "conformal_tsfm": "ConformalTSFMCalibrator",
-    "gaussian_tail": "GaussianTailProbabilityCalibrator",
-    "anomaly_likelihood": "AnomalyLikelihoodProbabilityCalibrator",
-    "group_conditional_conformal": "GroupConditionalConformalCalibrator",
-}
+def detector_needs_bounds(name: str) -> bool:
+    """Return whether the detector requires ``feature_mins`` and ``feature_maxes``."""
+    name_norm = _normalize_name(name)
+    detectors = _discover_detector_classes()
+    entry = detectors.get(name_norm) or detectors.get(name_norm.replace("_", ""))
+    if entry is None:
+        return False
+    cls = _import_detector_class(*entry)
+    return "feature_mins" in cls._required_init_params()
 
 
 def available_calibrators() -> list[str]:
@@ -976,22 +946,40 @@ def available_calibrators() -> list[str]:
     return list(getattr(module, "__all__", ()))
 
 
-def get_calibrator(name: str, **kwargs: Any) -> Any:
-    """Get a calibrator instance by name."""
+def _calibrator_lookup() -> dict[str, str]:
+    """Map every accepted calibrator key (class name, snake_case, short alias) to its class name."""
     module = importlib.import_module("pysad.transform.probability_calibration")
-    lookup = dict(_CALIBRATOR_CLASSES)
+    lookup: dict[str, str] = {}
     for cls_name in getattr(module, "__all__", ()):
-        lookup.setdefault(cls_name.lower(), cls_name)
-        lookup.setdefault(_to_snake_key(cls_name), cls_name)
+        for key in (calibrator_alias(cls_name), cls_name.lower(), snake_case(cls_name)):
+            lookup.setdefault(key, cls_name)
+    return lookup
 
+
+def calibrator_class(name: str) -> Any:
+    """Return the calibrator class for a class name, snake_case name, or short alias."""
+    lookup = _calibrator_lookup()
     name_lower = _normalize_name(name)
     class_name = lookup.get(name_lower) or lookup.get(name_lower.replace("_", ""))
     if class_name is None:
         raise ValueError(
-            f"Unknown calibrator: {name}. Available: {list(_CALIBRATOR_CLASSES.keys())}"
+            f"Unknown calibrator: {name}. "
+            f"Available: {sorted(calibrator_alias(c) for c in available_calibrators())}"
         )
+    module = importlib.import_module("pysad.transform.probability_calibration")
+    return getattr(module, class_name)
 
-    return getattr(module, class_name)(**kwargs)
+
+def calibrator_window_kwargs(name: str, window_size: int, kwargs: dict[str, Any]) -> dict[str, Any]:
+    """Add ``window_size`` to calibrator kwargs when the calibrator accepts it and none is set."""
+    if "window_size" in inspect.signature(calibrator_class(name).__init__).parameters:
+        return {"window_size": window_size, **kwargs}
+    return kwargs
+
+
+def get_calibrator(name: str, **kwargs: Any) -> Any:
+    """Get a calibrator instance by name."""
+    return calibrator_class(name)(**kwargs)
 
 
 def _quantile_interval(sorted_scores: Sequence[float], confidence: float) -> tuple[float, float]:

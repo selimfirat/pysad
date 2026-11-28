@@ -170,3 +170,13 @@ def test_calibrators_match_batch_for_numpy_float64_scalars():
             cal_batch.transform(probes),
             [cal.transform_partial(p) for p in probes],
         )
+
+
+def test_spot_fits_peaks_that_are_almost_zero():
+    from pysad.transform.probability_calibration import SPOTProbabilityCalibrator
+
+    calibrator = SPOTProbabilityCalibrator(num_init=5, max_peaks=10)
+    for score in [-2.4e-236] * 5 + [1.0, 0.0]:
+        calibrator.fit_partial(score)
+
+    assert 0.0 <= calibrator.transform_partial(0.0) <= 1.0

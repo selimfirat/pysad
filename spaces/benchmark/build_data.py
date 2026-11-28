@@ -552,6 +552,47 @@ def _build_dataset_catalog() -> list[dict[str, Any]]:
     return collections
 
 
+def _build_unified_comparisons(comparisons: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    """Combine all libraries onto one unified list using PyOD's host timings for PySAD."""
+
+    def _row_entry(row: dict[str, Any], library: str, library_slug: str) -> dict[str, Any]:
+        display_name = str(row.get("display_name") or row.get("detector") or "")
+        return {
+            "library": library,
+            "library_slug": library_slug,
+            "detector": row.get("detector", display_name),
+            "display_name": display_name,
+            "short_name": display_name.split(".")[-1],
+            "mean_auroc": row.get("mean_auroc"),
+            "mean_aupr": row.get("mean_aupr"),
+            "time_per_point_ms": row.get("time_per_point_ms"),
+            "version": row.get("version"),
+            "is_pysad": bool(row.get("is_pysad")),
+            "pairwise_rank": row.get("mean_rank"),
+        }
+
+    unified: list[dict[str, Any]] = [
+        _row_entry(row, "PySAD", "pysad")
+        for row in comparisons.get("pyod", {}).get("rows", [])
+        if row.get("is_pysad")
+    ]
+    for slug, entry in comparisons.items():
+        label = str(entry.get("label") or slug)
+        for row in entry.get("rows", []):
+            if not row.get("is_pysad"):
+                unified.append(_row_entry(row, label, slug))
+
+    unified.sort(
+        key=lambda r: (
+            -(r["mean_auroc"] if isinstance(r["mean_auroc"], (int, float)) else -1.0),
+            r["time_per_point_ms"]
+            if isinstance(r["time_per_point_ms"], (int, float))
+            else float("inf"),
+        )
+    )
+    return unified
+
+
 def build_benchmark_data(root: Path = REPO_ROOT) -> dict[str, Any]:
     """Assemble the complete JSON payload for spaces/benchmark/."""
     bench_dir = root / "benchmarks" / "results"
@@ -610,6 +651,7 @@ def build_benchmark_data(root: Path = REPO_ROOT) -> dict[str, Any]:
             "ucr": ucr_summary,
         },
         "comparisons": comparisons,
+        "comparisons_all": _build_unified_comparisons(comparisons),
         "calibration": _parse_plain_csv(bench_dir / "alerts.csv"),
         "dimensions": _parse_plain_csv(bench_dir / "dimensions.csv"),
         "memory": _parse_plain_csv(bench_dir / "memory.csv"),

@@ -37,7 +37,7 @@ PySAD
          :alt: Median throughput
 
       .. image:: https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fselimfirat%2Fpysad%2Fmaster%2Fdocs%2F_static%2Fmemory.json&style=flat-square&labelColor=0d1b22
-         :target: https://selimfirat-pysad-benchmark.static.hf.space/?tab=compare
+         :target: https://selimfirat-pysad-benchmark.static.hf.space/?tab=scaling
          :alt: Maximum traced memory growth in three measured detectors
 
       .. image:: https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fselimfirat%2Fpysad%2Fmaster%2Fdocs%2F_static%2Funivariate_detectors.json&style=flat-square&labelColor=0d1b22

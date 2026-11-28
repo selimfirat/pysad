@@ -239,6 +239,8 @@ ignore = [
 "examples/**" = ["B007", "NPY002"]
 # The tests seed NumPy's global random state with pysad.utils.fix_seed, which random_state=None draws from.
 "tests/**" = ["NPY002"]
+# pysad.utils.fix_seed intentionally seeds the global random state for random_state=None components.
+"pysad/utils/__init__.py" = ["NPY002"]
 
 [tool.mypy]
 python_version = "3.11"
@@ -263,12 +265,17 @@ warn_unused_ignores = false
 
 # Dependencies without type hints or stubs.
 [[tool.mypy.overrides]]
-module = ["matplotlib.*", "pandas.*", "polars.*", "river.*", "scipy.*", "sklearn.*"]
+module = ["matplotlib.*", "mcp.*", "pandas.*", "polars.*", "river.*", "scipy.*", "sklearn.*"]
 ignore_missing_imports = true
 
-# Allow subclassing sklearn's IsolationForest (typed as Any due to missing stubs).
+# Allow subclassing untyped third-party base classes (typed as Any when stubs or packages are absent).
 [[tool.mypy.overrides]]
-module = "pysad.models.iforest_asd"
+module = [
+  "pysad.models.iforest_asd",
+  "pysad.integrations.pysad_to_river_adapter",
+  "pysad.integrations.pysad_to_sklearn_adapter",
+  "pysad.integrations.river_drift_detector",
+]
 disallow_subclassing_any = false
 
 [tool.deptry]

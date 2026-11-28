@@ -50,7 +50,7 @@ def fix_seed(seed: int) -> None:
         seed (int): Seed used to reproduce random draws.
     """
     random.seed(seed)
-    np.random.seed(seed)  # noqa: NPY002 - seeding the global state is the point of this function.
+    np.random.seed(seed)
 
 
 def get_minmax_array(X: NDArray[np.float64]) -> tuple[NDArray[np.float64], NDArray[np.float64]]:

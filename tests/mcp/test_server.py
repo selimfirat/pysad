@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 
 try:
@@ -10,7 +12,7 @@ try:
     MCP_AVAILABLE = True
 except ImportError:  # pragma: no cover - mcp is an optional dependency
     MCP_AVAILABLE = False
-    Context = None  # type: ignore[assignment,misc]
+    Context: Any = None
 
 try:
     from pysad.mcp.server import (
@@ -28,18 +30,18 @@ try:
         score_point,
     )
 except ImportError:  # pragma: no cover - mcp is an optional dependency
-    SessionState = None  # type: ignore[assignment,misc]
-    create_mcp_server = None  # type: ignore[assignment,misc]
-    get_status = None  # type: ignore[assignment,misc]
-    initialize_calibrator = None  # type: ignore[assignment,misc]
-    initialize_detector = None  # type: ignore[assignment,misc]
-    initialize_stream = None  # type: ignore[assignment,misc]
-    list_calibrators = None  # type: ignore[assignment,misc]
-    list_data_sources = None  # type: ignore[assignment,misc]
-    list_detectors = None  # type: ignore[assignment,misc]
-    reset_session = None  # type: ignore[assignment,misc]
-    score_batch = None  # type: ignore[assignment,misc]
-    score_point = None  # type: ignore[assignment,misc]
+    SessionState: Any = None
+    create_mcp_server: Any = None
+    get_status: Any = None
+    initialize_calibrator: Any = None
+    initialize_detector: Any = None
+    initialize_stream: Any = None
+    list_calibrators: Any = None
+    list_data_sources: Any = None
+    list_detectors: Any = None
+    reset_session: Any = None
+    score_batch: Any = None
+    score_point: Any = None
 
 pytestmark = [
     pytest.mark.anyio,
@@ -376,9 +378,9 @@ async def test_list_data_sources_returns_names_and_descriptions(mock_context) ->
 async def test_session_state_isolation() -> None:
     """Different contexts have independent session state."""
     ctx1 = Context()
-    ctx1._pysad_state = SessionState()  # type: ignore[attr-defined]
+    setattr(ctx1, "_pysad_state", SessionState())  # noqa: B010
     ctx2 = Context()
-    ctx2._pysad_state = SessionState()  # type: ignore[attr-defined]
+    setattr(ctx2, "_pysad_state", SessionState())  # noqa: B010
 
     await initialize_detector(detector_name="loda", ctx=ctx1)
     await initialize_detector(

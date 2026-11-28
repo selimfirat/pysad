@@ -23,42 +23,35 @@ def _confusion_counts_batch(
     y_true: Iterable[int],
     y_pred: Iterable[float],
     threshold: float | None,
-) -> tuple[int, int, int, int] | None:
-    """Validates binary inputs and returns ``(tp, fp, fn, tn)``, or ``None`` if non-numeric."""
+) -> tuple[int, int, int, int]:
+    """Validates binary inputs and returns ``(tp, fp, fn, tn)``."""
     yt_arr = y_true if isinstance(y_true, np.ndarray) else np.asarray(list(y_true))
     yp_arr = y_pred if isinstance(y_pred, np.ndarray) else np.asarray(list(y_pred))
     if yt_arr.ndim != 1 or yp_arr.ndim != 1:
         if len(yt_arr) != len(yp_arr):
             raise ValueError("y_true and y_pred must have the same length.")
-        return None
     if len(yt_arr) != len(yp_arr):
         raise ValueError("y_true and y_pred must have the same length.")
     if len(yt_arr) == 0:
         return (0, 0, 0, 0)
-    if yt_arr.dtype.kind not in "biuf" or yp_arr.dtype.kind not in "biuf":
-        return None
 
     yt_valid = (yt_arr == 0) | (yt_arr == 1)
     if threshold is None:
         yp_valid = (yp_arr == 0) | (yp_arr == 1)
-        if not bool(yt_valid.all()):
-            if bool(yp_valid.all()) or int(np.flatnonzero(~yt_valid)[0]) <= int(
-                np.flatnonzero(~yp_valid)[0]
-            ):
-                raise ValueError("y_true must be 0 or 1.")
-            raise ValueError("y_pred must be 0 or 1 when threshold is None.")
-        if not bool(yp_valid.all()):
+        if not yt_valid.all():
+            raise ValueError("y_true must be 0 or 1.")
+        if not yp_valid.all():
             raise ValueError("y_pred must be 0 or 1 when threshold is None.")
         pred_pos = yp_arr == 1
     else:
-        if not bool(yt_valid.all()):
+        if not yt_valid.all():
             raise ValueError("y_true must be 0 or 1.")
         pred_pos = yp_arr >= threshold
 
     actual_pos = yt_arr == 1
-    n_pos = int(np.count_nonzero(actual_pos))
-    n_pred = int(np.count_nonzero(pred_pos))
-    tp = int(np.count_nonzero(actual_pos & pred_pos))
+    n_pos = int(actual_pos.sum())
+    n_pred = int(pred_pos.sum())
+    tp = int((actual_pos & pred_pos).sum())
     fp = n_pred - tp
     fn = n_pos - tp
     tn = len(yt_arr) - n_pos - fp
@@ -302,11 +295,7 @@ class _ConfusionMatrixMetric(BaseMetric, metaclass=ABCMeta):
         self, y_true: Iterable[int], y_pred: Iterable[float]
     ) -> _ConfusionMatrixMetric:
         """Records batches of binary labels and predictions or scores in vectorized form."""
-        counts = _confusion_counts_batch(y_true, y_pred, self.threshold)
-        if counts is None:
-            super().update_batch(y_true, y_pred)
-            return self
-        tp, fp, fn, tn = counts
+        tp, fp, fn, tn = _confusion_counts_batch(y_true, y_pred, self.threshold)
         self.tp_ += tp
         self.fp_ += fp
         self.fn_ += fn
@@ -510,7 +499,6 @@ class LogLossMetric(BaseMetric):
             self.positives_ += 1
         else:
             self.negatives_ += 1
-        self.score = self.total_loss_ / self.count_
         return self
 
     def get(self) -> float | None:
@@ -519,7 +507,9 @@ class LogLossMetric(BaseMetric):
         Returns:
             float | None: The current running log loss, or None if no instances have been evaluated.
         """
-        return self.score
+        if self.count_ == 0:
+            return None
+        return self.total_loss_ / self.count_
 
     def has_both_classes(self) -> bool:
         """Checks if both classes (0 and 1) have been observed.

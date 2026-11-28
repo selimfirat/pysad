@@ -41,6 +41,7 @@ class _PrefixSums:
         right_s2: Cumulative sums of squares to the right of ``ref``.
         mid: Index of ``ref`` in the sorted array.
     """
+
     ref: float
     left_s1: NDArray[np.float64]
     right_s1: NDArray[np.float64]
@@ -61,6 +62,7 @@ class _ESDState:
         target_idx: Original index of the instance being scored.
         target_stat: Test statistic of the target if it was peeled, else None.
     """
+
     s: NDArray[np.float64]
     orig_idx: NDArray[np.intp]
     lo: int
@@ -265,7 +267,9 @@ class SeasonalESD(BaseModel):
             return (True, stat_lo) if stat_lo > stat_hi else (False, stat_hi)
         min_lo = int(state.orig_idx[state.lo])
         if s[state.hi - 1] == s[state.hi]:
-            p_tie = state.lo + int(np.searchsorted(s[state.lo : state.hi + 1], s[state.hi], side="left"))
+            p_tie = state.lo + int(
+                np.searchsorted(s[state.lo : state.hi + 1], s[state.hi], side="left")
+            )
             min_hi = int(state.orig_idx[p_tie])
         else:
             min_hi = int(state.orig_idx[state.hi])
@@ -276,7 +280,12 @@ class SeasonalESD(BaseModel):
             peeled_idx = int(state.orig_idx[state.lo])
             return (
                 _ESDState(
-                    state.s, state.orig_idx, state.lo + 1, state.hi, state.target_idx, state.target_stat
+                    state.s,
+                    state.orig_idx,
+                    state.lo + 1,
+                    state.hi,
+                    state.target_idx,
+                    state.target_stat,
                 ),
                 peeled_idx,
             )
@@ -291,9 +300,11 @@ class SeasonalESD(BaseModel):
         )
 
     def _peel_tied_high(self, state: _ESDState) -> tuple[_ESDState, int]:
-        p = state.lo + int(np.searchsorted(state.s[state.lo : state.hi + 1], state.s[state.hi], side="left"))
+        p = state.lo + int(
+            np.searchsorted(state.s[state.lo : state.hi + 1], state.s[state.hi], side="left")
+        )
         peeled_idx = int(state.orig_idx[p])
-        state.orig_idx[p:state.hi] = state.orig_idx[p + 1 : state.hi + 1]
+        state.orig_idx[p : state.hi] = state.orig_idx[p + 1 : state.hi + 1]
         return (
             _ESDState(
                 state.s, state.orig_idx, state.lo, state.hi - 1, state.target_idx, state.target_stat
@@ -365,10 +376,14 @@ class SeasonalESD(BaseModel):
         state, peeled_idx = self._peel_extreme(state, pick_low)
 
         critical_value = self._critical_value(n, iteration)
-        result = self._check_peeled_target(peeled_idx, state.target_idx, statistic, critical_value, state.target_stat)
+        result = self._check_peeled_target(
+            peeled_idx, state.target_idx, statistic, critical_value, state.target_stat
+        )
         if result is not None:
             return result, state
-        state.target_stat = self._update_target_stat(peeled_idx, state.target_idx, statistic, state.target_stat)
+        state.target_stat = self._update_target_stat(
+            peeled_idx, state.target_idx, statistic, state.target_stat
+        )
         return None, state  # Continue to next iteration
 
     def _should_stop_peeling(self, lo: int, hi: int) -> bool:

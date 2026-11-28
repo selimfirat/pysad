@@ -23,7 +23,11 @@ import pysad  # noqa: E402
 import pysad.models  # noqa: E402
 import pysad.transform.probability_calibration as prob_cal  # noqa: E402
 from pysad.utils import Data  # noqa: E402
-from pysad.utils._datasets import _LICENSES, _SOURCES  # noqa: E402
+from pysad.utils._datasets import (  # noqa: E402
+    _LICENSES,
+    _SOURCES,
+    _TSB_DRIFT_ARCHIVE_CHECKSUM,
+)
 
 _CLASS_RE = re.compile(r":class:`(?:([^<`]+)\s*<)?~?([A-Za-z0-9_.]+)>?`")
 _LINK_RE = re.compile(r"`([^`<]+?)\s*<([^>]+)>`__?")
@@ -219,17 +223,18 @@ _DATASET_GUIDE: dict[str, dict[str, Any]] = {
     "tsb-drift": {
         "title": "TSB-drift Distribution-Drift Benchmark",
         "kind": "Multivariate drift stream (75 series)",
-        "access_tier": "open_auto",
-        "access_label": "Open / Auto-Download (Mixed Underlying Licenses)",
+        "access_tier": "upstream_only",
+        "access_label": "Upstream Download Only (Mixed Upstream Licenses)",
         "can_redistribute": False,
+        "redistribution_label": "Check each upstream license before redistributing",
         "official_url": "https://thedatum.org/tsb-ad/",
         "mirror_url": "https://www.thedatum.org/datasets/TSB-AD-M.zip",
-        "checksum_mode": "Archive SHA-256 (TSB-AD-M.zip)",
+        "checksum_mode": f"Archive SHA-256 {_TSB_DRIFT_ARCHIVE_CHECKSUM} (TSB-AD-M.zip)",
         "label_format": "1 = anomaly, 0 = normal (last column of each extracted CSV).",
         "legal_steps": [
-            "TSB-drift selection (Parrino et al., KDD 2026) is CC BY 4.0; the TSB-AD curation is Apache 2.0.",
-            "Individual series inside TSB-AD-M.zip retain their original upstream dataset licenses (for example SWaT/SMD/SMAP), so check per-source terms before redistributing extracted files.",
-            "Download directly from thedatum.org via Data().get_data('tsb-drift/...').",
+            "Cite Parrino et al. (KDD 2026) for the TSB-drift selection and the TSB-AD authors for the curation.",
+            "Series inside TSB-AD-M.zip keep the licenses of their source datasets (for example SWaT, SMD, and SMAP), so check each source's terms before you share extracted files.",
+            "Download the archive from thedatum.org with Data().get_data(name), where name comes from Data.datasets('tsb-drift'). Do not mirror it.",
         ],
         "snippet": 'from pysad.utils import Data\nname = Data.datasets("tsb-drift")[0]\nX, y = Data().get_data(name)',
     },
@@ -539,6 +544,7 @@ def _build_dataset_catalog() -> list[dict[str, Any]]:
                 "access_tier": guide["access_tier"],
                 "access_label": guide["access_label"],
                 "can_redistribute": guide["can_redistribute"],
+                "redistribution_label": guide.get("redistribution_label", ""),
                 "license": license_text,
                 "official_url": guide["official_url"],
                 "mirror_url": guide["mirror_url"],

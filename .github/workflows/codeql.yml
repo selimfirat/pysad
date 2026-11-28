@@ -5,8 +5,16 @@ name: codeql
 on:
   push:
     branches: [master]
+    paths:
+      - "**/*.py"
+      - ".github/workflows/**"
+      - "pyproject.toml"
   pull_request:
     branches: [master]
+    paths:
+      - "**/*.py"
+      - ".github/workflows/**"
+      - "pyproject.toml"
   schedule:
     # Weekly, so new queries also run against code that has not changed.
     - cron: "41 5 * * 1"

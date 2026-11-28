@@ -8,13 +8,19 @@ on:
     branches: [master]
     paths:
       - "pysad/**"
-      - "benchmarks/**"
+      - "!pysad/live/**"
+      - "!pysad/mcp/**"
+      - "!pysad/agent/**"
+      - "benchmarks/benchmark.py"
       - "pyproject.toml"
       - ".github/workflows/benchmark.yml"
   pull_request:
     paths:
       - "pysad/**"
-      - "benchmarks/**"
+      - "!pysad/live/**"
+      - "!pysad/mcp/**"
+      - "!pysad/agent/**"
+      - "benchmarks/benchmark.py"
       - "pyproject.toml"
       - ".github/workflows/benchmark.yml"
   workflow_dispatch:
@@ -49,6 +55,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: ${{ github.event_name == 'push' && 2 || 1 }}
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -68,7 +75,17 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: |
           if [ "$EVENT_NAME" = "push" ]; then
-            python benchmarks/benchmark.py --ci-plan HEAD --all-detectors > "$RUNNER_TEMP/plan.json"
+            if git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+              python benchmarks/benchmark.py --ci-plan HEAD~1 > "$RUNNER_TEMP/changed-plan.json"
+              has_changed=$(python -c 'import json, os; from pathlib import Path; print("1" if json.loads(Path(os.environ["RUNNER_TEMP"], "changed-plan.json").read_text(encoding="utf-8"))["has_jobs"] else "0")')
+              if [ "$has_changed" = "0" ]; then
+                cp "$RUNNER_TEMP/changed-plan.json" "$RUNNER_TEMP/plan.json"
+              else
+                python benchmarks/benchmark.py --ci-plan HEAD --all-detectors > "$RUNNER_TEMP/plan.json"
+              fi
+            else
+              python benchmarks/benchmark.py --ci-plan HEAD --all-detectors > "$RUNNER_TEMP/plan.json"
+            fi
           elif [ -n "$BASE_REF" ]; then
             git fetch --depth=1 origin "$BASE_REF"
             python benchmarks/benchmark.py --ci-plan "origin/$BASE_REF" > "$RUNNER_TEMP/plan.json"

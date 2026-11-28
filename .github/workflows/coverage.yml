@@ -23,12 +23,20 @@ on:
       - ".github/workflows/pr-labels.yml"
       - ".github/workflows/publish.yml"
       - ".github/workflows/quality.yml"
+      - ".github/workflows/rust-wheels.yml"
       - ".github/workflows/scorecard.yml"
+      - ".github/workflows/smoke.yml"
       - ".github/workflows/stale.yml"
       - ".github/workflows/weekly.yml"
+      - ".github/release.yml"
+      - ".github/pull_request_template.md"
+      - ".github/ISSUE_TEMPLATE/**"
+      - ".github/FUNDING.yml"
+      - ".github/scripts/**"
       - ".clusterfuzzlite/**"
       - ".github/workflows/cflite.yml"
       - "fuzz/**"
+      - "rust/**"
       - "_typos.toml"
       - "lychee.toml"
   pull_request:
@@ -52,12 +60,20 @@ on:
       - ".github/workflows/pr-labels.yml"
       - ".github/workflows/publish.yml"
       - ".github/workflows/quality.yml"
+      - ".github/workflows/rust-wheels.yml"
       - ".github/workflows/scorecard.yml"
+      - ".github/workflows/smoke.yml"
       - ".github/workflows/stale.yml"
       - ".github/workflows/weekly.yml"
+      - ".github/release.yml"
+      - ".github/pull_request_template.md"
+      - ".github/ISSUE_TEMPLATE/**"
+      - ".github/FUNDING.yml"
+      - ".github/scripts/**"
       - ".clusterfuzzlite/**"
       - ".github/workflows/cflite.yml"
       - "fuzz/**"
+      - "rust/**"
       - "_typos.toml"
       - "lychee.toml"
 
@@ -85,9 +101,11 @@ jobs:
       count: ${{ steps.plan.outputs.count }}
       run_tests: ${{ steps.plan.outputs.run_tests }}
       needs_compat: ${{ steps.plan.outputs.needs_compat }}
+      test_matrix: ${{ steps.plan.outputs.test_matrix }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: ${{ github.event_name == 'push' && 2 || 1 }}
           persist-credentials: false
       - name: Plan affected tests
         id: plan
@@ -101,20 +119,44 @@ jobs:
           import json, os
           from pathlib import Path
           plan = json.loads(Path(os.environ["RUNNER_TEMP"], "tests-plan.json").read_text(encoding="utf-8"))
+          count = plan["count"]
+          include = [
+              {"os": "ubuntu-latest", "python": "3.11", "shard": ""},
+              {"os": "ubuntu-latest", "python": "3.13", "shard": ""},
+              {"os": "macos-latest", "python": "3.12", "shard": ""},
+          ]
+          if count <= 3:
+              include.append({"os": "windows-latest", "python": "3.12", "shard": ""})
+          else:
+              include.extend([
+                  {"os": "windows-latest", "python": "3.12", "shard": "0/2"},
+                  {"os": "windows-latest", "python": "3.12", "shard": "1/2"},
+              ])
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
-              f.write(f"count={plan['count']}\n")
-              f.write(f"run_tests={'true' if plan['count'] > 0 else 'false'}\n")
+              f.write(f"count={count}\n")
+              f.write(f"run_tests={'true' if count > 0 else 'false'}\n")
               f.write(f"needs_compat={'true' if plan['needs_compat'] else 'false'}\n")
+              f.write("test_matrix=" + json.dumps({"include": include}, separators=(",", ":")) + "\n")
           PY
           else
+            needs_compat="true"
+            if git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+              compat_diff=$(git diff --name-only HEAD~1 HEAD -- pyproject.toml .github/workflows/coverage.yml || true)
+              if [ -z "$compat_diff" ]; then
+                needs_compat="false"
+              fi
+            fi
             {
               echo "count=999"
               echo "run_tests=true"
-              echo "needs_compat=true"
+              echo "needs_compat=$needs_compat"
+              echo 'test_matrix={"include":[{"os":"ubuntu-latest","python":"3.11","shard":""},{"os":"ubuntu-latest","python":"3.13","shard":""},{"os":"macos-latest","python":"3.12","shard":""},{"os":"windows-latest","python":"3.12","shard":"0/2"},{"os":"windows-latest","python":"3.12","shard":"1/2"}]}'
             } >> "$GITHUB_OUTPUT"
           fi
 
   coverage-shard:
+    needs: plan
+    if: needs.plan.outputs.run_tests == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -200,18 +242,12 @@ jobs:
 
   tests:
     # The coverage job runs Python 3.12 on Linux. This job runs Python 3.11 and 3.13 on Linux,
-    # Python 3.12 on macOS, and 2-way sharded Python 3.12 on Windows.
+    # Python 3.12 on macOS, and Windows (single-runner on small PRs, 2-way sharded otherwise).
     needs: plan
     if: needs.plan.outputs.run_tests == 'true'
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - {os: ubuntu-latest, python: "3.11", shard: ""}
-          - {os: ubuntu-latest, python: "3.13", shard: ""}
-          - {os: macos-latest, python: "3.12", shard: ""}
-          - {os: windows-latest, python: "3.12", shard: "0/2"}
-          - {os: windows-latest, python: "3.12", shard: "1/2"}
+      matrix: ${{ fromJson(needs.plan.outputs.test_matrix) }}
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
@@ -306,52 +342,6 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
           COUNT: ${{ needs.plan.outputs.count }}
         run: |
-          if [ -n "$BASE_REF" ]; then
-            git fetch --depth=1 origin "$BASE_REF"
-            export PYSAD_TESTS_SINCE="origin/$BASE_REF"
-          fi
-          status=0
-          if [ -n "$BASE_REF" ] && [ "${COUNT:-999}" -le 3 ]; then
-            pytest || status=$?
-          else
-            pytest -n auto --dist worksteal || status=$?
-          fi
-          if [ "$status" -ne 0 ] && [ "$status" -ne 5 ]; then
-            exit "$status"
-          fi
-
-  numpy-123:
-    needs: plan
-    if: needs.plan.outputs.run_tests == 'true' && needs.plan.outputs.needs_compat == 'true'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.11"
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          enable-cache: true
-          cache-dependency-glob: "pyproject.toml"
-          cache-suffix: numpy-123
-          prune-cache: true
-      - name: Install NumPy 2.x with river 0.26.1 compatible test dependencies
-        # River 0.26.1+ is required by the PySADToRiverAdapter; numpy 2.x is
-        # compatible with river 0.26.1 when the correct pins are used.
-        run: |
-          printf '%s\n' 'river==0.26.1' 'matplotlib==3.10.8' > "$RUNNER_TEMP/numpy123-overrides.txt"
-          uv pip install --system --only-binary :all: --no-binary pysad --group test -e . "numpy>=2.2.5" \
-            --override "$RUNNER_TEMP/numpy123-overrides.txt"
-      - name: Test with NumPy 2.x
-        env:
-          BASE_REF: ${{ github.base_ref }}
-          COUNT: ${{ needs.plan.outputs.count }}
-        run: |
-          python -c 'import numpy; assert numpy.__version__ >= "2.2.5", numpy.__version__'
           if [ -n "$BASE_REF" ]; then
             git fetch --depth=1 origin "$BASE_REF"
             export PYSAD_TESTS_SINCE="origin/$BASE_REF"

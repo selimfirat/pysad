@@ -22,6 +22,7 @@ on:
       - "tests/test_examples.py"
       - "pyproject.toml"
       - ".github/workflows/examples.yml"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -47,47 +48,62 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: ${{ github.event_name == 'push' && 2 || 1 }}
           persist-credentials: false
       - name: Find affected examples
         id: plan
-        if: github.base_ref != ''
         env:
+          EVENT_NAME: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
         run: |
-          git fetch --depth=1 origin "$BASE_REF"
-          count=$(python3 -c 'import json, os, subprocess; print(json.loads(subprocess.check_output(["python3", "scripts/ci_affected.py", "examples", "origin/" + os.environ["BASE_REF"]], text=True))["count"])')
-          echo "count=$count" >> "$GITHUB_OUTPUT"
+          since_ref=""
+          if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$BASE_REF" ]; then
+            git fetch --depth=1 origin "$BASE_REF"
+            since_ref="origin/$BASE_REF"
+          elif [ "$EVENT_NAME" = "push" ] && git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+            since_ref="HEAD~1"
+          fi
+          if [ -n "$since_ref" ]; then
+            SINCE_REF="$since_ref" python3 -c 'import json, os, subprocess; print(json.loads(subprocess.check_output(["python3", "scripts/ci_affected.py", "examples", os.environ["SINCE_REF"]], text=True))["count"])' > "$RUNNER_TEMP/ex-count.txt"
+            count=$(cat "$RUNNER_TEMP/ex-count.txt")
+          else
+            count="999"
+          fi
+          {
+            echo "count=$count"
+            echo "since_ref=$since_ref"
+          } >> "$GITHUB_OUTPUT"
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        if: github.base_ref == '' || steps.plan.outputs.count != '0'
+        if: steps.plan.outputs.count != '0'
         with:
           python-version: "3.12"
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        if: github.base_ref == '' || steps.plan.outputs.count != '0'
+        if: steps.plan.outputs.count != '0'
         with:
           enable-cache: true
           cache-dependency-glob: "pyproject.toml"
           cache-suffix: examples
           prune-cache: true
       - name: Install dependencies
-        if: github.base_ref == '' || steps.plan.outputs.count != '0'
+        if: steps.plan.outputs.count != '0'
         run: |
           # uv prefers wheels by default, matching pip's --prefer-binary.
           uv pip install --system --group runtime --group test -e .
       # The examples download their datasets, for example 74 MB of KDD Cup 99 from OpenML.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: github.base_ref == '' || steps.plan.outputs.count != '0'
+        if: steps.plan.outputs.count != '0'
         with:
           path: ~/.cache/pysad
-          key: pysad-examples-data-${{ hashFiles('pysad/utils/data.py', 'pysad/utils/_datasets.py') }}
-          restore-keys: pysad-examples-data-
+          key: pysad-data-${{ hashFiles('pysad/utils/data.py', 'pysad/utils/_datasets.py') }}
+          restore-keys: pysad-data-
       - name: Run examples
-        if: github.base_ref == '' || steps.plan.outputs.count != '0'
+        if: steps.plan.outputs.count != '0'
         env:
-          BASE_REF: ${{ github.base_ref }}
+          SINCE_REF: ${{ steps.plan.outputs.since_ref }}
           COUNT: ${{ steps.plan.outputs.count }}
         run: |
-          if [ -n "$BASE_REF" ]; then
-            export PYSAD_EXAMPLES_SINCE="origin/$BASE_REF"
+          if [ -n "$SINCE_REF" ]; then
+            export PYSAD_EXAMPLES_SINCE="$SINCE_REF"
           fi
           if [ -n "$COUNT" ] && [ "$COUNT" -le 3 ]; then
             pytest -m examples

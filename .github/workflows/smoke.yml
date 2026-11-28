@@ -62,7 +62,7 @@ jobs:
           uvx twine==7.0.0 check --strict dist/*
 
       - name: Create a clean environment
-        run: python -m venv .venv
+        run: uv venv .venv
 
       - name: Install the built wheel
         run: |

@@ -471,7 +471,7 @@ def tests_plan(base: str) -> dict[str, object]:
 
 def _parse_documented_example_outputs(text: str) -> dict[str, tuple[str, str]]:
     outputs: dict[str, tuple[str, str]] = {}
-    for section in re.split(r"\n(?=[^\n]+\n-{3,}\n)", text):
+    for section in re.split(r"\n(?=\S[^\n]*\n[-~^]{3,}\n)", text):
         inc = re.search(
             r"^\.\.\s+literalinclude::\s+\.\./examples/(example_\w+\.py)", section, re.M
         )

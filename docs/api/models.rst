@@ -5,7 +5,7 @@ Models
 
 This module holds the streaming anomaly detectors. :doc:`/detectors` compares them. :doc:`/guides/choose_detector` helps you choose one.
 
-``ADeMS`` implements AnomDetect with the deterministic DetUpdate sketch. It scores raw, uncentered reconstruction error before learning each instance. Use ``initial_X`` for trusted normal training data when filtering updates with ``threshold``; without a threshold, the first stream instances bootstrap the model. See ``examples/example_adems.py``.
+``ADeMS`` implements AnomDetect with the deterministic DetUpdate sketch. It scores raw, uncentered reconstruction error before learning each instance. Use ``initial_X`` for trusted normal training data when filtering updates with ``threshold``; without a threshold, the first stream instances bootstrap the model.
 
 ``GNGA`` implements GNG-A with a bounded prototype graph. It scores the nearest prototype distance minus the mean edge length. Positive scores mark anomalies under the paper's decision rule. The class docstring explains startup rules, memory limits, and paper ambiguities.
 ``FluxEV`` scores unexpected fluctuations in one equally spaced series. Set ``period`` to match the stream. After calibration, scores above ``threshold_`` indicate anomalies.

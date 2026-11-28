@@ -31,16 +31,7 @@ EXAMPLES = sorted(
 _SLOW_EXAMPLES = (
     "example_htm.py",
     "example_mstream.py",
-    "example_usage_smart_sifter.py",
-    "example_usage_inqmad.py",
-    "example_sand.py",
-    "example_xstream.py",
     "example_creditcard.py",
-    "example_windowed_metric.py",
-    "example_streaming_ensemble.py",
-    "example_concept_drift.py",
-    "example_usage_rrcf.py",
-    "example_usage_iforest_asd.py",
 )
 EXAMPLES_EXECUTION_ORDER = [e for e in _SLOW_EXAMPLES if e in EXAMPLES] + [
     e for e in EXAMPLES if e not in _SLOW_EXAMPLES
@@ -269,7 +260,8 @@ def test_examples_gallery_autodiscovers_all_scripts_and_parses_outputs():
     )
     assert sorted(included) == EXAMPLES
     assert len(included) == len(set(included))
-    assert len(DOCUMENTED_OUTPUTS) >= 25
+    assert len(DOCUMENTED_OUTPUTS) >= 45
+    assert "example_rolling_metric.py" in DOCUMENTED_OUTPUTS
 
     _assert_output_matches_docs("example_usage.py", "AUROC: 0.768\n", "exact", "AUROC: 0.768")
     _assert_output_matches_docs("example_usage.py", "AUROC: 0.775\n", "exact", "AUROC: 0.768")

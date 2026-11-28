@@ -367,14 +367,14 @@ section#pysad > h1 {
   display: none;
 }
 
-/* FAQ page: a grid of links to the question groups, and each question as a
-   separate item with an abyssal teal marker. */
+/* FAQ and Examples pages: a grid of links to the groups, and each item as a
+   separate section with an abyssal teal marker. */
 section#frequently-asked-questions p,
 section#frequently-asked-questions li {
   max-width: 44rem;
 }
 
-section#frequently-asked-questions .faq-groups ul {
+:is(section#frequently-asked-questions .faq-groups, section#examples .example-groups) ul {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
   gap: 0.75rem;
@@ -383,7 +383,7 @@ section#frequently-asked-questions .faq-groups ul {
   list-style: none;
 }
 
-section#frequently-asked-questions .faq-groups li {
+:is(section#frequently-asked-questions .faq-groups, section#examples .example-groups) li {
   position: relative;
   margin: 0;
   padding: 0.8rem 1rem;
@@ -394,46 +394,46 @@ section#frequently-asked-questions .faq-groups li {
   transition: box-shadow 0.15s ease;
 }
 
-section#frequently-asked-questions .faq-groups li:hover {
+:is(section#frequently-asked-questions .faq-groups, section#examples .example-groups) li:hover {
   box-shadow: 0 4px 14px rgb(13 27 34 / 10%);
 }
 
-section#frequently-asked-questions .faq-groups li:focus-within {
+:is(section#frequently-asked-questions .faq-groups, section#examples .example-groups) li:focus-within {
   outline: 2px solid var(--color-brand-primary);
 }
 
-section#frequently-asked-questions .faq-groups p {
+:is(section#frequently-asked-questions .faq-groups, section#examples .example-groups) p {
   margin: 0;
   font-size: 0.8rem;
   color: var(--color-foreground-secondary);
 }
 
-section#frequently-asked-questions .faq-groups p:first-child {
+:is(section#frequently-asked-questions .faq-groups, section#examples .example-groups) p:first-child {
   margin-bottom: 0.2rem;
   font-size: 1rem;
   font-weight: 600;
 }
 
-section#frequently-asked-questions .faq-groups a {
+:is(section#frequently-asked-questions .faq-groups, section#examples .example-groups) a {
   color: var(--color-foreground-primary);
   text-decoration: none;
 }
 
 /* The whole tile is the link. */
-section#frequently-asked-questions .faq-groups a::before {
+:is(section#frequently-asked-questions .faq-groups, section#examples .example-groups) a::before {
   content: "";
   position: absolute;
   inset: 0;
   border-radius: inherit;
 }
 
-section#frequently-asked-questions .faq-groups a::after {
+:is(section#frequently-asked-questions .faq-groups, section#examples .example-groups) a::after {
   content: "\00a0→";  /* no line break before the arrow */
   color: var(--color-brand-primary);
 }
 
 /* Group headings: an abyssal teal rule under each group title, as wide as the text. */
-section#frequently-asked-questions > section > h2 {
+:is(section#frequently-asked-questions, section#examples) > section > h2 {
   margin: 2.75rem 0 0.5rem;
   padding-inline: 0;
   padding-bottom: 0.4rem;
@@ -441,27 +441,27 @@ section#frequently-asked-questions > section > h2 {
   border-bottom: 2px solid var(--color-brand-primary);
 }
 
-/* One question: a thin rule above it and an abyssal teal bar before its heading. */
-section#frequently-asked-questions section section {
+/* One item: a thin rule above it and an abyssal teal bar before its heading. */
+:is(section#frequently-asked-questions, section#examples) section section {
   margin-top: 1.25rem;
   padding-top: 1.1rem;
   border-top: 1px solid var(--color-background-border);
 }
 
-section#frequently-asked-questions > section > h2 + section,
-section#frequently-asked-questions > section > span:first-child + h2 + section {
+:is(section#frequently-asked-questions, section#examples) > section > h2 + section,
+:is(section#frequently-asked-questions, section#examples) > section > span:first-child + h2 + section {
   border-top: 0;
   padding-top: 0;
 }
 
 /* Furo pulls headings 0.5rem into the left margin, so the bar sits in that gap. */
-section#frequently-asked-questions section section > h3 {
+:is(section#frequently-asked-questions, section#examples) section section > h3 {
   position: relative;
   margin-top: 0;
   font-size: 1.1rem;
 }
 
-section#frequently-asked-questions section section > h3::before {
+:is(section#frequently-asked-questions, section#examples) section section > h3::before {
   content: "";
   position: absolute;
   left: 0;
@@ -474,21 +474,21 @@ section#frequently-asked-questions section section > h3::before {
 
 /* On a phone, show the group names only, in two columns. */
 @media (max-width: 40em) {
-  section#frequently-asked-questions .faq-groups ul {
+  :is(section#frequently-asked-questions .faq-groups, section#examples .example-groups) ul {
     grid-template-columns: 1fr 1fr;
     gap: 0.5rem;
   }
 
-  section#frequently-asked-questions .faq-groups li {
+  :is(section#frequently-asked-questions .faq-groups, section#examples .example-groups) li {
     padding: 0.6rem 0.75rem;
   }
 
-  section#frequently-asked-questions .faq-groups p:first-child {
+  :is(section#frequently-asked-questions .faq-groups, section#examples .example-groups) p:first-child {
     margin: 0;
     font-size: 0.9rem;
   }
 
-  section#frequently-asked-questions .faq-groups p:not(:first-child) {
+  :is(section#frequently-asked-questions .faq-groups, section#examples .example-groups) p:not(:first-child) {
     display: none;
   }
 }
@@ -519,4 +519,23 @@ table.benchmark-table th:not(:first-child) {
 table.feature-table td:not(:first-child),
 table.feature-table th:not(:first-child) {
   text-align: center;
+}
+
+/* Example gallery: filename caption above each script panel. */
+section#examples .literal-block-wrapper {
+  border-radius: 0.6rem;
+  overflow: hidden;
+}
+
+section#examples .literal-block-wrapper .code-block-caption {
+  padding: 0.45rem 0.9rem;
+  font-family: var(--font-stack--monospace);
+  font-size: 0.8rem;
+  color: var(--color-foreground-secondary);
+  background: var(--color-code-background);
+  border-bottom: 1px solid var(--color-background-border);
+}
+
+section#examples .literal-block-wrapper div.highlight {
+  border-radius: 0;
 }

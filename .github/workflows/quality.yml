@@ -71,8 +71,9 @@ jobs:
             printf '%s\n' "${output:-No public API changes detected.}"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+          breaking_re='^[a-z]+(\([^)]*\))?!:'
           if [ "$rc" -ne 0 ]; then
-            if [[ "$PR_TITLE" =~ ^[a-z]+(\([^)]*\))?!: ]]; then
+            if [[ "$PR_TITLE" =~ $breaking_re ]]; then
               echo "Breaking API change allowed by conventional PR title."
               exit 0
             fi

@@ -1,0 +1,10 @@
+{
+  "metadata": {
+    "model": "LODA",
+    "dataset": "cardio"
+  },
+  "results": {
+    "AUROC": 0.9361679483658336,
+    "AUPR": 0.6104625061867667
+  }
+}

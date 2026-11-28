@@ -119,7 +119,7 @@ jobs:
                       raise
               return runs, new_etag, rem, reset_ts
 
-          time.sleep(60)
+          time.sleep(15)
           etag: str | None = None
           last_runs: list[dict] | None = None
           empty_polls = 0
@@ -148,7 +148,7 @@ jobs:
 
               if not watched:
                   empty_polls += 1
-                  if empty_polls >= 3:
+                  if empty_polls >= 4:
                       print("No watched check runs registered; passing.", flush=True)
                       sys.exit(0)
               else:
@@ -163,7 +163,7 @@ jobs:
               if rem is not None and rem < 25 and reset_ts is not None:
                   wait_s = max(60, min(reset_ts - int(time.time()) + 5, 600))
               else:
-                  wait_s = 60 if poll <= 3 else (90 if poll <= 8 else 120)
+                  wait_s = 15 if poll <= 8 else 30
               time.sleep(wait_s)
 
           print("Timed out waiting for status checks.", flush=True)

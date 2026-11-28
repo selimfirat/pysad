@@ -1812,12 +1812,10 @@ def _detector_weights(results_path=OUT / "results.csv"):
 def _ci_shard_count(part: str, count: int) -> int:
     if count <= 1:
         return max(1, count)
-    if part == "odds":
+    if part in {"odds", "drift"}:
         target = (
             1 if count <= 4 else 2 if count <= 9 else 3 if count <= 15 else 4 if count <= 22 else 5
         )
-    elif part == "drift":
-        target = 1 if count <= 5 else 2 if count <= 14 else 3
     else:
         target = 1 if count <= 4 else 2 if count <= 10 else 3
     return min(target, count)

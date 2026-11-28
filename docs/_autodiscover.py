@@ -345,23 +345,30 @@ def expand_examples_gallery(text: str, root: Path) -> str:
             title = _humanize_example_stem(py_path.stem)
             prose = (doc or "").strip()
 
-        underline = "-" * len(title)
+        underline = "~" * len(title)
         section_parts = [f"{title}\n{underline}"]
         if prose:
             section_parts.append(prose)
-        inc = f".. literalinclude:: ../examples/{py_path.name}\n   :language: python"
+        inc = (
+            f".. literalinclude:: ../examples/{py_path.name}\n"
+            f"   :language: python\n"
+            f"   :caption: examples/{py_path.name}"
+        )
         if start_line > 1:
             inc += f"\n   :lines: {start_line}-"
         section_parts.append(inc)
         blocks.append("\n\n".join(section_parts))
 
-    return text.replace(marker, "\n\n".join(blocks))
+    if not blocks:
+        return text.replace(marker, "")
+    gallery = "More examples\n-------------\n\n" + "\n\n".join(blocks)
+    return text.replace(marker, gallery)
 
 
 def parse_documented_example_outputs(text: str) -> dict[str, tuple[str, str]]:
     """Extracts `{example_name: ('exact' | 'endswith', expected_stdout)}` from `docs/examples.rst`."""
     outputs: dict[str, tuple[str, str]] = {}
-    for section in re.split(r"\n(?=[^\n]+\n-{3,}\n)", text):
+    for section in re.split(r"\n(?=\S[^\n]*\n[-~^]{3,}\n)", text):
         inc = re.search(
             r"^\.\.\s+literalinclude::\s+\.\./examples/(example_\w+\.py)", section, re.M
         )

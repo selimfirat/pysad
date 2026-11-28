@@ -7,7 +7,7 @@
  * fully offline operation in air-gapped environments.
  */
 
-const CACHE_NAME = "pysad-playground-v1";
+const CACHE_NAME = "pysad-playground-v3";
 
 const PRECACHE_URLs = [
   "./",
@@ -47,6 +47,29 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
+
+  if (
+    url.origin === self.location.origin &&
+    (url.pathname.includes("/lab/") || url.pathname.includes("/notebooks/"))
+  ) {
+    return;
+  }
+
+  if (url.origin === self.location.origin && event.request.mode === "navigate") {
+    event.respondWith(
+      fetch(event.request)
+        .then((response) => {
+          if (response.ok && response.type === "basic") {
+            caches.open(CACHE_NAME).then((cache) => {
+              cache.put(event.request, response.clone());
+            });
+          }
+          return response;
+        })
+        .catch(() => caches.match(event.request))
+    );
+    return;
+  }
 
   if (url.origin === self.location.origin) {
     event.respondWith(

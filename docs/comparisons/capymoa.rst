@@ -55,19 +55,6 @@ Both libraries have Half-Space Trees, LODA, RS-Hash, the robust random cut fores
 Results
 -------
 
-The table compares the multivariate detectors of PySAD with the streaming detectors of CapyMOA. Each detector runs once on each of the |num_datasets| ODDS datasets of the :doc:`benchmark <../benchmark>`, with the same points and seed 0.
+All detectors run on the |num_datasets| shuffled ODDS datasets of the :doc:`benchmark <../benchmark>` with seed 0, scoring each point before fitting and excluding the first 256 warm-up points. CapyMOA detectors use their default parameters (timings exclude ``Instance`` conversion, and ``Autoencoder`` is omitted because it requires PyTorch). CapyMOA's ``HalfSpaceTrees`` returns 0 until its initial 250-point window is full, resulting in an AUROC of 0.500 on small datasets. View the sortable table and scatter plot on the `PySAD vs CapyMOA tab <https://selimfirat-pysad-benchmark.static.hf.space/?tab=compare&suite=capymoa>`_; the underlying CSV is ``benchmarks/results/comparison_capymoa.csv``.
 
-Each detector scores each point before it learns from the point, as :doc:`../benchmarks/methodology` describes. The metrics leave out the scores of the warm-up points, the first 256 points of a stream. The PySAD detectors use the settings of the benchmark. The CapyMOA detectors use their default parameters and seed 0. Their points are ``Instance`` objects, and the times do not include the conversion of the points to ``Instance`` objects. The table leaves out ``Autoencoder``, because it needs PyTorch.
-
-The table has one row for each detector, from the best mean rank to the worst. The ranks compare only the detectors in this table. The columns are the ones of the summary of :doc:`../benchmarks/multivariate`, plus a Mean AUPR column, and the best value of each column is in bold. The names of the PySAD detectors link to their documentation, and the names of the other detectors start with their module. The last column gives the version of the library that gave the results. For PySAD, the version also gives the commit of the run, because the run uses the code of the repository.
-
-.. csv-table::
-   :file: ../benchmark/comparison_capymoa.csv
-   :header-rows: 1
-   :class: benchmark-table best-columns
-
-All the runs used one computer, so compare the times only with each other.
-
-CapyMOA's ``HalfSpaceTrees`` gives every point the score 0 until its first window of 250 points is full, which yields an AUROC of 0.500 on small datasets after the warm-up.
-
-CapyMOA needs Java 9 or newer. To check your version, run ``java -version``. If Java is missing, install a Java runtime, for example with ``sudo apt-get install default-jre-headless`` on Debian or Ubuntu, or with ``brew install openjdk`` on macOS. If you have more than one Java, set ``JAVA_HOME`` to the one that CapyMOA must use. Then follow the steps at the end of :doc:`river`. The same script writes this table.
+CapyMOA requires Java 9 or newer (``java -version``); on Linux or macOS install OpenJDK and set ``JAVA_HOME`` if multiple JVMs exist, then run the script described at the end of :doc:`river`.

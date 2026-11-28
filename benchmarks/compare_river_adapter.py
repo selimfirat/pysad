@@ -17,7 +17,7 @@ Run it from the repository root:
     python benchmarks/compare_river_adapter.py
     python benchmarks/compare_river_adapter.py --jobs 2
 
-The results go to docs/benchmark/comparison_river_adapter.csv.
+The results go to benchmarks/results/comparison_river_adapter.csv.
 """
 
 from __future__ import annotations
@@ -113,7 +113,7 @@ def _run_job(job):
 
 
 def _write_table(results):
-    """Write the results to docs/benchmark/comparison_river_adapter.csv and print them."""
+    """Write the results to benchmarks/results/comparison_river_adapter.csv and print them."""
     header = ["Library", "Detector", "Dataset", "AUROC", "AUPR", "Time per point (ms)"]
     rows = []
     for job in sorted(results):

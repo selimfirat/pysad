@@ -16,8 +16,8 @@ from statistics import median
 from pysad import models
 
 ROOT = Path(__file__).resolve().parents[1]
-RESULTS = ROOT / "docs" / "benchmark" / "results.csv"
-MEMORY_RESULTS = ROOT / "docs" / "benchmark" / "memory.csv"
+RESULTS = ROOT / "benchmarks" / "results" / "results.csv"
+MEMORY_RESULTS = ROOT / "benchmarks" / "results" / "memory.csv"
 OUT_DIR = ROOT / "docs" / "_static"
 
 

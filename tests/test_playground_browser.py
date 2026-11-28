@@ -112,6 +112,11 @@ def test_copy_pipeline_and_share_csv_settings(page):
     page.get_by_role("button", name="Copy Python pipeline", exact=True).click()
     assert page.evaluate("window.copied") == page.locator("#pipelineCode").text_content()
     assert "fit_score_partial" in page.evaluate("window.copied")
+    page.locator("#metricsTable th[data-sort='auroc']").click()
+    assert (
+        page.locator("#metricsTable th[data-sort='auroc']").get_attribute("aria-sort")
+        == "descending"
+    )
     page.get_by_role("button", name="Copy share link", exact=True).click()
     link = page.evaluate("window.copied")
     params = parse_qs(urlparse(link).query)
@@ -147,3 +152,12 @@ def test_share_link_restores_experiment_settings(page):
     assert restored == original
     assert restored["primary_feature_name"] == "sensor_2"
     assert restored["injected"] == [{"index": 250, "feature_idx": 1, "magnitude_sigma": 7}]
+
+
+def test_dynamic_url_detector_is_supported_in_browser(page):
+    """Any auto-discovered PySAD detector passed via ?detectors= is added and selected."""
+    page.goto("https://playground.test/?detectors=SDOstream")
+    page.wait_for_function("window.__pysadPlaygroundReady")
+    options = page.evaluate("window.requests.find(r => r.method === 'evaluate').options")
+    assert options["detectors"] == ["SDOstream"]
+    assert page.locator('#detectorGroup input[value="SDOstream"]').is_checked()

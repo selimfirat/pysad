@@ -36,6 +36,17 @@ def test_benchmark_data_covers_all_detectors_datasets_and_tables():
         "alibi_detect",
         "streamad",
     }
+    assert len(data["comparisons_all"]) == 50
+    assert {r["library_slug"] for r in data["comparisons_all"]} == {
+        "pysad",
+        "pyod",
+        "river",
+        "capymoa",
+        "alibi_detect",
+        "streamad",
+    }
+    assert sum(1 for r in data["comparisons_all"] if r["is_pysad"]) == 26
+    assert all(r["short_name"] for r in data["comparisons_all"])
 
     for row in data["odds"]["summary"]:
         assert ":class:" not in row["display_name"]
@@ -53,8 +64,9 @@ def test_benchmark_space_files_and_cross_links():
     readme = (SPACE_DIR / "README.md").read_text(encoding="utf-8")
     html = (SPACE_DIR / "index.html").read_text(encoding="utf-8")
     assert "sdk: static" in readme
-    for tab in ("odds", "drift", "univariate", "compare", "selector", "datasets"):
+    for tab in ("odds", "drift", "univariate", "compare", "scaling", "selector", "datasets"):
         assert f'data-tab="{tab}"' in html
+    assert "<select" not in html
     assert ">Choosing Anomaly Detector<" in html
     assert ">Datasets<" in html
     for target in (
@@ -115,6 +127,30 @@ def test_benchmark_browser_tabs_selector_and_datasets():
             assert overflows == [], f"KPI overflow at {vp}: {overflows}"
         page.set_viewport_size({"width": 1280, "height": 900})
 
+        # Exercise segmented/chip selector controls and reset action.
+        page.locator("#selInputKindTabs [data-value='univariate']").click()
+        assert (
+            page.locator("#selInputKindTabs [data-value='univariate']").get_attribute(
+                "aria-checked"
+            )
+            == "true"
+        )
+        page.locator("#selObjectiveTabs [data-value='speed']").click()
+        page.locator("#selLatencyChips [data-value='2']").click()
+        assert page.locator("#selLatencyReadout").text_content() == "<= 0.5 ms/pt"
+        page.locator("#selCalibratorChips [data-value='SPOTProbabilityCalibrator']").click()
+        assert "SPOTProbabilityCalibrator" in (
+            page.locator("#selPipelineCode").text_content() or ""
+        )
+        page.locator("#selResetBtn").click()
+        assert (
+            page.locator("#selInputKindTabs [data-value='multivariate']").get_attribute(
+                "aria-checked"
+            )
+            == "true"
+        )
+        assert page.locator("#selLatencyReadout").text_content() == "No limit"
+
         initial_meta = page.locator("#selActiveMeta").text_content()
         second_card = page.locator("#selectorResults .rec-card").nth(1)
         second_card.click()
@@ -128,7 +164,7 @@ def test_benchmark_browser_tabs_selector_and_datasets():
         assert "is-copied" in (page.locator("#selPipelineBox").get_attribute("class") or "")
         assert page.locator("#toast").text_content()
 
-        # Verify summary, matrix, and plain calibration tables are all sortable.
+        # Verify summary, matrix segmented tabs, and matrix sorting.
         page.get_by_role("tab", name="ODDS Multivariate", exact=True).click()
         page.wait_for_function("document.querySelectorAll('#oddsSummaryTable tbody tr').length > 0")
         first_det = (
@@ -156,13 +192,52 @@ def test_benchmark_browser_tabs_selector_and_datasets():
             page.locator("#oddsMatrixTable tbody tr").first.locator("td").first.text_content()
         )
         assert sorted_matrix_ds != first_matrix_ds
+        page.locator("#oddsMatrixTabs [data-value='aupr']").click()
+        assert (
+            page.locator("#oddsMatrixTabs [data-value='aupr']").get_attribute("aria-checked")
+            == "true"
+        )
 
-        page.get_by_role("tab", name="Cross-Library & Scaling", exact=True).click()
-        page.wait_for_function("document.querySelectorAll('#calTable tbody tr').length > 0")
+        # Cross-Library tab defaults to All libraries (6-library strip + 50 rows) and switches cleanly.
+        page.get_by_role("tab", name="Cross-Library", exact=True).click()
+        page.wait_for_function(
+            "document.querySelectorAll('#compareLibStrip .lib-card').length === 6"
+        )
+        assert page.locator("#compareTable tbody tr").count() == 50
+        for vp in ({"width": 1280, "height": 900}, {"width": 390, "height": 844}):
+            page.set_viewport_size(vp)
+            strip_overflow = page.evaluate(
+                """() => Array.from(document.querySelectorAll('#compareLibStrip .lib-card'))
+                .filter(el => el.scrollWidth > el.clientWidth + 1)
+                .map(el => el.textContent)"""
+            )
+            assert strip_overflow == [], f"Lib card overflow at {vp}: {strip_overflow}"
+        page.set_viewport_size({"width": 1280, "height": 900})
+
+        page.locator("#compareMetricTabs [data-value='mean_aupr']").click()
+        assert (
+            page.locator("#compareMetricTabs [data-value='mean_aupr']").get_attribute(
+                "aria-checked"
+            )
+            == "true"
+        )
+        page.locator("#compareSuiteTabs [data-value='river']").click()
+        assert page.locator("#compareLibStrip .lib-card").count() == 2
+        assert "river." in (page.locator("#compareTable").text_content() or "").lower()
+
+        # Scaling & Calibration tab hosts dimensionality table, memory table, and calibration filter tabs.
+        page.get_by_role("tab", name="Scaling & Calibration", exact=True).click()
+        page.wait_for_function(
+            "document.querySelectorAll('#dimSummaryTable tbody tr').length === 6"
+        )
+        assert page.locator("#memTable tbody tr").count() == 3
         page.locator("#calTable th[data-sort]").first.click()
         assert (
             page.locator("#calTable th[data-sort]").first.get_attribute("aria-sort") == "ascending"
         )
+        all_cal_rows = page.locator("#calTable tbody tr").count()
+        page.locator("#calThresholdTabs [data-value='0.99']").click()
+        assert page.locator("#calTable tbody tr").count() < all_cal_rows
 
         page.get_by_role("tab", name="Datasets", exact=True).click()
         page.wait_for_function(
@@ -182,15 +257,31 @@ def test_benchmark_browser_tabs_selector_and_datasets():
         )
         assert sorted_file != first_file
 
-        page.locator("#dsTierFilter").select_option("agreement_required")
+        page.locator("#fileCollectionTabs [data-value='ucr']").click()
+        assert "in ucr." in (page.locator("#fileCountMeta").text_content() or "")
+        page.locator("#dsTierTabs [data-value='agreement_required']").click()
         assert page.locator("#datasetCards .dataset-card").count() == 2
         ds_copy = page.locator("#datasetCards .copy-box").first
         ds_copy.click()
         assert "is-copied" in (ds_copy.get_attribute("class") or "")
 
-        # Verify ?tab=compare&suite=river selects the requested comparison library.
+        # Verify ?tab=compare&suite=river and ?tab=scaling deep links.
         page.goto("https://benchmark.test/?tab=compare&suite=river")
         page.wait_for_function("document.querySelectorAll('#compareTable tbody tr').length > 0")
-        assert page.locator("#compareSuiteSelect").input_value() == "river"
+        assert (
+            page.locator("#compareSuiteTabs [data-value='river']").get_attribute("aria-checked")
+            == "true"
+        )
         assert "river." in (page.locator("#compareTable").text_content() or "").lower()
+
+        page.goto("https://benchmark.test/?tab=scaling")
+        page.wait_for_function(
+            "document.querySelectorAll('#dimSummaryTable tbody tr').length === 6"
+        )
+        assert (
+            page.get_by_role("tab", name="Scaling & Calibration", exact=True).get_attribute(
+                "aria-selected"
+            )
+            == "true"
+        )
         browser.close()

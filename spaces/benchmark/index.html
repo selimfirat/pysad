@@ -36,6 +36,7 @@
       --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
       --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
       --ease: cubic-bezier(0.22, 1, 0.36, 1);
+      --on-accent: #ffffff;
     }
 
     *, *::before, *::after { box-sizing: border-box; border-radius: 0; }
@@ -268,8 +269,8 @@
       transition: background-color 140ms var(--ease), border-color 140ms var(--ease), color 140ms var(--ease);
     }
     .btn:hover { background: var(--surface-rail); border-color: var(--accent); color: var(--ink); }
-    .btn-primary { background: var(--accent); border-color: var(--accent); color: #ffffff; }
-    .btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); color: #ffffff; }
+    .btn-primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+    .btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); color: var(--on-accent); }
 
     .table-wrap { overflow-x: auto; max-height: 540px; overflow-y: auto; border: 1px solid var(--border); }
     table { width: 100%; border-collapse: collapse; font-size: 0.82rem; font-variant-numeric: tabular-nums; }
@@ -483,6 +484,220 @@
     }
     .dataset-card ol { margin: 4px 0 0; padding-left: 18px; color: var(--ink-secondary); font-size: 0.82rem; line-height: 1.45; }
     .ds-fact { font-size: 0.82rem; color: var(--ink-secondary); overflow-wrap: anywhere; }
+    .dataset-card .badge { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+
+    .seg-tabs {
+      display: inline-flex;
+      flex-wrap: wrap;
+      gap: 2px;
+      padding: 2px;
+      max-width: 100%;
+      border: 1px solid var(--border-strong);
+      background: var(--surface-rail);
+    }
+    .seg-tabs.is-full { display: flex; width: 100%; }
+    .seg-tabs.is-full .seg-tab { flex: 1 1 0; justify-content: center; }
+    .seg-tab {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: var(--ink-secondary);
+      padding: 6px 12px;
+      font-family: var(--font-sans);
+      font-size: 0.8rem;
+      font-weight: 600;
+      line-height: 1.3;
+      white-space: nowrap;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      transition: color 140ms var(--ease), background-color 140ms var(--ease), box-shadow 140ms var(--ease);
+    }
+    .seg-tab:hover { color: var(--ink); background: var(--surface-code); }
+    .seg-tab[aria-checked="true"] {
+      background: var(--surface);
+      color: var(--accent);
+      box-shadow: inset 0 -2px 0 var(--accent);
+    }
+    .seg-count {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      font-weight: 500;
+      color: var(--muted);
+    }
+    .seg-tab[aria-checked="true"] .seg-count { color: var(--accent); }
+
+    .chip-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chip-btn {
+      appearance: none;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--ink-secondary);
+      padding: 5px 10px;
+      font-family: var(--font-sans);
+      font-size: 0.78rem;
+      font-weight: 600;
+      line-height: 1.25;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: color 140ms var(--ease), background-color 140ms var(--ease), border-color 140ms var(--ease);
+    }
+    .chip-btn:hover { border-color: var(--accent); color: var(--ink); background: var(--surface-code); }
+    .chip-btn[aria-checked="true"] {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--on-accent);
+    }
+    .chip-btn[aria-checked="true"] .seg-count { color: var(--on-accent); opacity: 0.88; }
+
+    .choice-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+    .choice-tile {
+      appearance: none;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--ink);
+      padding: 7px 10px;
+      text-align: left;
+      font-family: var(--font-sans);
+      font-size: 0.8rem;
+      font-weight: 600;
+      line-height: 1.25;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      transition: border-color 140ms var(--ease), background-color 140ms var(--ease);
+    }
+    .choice-tile:hover { border-color: var(--accent); background: var(--surface-code); }
+    .choice-tile[aria-checked="true"] {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent);
+      box-shadow: inset 0 0 0 1px var(--accent);
+    }
+    .tile-hint {
+      font-family: var(--font-mono);
+      font-size: 0.69rem;
+      font-weight: 400;
+      color: var(--muted);
+    }
+    .choice-tile[aria-checked="true"] .tile-hint { color: var(--ink-secondary); }
+
+    .toggle-list { display: flex; flex-direction: column; gap: 5px; }
+    .toggle-item {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 7px 10px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      font-size: 0.82rem;
+      line-height: 1.3;
+      color: var(--ink);
+      cursor: pointer;
+      transition: border-color 140ms var(--ease), background-color 140ms var(--ease);
+    }
+    .toggle-item:hover { border-color: var(--accent); background: var(--surface-code); }
+    .toggle-item input { position: absolute; opacity: 0; pointer-events: none; }
+    .toggle-box {
+      width: 14px;
+      height: 14px;
+      flex-shrink: 0;
+      border: 1.5px solid var(--border-strong);
+      background: var(--surface);
+      position: relative;
+      transition: background-color 140ms var(--ease), border-color 140ms var(--ease);
+    }
+    .toggle-item:has(input:checked) {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      box-shadow: inset 2px 0 0 var(--accent);
+    }
+    .toggle-item:has(input:checked) .toggle-box {
+      background: var(--accent);
+      border-color: var(--accent);
+    }
+    .toggle-item:has(input:checked) .toggle-box::after {
+      content: "";
+      position: absolute;
+      left: 3px;
+      top: 0;
+      width: 4px;
+      height: 8px;
+      border: solid var(--on-accent);
+      border-width: 0 2px 2px 0;
+      transform: rotate(45deg);
+    }
+    .toggle-item:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+    .rail-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .lib-dot {
+      display: inline-block;
+      width: 9px;
+      height: 9px;
+      flex-shrink: 0;
+      background: var(--dot-l, var(--accent));
+    }
+    .lib-badge { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; }
+    .lib-strip {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 10px;
+      margin: 12px 0;
+    }
+    @media (max-width: 1024px) { .lib-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+    @media (max-width: 620px) { .lib-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    .lib-card {
+      min-width: 0;
+      border: 1px solid var(--border);
+      border-top: 2px solid var(--dot-l, var(--border-strong));
+      background: var(--surface);
+      padding: 9px 11px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .lib-card-name {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 6px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--ink-secondary);
+    }
+    .lib-card-ver {
+      font-family: var(--font-mono);
+      font-weight: 400;
+      color: var(--muted);
+      font-size: 0.7rem;
+    }
+    .lib-card-val {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 1.2rem;
+      font-weight: 700;
+      color: var(--ink);
+    }
+    .lib-card-sub {
+      font-size: 0.73rem;
+      color: var(--ink-secondary);
+      overflow-wrap: anywhere;
+      line-height: 1.35;
+    }
+    .plot-tall { height: 440px; }
+    .panel-note { margin: 8px 0 0; font-size: 0.78rem; color: var(--muted); max-width: 110ch; }
 
     .hidden { display: none !important; }
 
@@ -539,10 +754,13 @@
         --warn-bg: #29200b;
         --warn-border: #6b4f12;
         --warn-ink: #fde68a;
+        --on-accent: #0b1519;
       }
       .btn-primary, .copy-box.is-copied .copy-pill { color: #0b1519; }
       .brand-mark .bm-dots { fill: #2dd4bf; }
       .brand-mark .bm-out { fill: #f45b69; }
+      .lib-dot { background: var(--dot-d, var(--accent)); }
+      .lib-card { border-top-color: var(--dot-d, var(--border-strong)); }
     }
   </style>
 </head>
@@ -572,18 +790,19 @@
     </header>
 
     <div class="tab-bar" role="tablist" aria-label="Benchmark Sections">
-      <button class="tab-btn is-active" data-tab="odds" role="tab" aria-selected="true">ODDS Multivariate</button>
-      <button class="tab-btn" data-tab="drift" role="tab" aria-selected="false">Drift Streams</button>
-      <button class="tab-btn" data-tab="univariate" role="tab" aria-selected="false">Univariate (NAB &amp; UCR)</button>
-      <button class="tab-btn" data-tab="compare" role="tab" aria-selected="false">Cross-Library &amp; Scaling</button>
-      <button class="tab-btn" data-tab="selector" role="tab" aria-selected="false">Choosing Anomaly Detector</button>
-      <button class="tab-btn" data-tab="datasets" role="tab" aria-selected="false">Datasets</button>
+      <button class="tab-btn is-active" data-tab="odds" role="tab" aria-selected="true" aria-controls="tab-odds">ODDS Multivariate</button>
+      <button class="tab-btn" data-tab="drift" role="tab" aria-selected="false" aria-controls="tab-drift">Drift Streams</button>
+      <button class="tab-btn" data-tab="univariate" role="tab" aria-selected="false" aria-controls="tab-univariate">Univariate (NAB &amp; UCR)</button>
+      <button class="tab-btn" data-tab="compare" role="tab" aria-selected="false" aria-controls="tab-compare">Cross-Library</button>
+      <button class="tab-btn" data-tab="scaling" role="tab" aria-selected="false" aria-controls="tab-scaling">Scaling &amp; Calibration</button>
+      <button class="tab-btn" data-tab="selector" role="tab" aria-selected="false" aria-controls="tab-selector">Choosing Anomaly Detector</button>
+      <button class="tab-btn" data-tab="datasets" role="tab" aria-selected="false" aria-controls="tab-datasets">Datasets</button>
     </div>
 
     <div id="kpiStrip" class="kpi-grid"></div>
 
     <!-- TAB 1: ODDS -->
-    <section id="tab-odds" class="tab-panel">
+    <section id="tab-odds" class="tab-panel" role="tabpanel">
       <div class="panel">
         <div class="panel-head">
           <h2 class="panel-title">ODDS Accuracy vs. Per-Point Latency (Pareto View)</h2>
@@ -606,21 +825,14 @@
       <div class="panel">
         <div class="panel-head">
           <h2 class="panel-title">Per-Dataset AUROC &amp; AUPR Matrices</h2>
-          <div class="controls-row" style="margin:0;">
-            <span class="panel-meta">Click any column header to sort.</span>
-            <select id="oddsMatrixMetric" aria-label="Select ODDS matrix metric">
-              <option value="auroc">AUROC by dataset</option>
-              <option value="aupr">AUPR by dataset</option>
-              <option value="datasets">ODDS dataset metadata</option>
-            </select>
-          </div>
+          <div id="oddsMatrixTabs" aria-label="Select ODDS matrix view"></div>
         </div>
         <div class="table-wrap" id="oddsMatrixTable"></div>
       </div>
     </section>
 
     <!-- TAB 2: DRIFT -->
-    <section id="tab-drift" class="tab-panel hidden">
+    <section id="tab-drift" class="tab-panel hidden" role="tabpanel">
       <div class="panel">
         <div class="panel-head">
           <h2 class="panel-title">Concept Drift Accuracy vs. Latency</h2>
@@ -640,21 +852,14 @@
       <div class="panel">
         <div class="panel-head">
           <h2 class="panel-title">Per-Stream Drift Results</h2>
-          <div class="controls-row" style="margin:0;">
-            <span class="panel-meta">Click any column header to sort.</span>
-            <select id="driftMatrixMetric" aria-label="Select drift matrix metric">
-              <option value="auroc">AUROC by stream</option>
-              <option value="aupr">AUPR by stream</option>
-              <option value="streams">Drift stream metadata</option>
-            </select>
-          </div>
+          <div id="driftMatrixTabs" aria-label="Select drift matrix view"></div>
         </div>
         <div class="table-wrap" id="driftMatrixTable"></div>
       </div>
     </section>
 
     <!-- TAB 3: UNIVARIATE -->
-    <section id="tab-univariate" class="tab-panel hidden">
+    <section id="tab-univariate" class="tab-panel hidden" role="tabpanel">
       <div class="panel">
         <div class="panel-head">
           <h2 class="panel-title">NAB Standard Score vs. Latency (58 Series)</h2>
@@ -674,96 +879,100 @@
       <div class="panel">
         <div class="panel-head">
           <h2 class="panel-title">Seasonal NAB Subset (14 Daily/Weekly Series) &amp; UCR Archive (84 Series)</h2>
-          <select id="uniSubTableSelect" aria-label="Choose univariate sub-table">
-            <option value="seasonal">NAB 14 Seasonal Series</option>
-            <option value="ucr">UCR Archive (84 Series)</option>
-          </select>
+          <div id="uniSubTabs" aria-label="Choose univariate sub-table"></div>
         </div>
         <div class="table-wrap" id="uniSubTable"></div>
       </div>
     </section>
 
-    <!-- TAB 4: CROSS-LIBRARY & SCALING -->
-    <section id="tab-compare" class="tab-panel hidden">
+    <!-- TAB 4: CROSS-LIBRARY -->
+    <section id="tab-compare" class="tab-panel hidden" role="tabpanel">
       <div class="panel">
         <div class="panel-head">
           <h2 class="panel-title">Cross-Library Comparison</h2>
-          <select id="compareSuiteSelect" aria-label="Select comparison library">
-            <option value="pyod">PyOD (Batch baselines on sliding window)</option>
-            <option value="river">River (Streaming ML)</option>
-            <option value="capymoa">CapyMOA (Java/Python MOA)</option>
-            <option value="alibi_detect">Alibi Detect</option>
-            <option value="streamad">StreamAD</option>
-          </select>
+          <div id="compareMetricTabs" aria-label="Comparison metric"></div>
         </div>
-        <div id="comparePlot" class="plot-box"></div>
-        <div class="table-wrap" id="compareTable" style="margin-top:12px;"></div>
+        <div id="compareSuiteTabs" aria-label="Libraries to compare"></div>
+        <div id="compareLibStrip" class="lib-strip"></div>
+        <div id="comparePlot" class="plot-box plot-tall"></div>
+        <p id="compareNote" class="panel-note"></p>
       </div>
 
       <div class="panel">
         <div class="panel-head">
-          <h2 class="panel-title">Dimensionality Scaling (d = 2 to 1,000 Features)</h2>
-          <span class="panel-meta">2,000 points after 256-point warm-up</span>
+          <h2 class="panel-title">Detector Comparison Table</h2>
+          <input id="compareSearch" type="search" placeholder="Filter detectors or libraries..." aria-label="Filter comparison detectors" />
         </div>
-        <div id="dimPlot" class="plot-box"></div>
-      </div>
-
-      <div class="panel">
-        <div class="panel-head">
-          <h2 class="panel-title">Probability Calibration Alert Rates &amp; 1M-Point Memory Stability</h2>
-        </div>
-        <h3 style="margin:6px 0 8px;font-size:0.9rem;">Calibration Alert Rates</h3>
-        <div class="table-wrap" id="calTable"></div>
-        <h3 style="margin:14px 0 8px;font-size:0.9rem;">1,000,000-Point Memory Stability</h3>
-        <div class="table-wrap" id="memTable"></div>
+        <div class="table-wrap" id="compareTable"></div>
       </div>
     </section>
 
-    <!-- TAB 5: CHOOSING ANOMALY DETECTOR -->
-    <section id="tab-selector" class="tab-panel hidden">
+    <!-- TAB 5: SCALING & CALIBRATION -->
+    <section id="tab-scaling" class="tab-panel hidden" role="tabpanel">
+      <div class="panel">
+        <div class="panel-head">
+          <h2 class="panel-title">Dimensionality Scaling (d = 2 to 1,000 Features)</h2>
+          <span class="panel-meta">2,000 points after 256-point warm-up, median ms per point</span>
+        </div>
+        <div id="dimPlot" class="plot-box"></div>
+        <div class="table-wrap" id="dimSummaryTable" style="margin-top:12px;"></div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2 class="panel-title">1,000,000-Point Memory Stability</h2>
+          <span class="panel-meta">Traced memory growth after warm-up</span>
+        </div>
+        <div class="table-wrap" id="memTable"></div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2 class="panel-title">Probability Calibration Alert Rates</h2>
+          <div id="calThresholdTabs" aria-label="Filter alert threshold"></div>
+        </div>
+        <div class="table-wrap" id="calTable"></div>
+      </div>
+    </section>
+
+    <!-- TAB 6: CHOOSING ANOMALY DETECTOR -->
+    <section id="tab-selector" class="tab-panel hidden" role="tabpanel">
       <div class="selector-layout">
         <aside class="panel filter-rail" aria-label="Detector selection filters">
-          <h2 class="panel-title" style="margin-bottom:12px;">Stream Requirements</h2>
-
-          <div class="filter-group">
-            <label class="filter-label" for="selInputKind">Input type</label>
-            <select id="selInputKind" style="width:100%;">
-              <option value="all">Any input type</option>
-              <option value="multivariate" selected>Multivariate feature vector</option>
-              <option value="univariate">Univariate scalar stream</option>
-              <option value="timestamped">Timestamped scalar [t, value]</option>
-              <option value="edge">Graph edge [src, dst]</option>
-            </select>
+          <div class="rail-head">
+            <h2 class="panel-title">Stream Requirements</h2>
+            <button id="selResetBtn" class="btn" type="button">Reset</button>
           </div>
 
           <div class="filter-group">
-            <label class="filter-label" for="selObjective">Optimization priority</label>
-            <select id="selObjective" style="width:100%;">
-              <option value="balanced">Balanced (Accuracy + Speed)</option>
-              <option value="accuracy">Highest Benchmark Accuracy</option>
-              <option value="speed">Lowest Latency (ms/point)</option>
-            </select>
+            <span class="filter-label">Input type</span>
+            <div id="selInputKindTabs" aria-label="Input type"></div>
           </div>
 
           <div class="filter-group">
-            <label class="filter-label" for="selMaxLatency">
-              Max latency budget: <span id="selLatencyReadout">No limit</span>
-            </label>
-            <input id="selMaxLatency" type="range" min="0" max="6" step="1" value="6" style="width:100%;" />
+            <span class="filter-label">Optimization priority</span>
+            <div id="selObjectiveTabs" aria-label="Optimization priority"></div>
+          </div>
+
+          <div class="filter-group">
+            <span class="filter-label">Max latency budget: <span id="selLatencyReadout">No limit</span></span>
+            <div id="selLatencyChips" aria-label="Maximum latency per point"></div>
           </div>
 
           <div class="filter-group">
             <span class="filter-label">Capabilities &amp; constraints</span>
-            <label class="check-row"><input id="selDrift" type="checkbox" /> Expects concept drift</label>
-            <label class="check-row"><input id="selSeasonal" type="checkbox" /> Strong daily/weekly seasonality</label>
-            <label class="check-row"><input id="selExplain" type="checkbox" /> Needs feature attribution (explain_partial)</label>
-            <label class="check-row"><input id="selDecision" type="checkbox" /> Needs built-in binary predict_partial</label>
-            <label class="check-row"><input id="selNoBounds" type="checkbox" /> Feature min/max bounds unknown upfront</label>
+            <div class="toggle-list">
+              <label class="toggle-item"><input id="selDrift" type="checkbox" /><span class="toggle-box" aria-hidden="true"></span><span>Expects concept drift</span></label>
+              <label class="toggle-item"><input id="selSeasonal" type="checkbox" /><span class="toggle-box" aria-hidden="true"></span><span>Strong daily/weekly seasonality</span></label>
+              <label class="toggle-item"><input id="selExplain" type="checkbox" /><span class="toggle-box" aria-hidden="true"></span><span>Needs feature attribution (explain_partial)</span></label>
+              <label class="toggle-item"><input id="selDecision" type="checkbox" /><span class="toggle-box" aria-hidden="true"></span><span>Needs built-in binary predict_partial</span></label>
+              <label class="toggle-item"><input id="selNoBounds" type="checkbox" /><span class="toggle-box" aria-hidden="true"></span><span>Feature min/max bounds unknown upfront</span></label>
+            </div>
           </div>
 
           <div class="filter-group" style="border-bottom:none;margin-bottom:0;padding-bottom:0;">
-            <label class="filter-label" for="selCalibrator">Pair with probability calibrator</label>
-            <select id="selCalibrator" style="width:100%;"></select>
+            <span class="filter-label">Pair with probability calibrator</span>
+            <div id="selCalibratorChips" aria-label="Probability calibrator"></div>
           </div>
         </aside>
 
@@ -799,21 +1008,16 @@
       </div>
     </section>
 
-    <!-- TAB 6: DATASETS -->
-    <section id="tab-datasets" class="tab-panel hidden">
+    <!-- TAB 7: DATASETS -->
+    <section id="tab-datasets" class="tab-panel hidden" role="tabpanel">
       <div class="panel">
         <div class="panel-head">
           <h2 class="panel-title">Datasets &amp; Legal Acquisition</h2>
           <span class="panel-meta">pysad.utils.Data checks every downloaded file against its SHA-256 hash.</span>
         </div>
         <div class="controls-row">
-          <select id="dsTierFilter" aria-label="Filter datasets by access tier">
-            <option value="all">All access tiers</option>
-            <option value="open_auto">Open / Auto-Download</option>
-            <option value="upstream_only">Upstream Download Only (No Redistribution)</option>
-            <option value="agreement_required">Signed Agreement / Request Required</option>
-          </select>
-          <input id="dsSearch" type="search" placeholder="Search collections, licenses, or file names..." aria-label="Search datasets" style="min-width:260px;" />
+          <div id="dsTierTabs" aria-label="Filter datasets by access tier"></div>
+          <input id="dsSearch" type="search" placeholder="Search collections, licenses, or file names..." aria-label="Search datasets" style="min-width:310px;flex:1 1 280px;" />
         </div>
         <div id="datasetCards" class="dataset-grid"></div>
       </div>
@@ -824,7 +1028,7 @@
           <span class="panel-meta" id="fileCountMeta"></span>
         </div>
         <div class="controls-row">
-          <select id="fileCollectionSelect" aria-label="Select collection for file lookup"></select>
+          <div id="fileCollectionTabs" aria-label="Select collection for file lookup" style="flex-basis:100%;"></div>
           <input id="fileFilterInput" type="search" placeholder="Filter file names or checksums..." aria-label="Filter files" />
         </div>
         <div class="table-wrap" id="fileChecksumTable"></div>
@@ -846,11 +1050,21 @@
 
   <script>
     let DATA = null;
-    const TAB_NAMES = ["odds", "drift", "univariate", "compare", "selector", "datasets"];
+    const TAB_NAMES = ["odds", "drift", "univariate", "compare", "scaling", "selector", "datasets"];
     const LATENCY_CAPS = [0.05, 0.2, 0.5, 1.0, 5.0, 20.0, null];
     const sortState = {};
     let selectedDetectorName = null;
     let toastTimer = null;
+    let currentTab = "odds";
+    const compareState = { suite: "all", metric: "mean_auroc" };
+    const LIBS = {
+      pysad: { label: "PySAD", light: "#00757a", dark: "#2dd4bf", symbol: "circle" },
+      pyod: { label: "PyOD", light: "#d97706", dark: "#fbbf24", symbol: "diamond" },
+      river: { label: "River", light: "#2563eb", dark: "#60a5fa", symbol: "square" },
+      capymoa: { label: "CapyMOA", light: "#7c3aed", dark: "#a78bfa", symbol: "triangle-up" },
+      alibi_detect: { label: "Alibi Detect", light: "#db2777", dark: "#f472b6", symbol: "star" },
+      streamad: { label: "StreamAD", light: "#dc2626", dark: "#f87171", symbol: "x" },
+    };
 
     function showToast(message) {
       const el = document.getElementById("toast");
@@ -963,8 +1177,68 @@
       return "odds";
     }
 
+    function libColor(slug) {
+      const l = LIBS[slug] || LIBS.pysad;
+      return isDarkTheme() ? l.dark : l.light;
+    }
+
+    function getVal(id) {
+      return document.getElementById(id).dataset.value;
+    }
+
+    function setSegValue(id, value, fire = false) {
+      const el = document.getElementById(id);
+      const next = String(value);
+      el.dataset.value = next;
+      el.querySelectorAll("[role=radio]").forEach((btn) => {
+        const on = btn.dataset.value === next;
+        btn.setAttribute("aria-checked", on ? "true" : "false");
+        btn.tabIndex = on ? 0 : -1;
+      });
+      if (fire && el._onChange) el._onChange(next);
+    }
+
+    function buildSeg(id, items, opts = {}) {
+      const el = document.getElementById(id);
+      const kind = opts.kind || "seg";
+      el.setAttribute("role", "radiogroup");
+      el.classList.add(kind === "chip" ? "chip-tabs" : kind === "tile" ? "choice-grid" : "seg-tabs");
+      if (opts.full) el.classList.add("is-full");
+      const cls = kind === "chip" ? "chip-btn" : kind === "tile" ? "choice-tile" : "seg-tab";
+      const current = String(opts.value ?? items[0].value);
+      el._onChange = opts.onChange;
+      el.innerHTML = items
+        .map((it) => {
+          const on = String(it.value) === current;
+          const dot = it.dot ? `<span class="lib-dot" style="--dot-l:${it.dot[0]};--dot-d:${it.dot[1]}"></span>` : "";
+          const count = it.count !== undefined ? `<span class="seg-count">${escapeHtml(it.count)}</span>` : "";
+          const hint = it.hint ? `<span class="tile-hint">${escapeHtml(it.hint)}</span>` : "";
+          const title = it.title ? ` title="${escapeHtml(it.title)}"` : "";
+          return `<button type="button" role="radio" class="${cls}" data-value="${escapeHtml(it.value)}" aria-checked="${on}" tabindex="${on ? 0 : -1}"${title}>${dot}<span>${escapeHtml(it.label)}</span>${hint}${count}</button>`;
+        })
+        .join("");
+      el.dataset.value = current;
+      el.addEventListener("click", (event) => {
+        const btn = event.target.closest("[role=radio]");
+        if (btn && btn.dataset.value !== el.dataset.value) setSegValue(id, btn.dataset.value, true);
+      });
+      el.addEventListener("keydown", (event) => {
+        const keys = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"];
+        if (!keys.includes(event.key)) return;
+        const btns = Array.from(el.querySelectorAll("[role=radio]"));
+        let idx = btns.findIndex((b) => b.dataset.value === el.dataset.value);
+        if (event.key === "Home") idx = 0;
+        else if (event.key === "End") idx = btns.length - 1;
+        else idx = (idx + (event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 1) + btns.length) % btns.length;
+        event.preventDefault();
+        setSegValue(id, btns[idx].dataset.value, true);
+        btns[idx].focus();
+      });
+    }
+
     function activateTab(tabName, updateHistory = true) {
       const target = TAB_NAMES.includes(tabName) ? tabName : "odds";
+      currentTab = target;
       document.querySelectorAll(".tab-btn").forEach((btn) => {
         const active = btn.dataset.tab === target;
         btn.classList.toggle("is-active", active);
@@ -976,8 +1250,8 @@
       if (updateHistory) {
         const url = new URL(window.location.href);
         url.searchParams.set("tab", target);
-        if (target === "compare") {
-          url.searchParams.set("suite", document.getElementById("compareSuiteSelect").value);
+        if (target === "compare" && compareState.suite !== "all") {
+          url.searchParams.set("suite", compareState.suite);
         } else {
           url.searchParams.delete("suite");
         }
@@ -991,10 +1265,8 @@
       if (tab === "odds") renderParetoPlot("oddsParetoPlot", DATA.odds.summary, "Mean AUROC (17 ODDS datasets)", "mean_auroc", "time_per_point_ms");
       if (tab === "drift") renderParetoPlot("driftParetoPlot", DATA.drift.summary, "Mean AUROC (17 Drift streams)", "mean_auroc", "time_per_point_ms");
       if (tab === "univariate") renderParetoPlot("nabPlot", DATA.univariate.nab, "NAB Standard Score (58 series)", "standard", "time_ms");
-      if (tab === "compare") {
-        renderCompare();
-        renderDimPlot();
-      }
+      if (tab === "compare") renderCompare();
+      if (tab === "scaling") renderDimPlot();
     }
 
     function renderKpis() {
@@ -1106,13 +1378,17 @@
         },
         { responsive: true, displayModeBar: false }
       );
+      if (el.offsetParent !== null && Plotly.Plots) Plotly.Plots.resize(el);
     }
 
     function renderSortableSummaryTable(containerId, rows, columns, searchQuery = "", withActions = true) {
       const container = document.getElementById(containerId);
       const q = searchQuery.trim().toLowerCase();
       const filtered = q
-        ? rows.filter((r) => (r.display_name || r.detector || "").toLowerCase().includes(q))
+        ? rows.filter((r) => (
+            (r.display_name || r.detector || "").toLowerCase().includes(q) ||
+            (r.library || "").toLowerCase().includes(q)
+          ))
         : [...rows];
 
       const st = sortState[containerId];
@@ -1146,6 +1422,7 @@
         .map((r) => {
           const tds = columns
             .map((col) => {
+              if (col.html) return `<td>${col.html(r)}</td>`;
               const val = r[col.key];
               const cls = col.num ? "num" : "";
               if (col.key === "commit" && r.commit_url) {
@@ -1300,64 +1577,237 @@
       });
     }
 
-    function renderCompare() {
-      const suite = document.getElementById("compareSuiteSelect").value;
+    function compareRows(suite) {
+      if (suite === "all") return DATA.comparisons_all.map((r) => ({ ...r }));
       const entry = DATA.comparisons[suite];
-      if (!entry) return;
-      renderSortableSummaryTable(
-        "compareTable",
-        entry.rows.map((r) => ({ ...r, detector: r.detector || r.display_name })),
-        [
-          { key: "display_name", label: "Detector" },
-          { key: "mean_rank", label: "Mean Rank", num: true, digits: 1 },
-          { key: "mean_auroc", label: "Mean AUROC", num: true, digits: 3 },
-          { key: "mean_aupr", label: "Mean AUPR", num: true, digits: 3 },
-          { key: "time_per_point_ms", label: "Time (ms/pt)", num: true, digits: 2 },
-          { key: "version", label: "Version" },
-        ],
-        "",
-        false
+      if (!entry) return [];
+      return entry.rows.map((r) => {
+        const slug = r.is_pysad ? "pysad" : suite;
+        const disp = r.display_name || r.detector;
+        return {
+          library: LIBS[slug].label,
+          library_slug: slug,
+          detector: r.detector,
+          display_name: disp,
+          short_name: String(disp).split(".").pop(),
+          mean_auroc: r.mean_auroc,
+          mean_aupr: r.mean_aupr,
+          time_per_point_ms: r.time_per_point_ms,
+          version: r.version,
+          is_pysad: r.is_pysad,
+          mean_rank: r.mean_rank,
+        };
+      });
+    }
+
+    function fmtMs(ms) {
+      return ms < 0.01 ? "<0.01" : ms.toFixed(2);
+    }
+
+    function resetCompareSort() {
+      sortState["compareTable"] = { key: compareState.metric, dir: "desc" };
+    }
+
+    function renderCompareTable(rows) {
+      const q = document.getElementById("compareSearch").value;
+      const pairwise = compareState.suite !== "all";
+      const cols = [
+        {
+          key: "library",
+          label: "Library",
+          html: (r) => `<span class="lib-badge"><span class="lib-dot" style="--dot-l:${LIBS[r.library_slug].light};--dot-d:${LIBS[r.library_slug].dark}"></span>${escapeHtml(r.library)}</span>`,
+        },
+        { key: "display_name", label: "Detector" },
+      ];
+      if (pairwise) cols.push({ key: "mean_rank", label: "Mean Rank", num: true, digits: 1 });
+      cols.push(
+        { key: "mean_auroc", label: "Mean AUROC", num: true, digits: 3 },
+        { key: "mean_aupr", label: "Mean AUPR", num: true, digits: 3 },
+        { key: "time_per_point_ms", label: "Time (ms/pt)", num: true, digits: 2 },
+        { key: "version", label: "Version" }
       );
-      if (window.Plotly) {
-        const c = plotColors();
-        const pysadRows = entry.rows.filter((r) => r.is_pysad && typeof r.time_per_point_ms === "number");
-        const otherRows = entry.rows.filter((r) => !r.is_pysad && typeof r.time_per_point_ms === "number");
-        Plotly.react(
-          document.getElementById("comparePlot"),
-          [
-            {
-              type: "scatter",
-              mode: "markers+text",
-              name: "PySAD",
-              x: pysadRows.map((r) => r.time_per_point_ms),
-              y: pysadRows.map((r) => r.mean_auroc),
-              text: pysadRows.map((r) => r.display_name),
-              textposition: "top center",
-              marker: { size: 10, color: c.accent },
-            },
-            {
-              type: "scatter",
-              mode: "markers+text",
-              name: entry.label,
-              x: otherRows.map((r) => r.time_per_point_ms),
-              y: otherRows.map((r) => r.mean_auroc),
-              text: otherRows.map((r) => r.display_name),
-              textposition: "bottom center",
-              marker: { size: 10, color: c.secondary, symbol: "diamond" },
-            },
-          ],
-          {
-            template: c.template,
-            paper_bgcolor: c.paper,
-            plot_bgcolor: c.paper,
-            margin: { l: 58, r: 22, t: 18, b: 48 },
-            xaxis: { title: "Time per point (ms, log scale)", type: "log", gridcolor: c.grid },
-            yaxis: { title: "Mean AUROC", gridcolor: c.grid },
-            legend: { orientation: "h", y: 1.08 },
-          },
-          { responsive: true, displayModeBar: false }
-        );
+      renderSortableSummaryTable("compareTable", rows, cols, q, false);
+    }
+
+    function renderCompare() {
+      const { suite, metric } = compareState;
+      const rows = compareRows(suite);
+      const metricLabel = metric === "mean_aupr" ? "Mean AUPR" : "Mean AUROC";
+      renderCompareTable(rows);
+
+      const bySlug = {};
+      rows.forEach((r) => {
+        (bySlug[r.library_slug] = bySlug[r.library_slug] || []).push(r);
+      });
+      const cards = Object.entries(bySlug)
+        .map(([slug, list]) => {
+          const valid = list.filter((r) => typeof r[metric] === "number");
+          const best = valid.reduce((a, b) => (b[metric] > a[metric] ? b : a), valid[0]);
+          return { slug, list, best };
+        })
+        .filter((c) => c.best)
+        .sort((a, b) => b.best[metric] - a.best[metric]);
+      document.getElementById("compareLibStrip").innerHTML = cards
+        .map(({ slug, list, best }) => {
+          const l = LIBS[slug];
+          const ver = String(list[0].version || "").split("+")[0];
+          return `<div class="lib-card" style="--dot-l:${l.light};--dot-d:${l.dark}">
+            <div class="lib-card-name"><span>${escapeHtml(l.label)}</span><span class="lib-card-ver">${escapeHtml(ver)}</span></div>
+            <div class="lib-card-val" title="Best ${escapeHtml(metricLabel)}">${fmtNum(best[metric])}</div>
+            <div class="lib-card-sub">${escapeHtml(best.short_name)} \u00b7 ${fmtMs(best.time_per_point_ms)} ms/pt \u00b7 ${list.length} ${list.length === 1 ? "detector" : "detectors"}</div>
+          </div>`;
+        })
+        .join("");
+
+      document.getElementById("compareNote").textContent =
+        "All libraries run on the same 17 shuffled ODDS datasets with seed 0, scoring each point before fitting and excluding the first 256 warm-up points. " +
+        "Alibi Detect and StreamAD timings come from a separate run, so treat their latency as indicative. Click a legend entry to isolate or compare specific libraries.";
+
+      if (!window.Plotly) return;
+      const c = plotColors();
+      const valid = rows.filter((r) => typeof r[metric] === "number" && typeof r.time_per_point_ms === "number");
+      const xOf = (r) => Math.max(0.005, r.time_per_point_ms);
+      const hoverData = (r) => [
+        r.display_name,
+        r.library,
+        fmtNum(r.mean_auroc),
+        fmtNum(r.mean_aupr),
+        r.time_per_point_ms < 0.01 ? "<0.01 ms/pt (0.00 reported)" : `${r.time_per_point_ms.toFixed(2)} ms/pt`,
+        r.version || "n/a",
+      ];
+      const slugs = Object.keys(LIBS).filter((s) => valid.some((r) => r.library_slug === s));
+      const traces = slugs.map((slug) => {
+        const pts = valid.filter((r) => r.library_slug === slug);
+        return {
+          type: "scatter",
+          mode: "markers",
+          name: LIBS[slug].label,
+          x: pts.map(xOf),
+          y: pts.map((r) => r[metric]),
+          customdata: pts.map(hoverData),
+          hovertemplate: "<b>%{customdata[0]}</b><br>%{customdata[1]}<br>AUROC %{customdata[2]} | AUPR %{customdata[3]}<br>%{customdata[4]}<br>Version %{customdata[5]}<extra></extra>",
+          marker: { size: 11, symbol: LIBS[slug].symbol, color: libColor(slug), line: { width: 1, color: c.paper } },
+        };
+      });
+
+      const frontier = [];
+      let bestY = -Infinity;
+      [...valid].sort((a, b) => xOf(a) - xOf(b) || b[metric] - a[metric]).forEach((r) => {
+        if (r[metric] > bestY) {
+          bestY = r[metric];
+          frontier.push(r);
+        }
+      });
+      traces.push({
+        type: "scatter",
+        mode: "lines",
+        name: "Pareto frontier",
+        x: frontier.map(xOf),
+        y: frontier.map((r) => r[metric]),
+        line: { color: c.muted, width: 1.5, dash: "dot" },
+        hoverinfo: "skip",
+      });
+
+      const callouts = [];
+      const OFFSETS = {
+        "pysad:LocalOutlierProbability": [24, -24],
+        "pysad:RSHash": [24, -24],
+        "pysad:LODA": [-44, -24],
+        "pyod:IForest": [-24, -26],
+        "capymoa:RobustRandomCutForest": [0, -28],
+        "river:LODA": [-52, 28],
+        "streamad:OCSVMDetector": [52, 28],
+        "alibi_detect:Mahalanobis": [0, 28],
+      };
+      const topOf = (slug) => valid.filter((r) => r.library_slug === slug).reduce((a, b) => (b[metric] > a[metric] ? b : a));
+      if (suite === "all") {
+        slugs.forEach((slug) => callouts.push(topOf(slug)));
+        const loda = valid.find((r) => r.library_slug === "pysad" && r.short_name === "LODA");
+        if (loda && !callouts.includes(loda)) callouts.push(loda);
+      } else {
+        callouts.push(topOf("pysad"));
+        valid.filter((r) => r.library_slug === suite).forEach((r) => callouts.push(r));
       }
+      let flip = 0;
+      const annotations = callouts.map((r) => {
+        const off = OFFSETS[`${r.library_slug}:${r.short_name}`] || [flip % 2 ? 34 : -34, flip++ % 2 ? 26 : -26];
+        return {
+          x: Math.log10(xOf(r)),
+          y: r[metric],
+          xref: "x",
+          yref: "y",
+          text: suite === "all" ? `${r.library}: ${r.short_name}` : r.short_name,
+          showarrow: true,
+          arrowhead: 0,
+          arrowwidth: 1,
+          arrowcolor: c.muted,
+          ax: off[0],
+          ay: off[1],
+          font: { size: 10, color: c.ink },
+          bgcolor: c.paper,
+        };
+      });
+      annotations.push({
+        xref: "paper", yref: "paper", x: 0.995, y: 0.99, xanchor: "right", yanchor: "top",
+        text: "<- Faster | Higher is better", showarrow: false, font: { size: 10, color: c.muted },
+      });
+
+      const ys = valid.map((r) => r[metric]);
+      const lo = metric === "mean_auroc" ? Math.min(0.45, Math.min(...ys) - 0.04) : Math.max(0, Math.min(...ys) - 0.04);
+      const hi = Math.max(...ys) + 0.08;
+      const shapes = [];
+      if (metric === "mean_auroc") {
+        shapes.push({ type: "line", xref: "paper", x0: 0, x1: 1, yref: "y", y0: 0.5, y1: 0.5, line: { color: c.danger, width: 1, dash: "dash" } });
+        annotations.push({
+          xref: "paper", yref: "y", x: 1, y: 0.5, xanchor: "right", yanchor: "bottom",
+          text: "Random chance", showarrow: false, font: { size: 10, color: c.danger },
+        });
+      }
+      const plotEl = document.getElementById("comparePlot");
+      Plotly.react(
+        plotEl,
+        traces,
+        {
+          template: c.template,
+          paper_bgcolor: c.paper,
+          plot_bgcolor: c.paper,
+          margin: { l: 58, r: 22, t: 54, b: 48 },
+          xaxis: { title: "Median time per point (ms, log scale)", type: "log", gridcolor: c.grid },
+          yaxis: { title: metricLabel, gridcolor: c.grid, range: [lo, hi] },
+          legend: { orientation: "h", x: 0, y: 1.03, yanchor: "bottom" },
+          annotations,
+          shapes,
+        },
+        { responsive: true, displayModeBar: false }
+      );
+      if (plotEl.offsetParent !== null && Plotly.Plots) Plotly.Plots.resize(plotEl);
+    }
+
+    function renderDimSummary() {
+      const dims = [...new Set(DATA.dimensions.map((r) => r.dimension))].sort((a, b) => a - b);
+      const by = {};
+      DATA.dimensions.forEach((r) => {
+        const row = (by[r.detector] = by[r.detector] || { detector: r.detector, display_name: r.detector });
+        row["d" + r.dimension] = r.ms_per_point;
+      });
+      const first = dims[0];
+      const last = dims[dims.length - 1];
+      const rows = Object.values(by).map((r) => ({
+        ...r,
+        ratio: r["d" + first] ? r["d" + last] / r["d" + first] : null,
+      }));
+      const cols = [
+        { key: "display_name", label: "Detector" },
+        ...dims.map((d) => ({ key: "d" + d, label: `d = ${d.toLocaleString("en-US")}`, num: true, digits: 3 })),
+        { key: "ratio", label: `Slowdown (d=${last.toLocaleString("en-US")} / d=${first})`, num: true, digits: 1 },
+      ];
+      renderSortableSummaryTable("dimSummaryTable", rows, cols, "", false);
+    }
+
+    function renderCalibrationTable() {
+      const t = getVal("calThresholdTabs");
+      const rows = t === "all" ? DATA.calibration : DATA.calibration.filter((r) => String(r.threshold) === t);
+      renderPlainObjectsTable("calTable", rows);
     }
 
     function renderDimPlot() {
@@ -1367,29 +1817,44 @@
       for (const r of DATA.dimensions) {
         (byDet[r.detector] = byDet[r.detector] || []).push(r);
       }
-      const traces = Object.entries(byDet).map(([det, pts]) => {
+      const slugs = Object.keys(LIBS);
+      const traces = Object.entries(byDet).map(([det, pts], i) => {
         const sorted = pts.sort((a, b) => a.dimension - b.dimension);
+        const slug = slugs[i % slugs.length];
         return {
           type: "scatter",
           mode: "lines+markers",
           name: det,
           x: sorted.map((p) => p.dimension),
           y: sorted.map((p) => p.ms_per_point),
+          line: { color: libColor(slug), width: 2 },
+          marker: { size: 8, symbol: LIBS[slug].symbol, color: libColor(slug), line: { width: 1, color: c.paper } },
+          hovertemplate: `<b>${det}</b><br>d = %{x}<br>%{y:.3f} ms/pt<extra></extra>`,
         };
       });
+      const dimEl = document.getElementById("dimPlot");
+      const dims = [...new Set(DATA.dimensions.map((r) => r.dimension))].sort((a, b) => a - b);
       Plotly.react(
-        document.getElementById("dimPlot"),
+        dimEl,
         traces,
         {
           template: c.template,
           paper_bgcolor: c.paper,
           plot_bgcolor: c.paper,
-          margin: { l: 58, r: 22, t: 18, b: 48 },
-          xaxis: { title: "Feature dimensions (d)", type: "log", gridcolor: c.grid },
-          yaxis: { title: "Time per point (ms)", type: "log", gridcolor: c.grid },
+          margin: { l: 58, r: 22, t: 44, b: 48 },
+          xaxis: {
+            title: "Feature dimensions (d, log scale)",
+            type: "log",
+            gridcolor: c.grid,
+            tickvals: dims,
+            ticktext: dims.map((d) => d.toLocaleString("en-US")),
+          },
+          yaxis: { title: "Time per point (ms, log scale)", type: "log", gridcolor: c.grid },
+          legend: { orientation: "h", x: 0, y: 1.03, yanchor: "bottom" },
         },
         { responsive: true, displayModeBar: false }
       );
+      if (dimEl.offsetParent !== null && Plotly.Plots) Plotly.Plots.resize(dimEl);
     }
 
     function scoreDetectorForSelector(det, opts) {
@@ -1502,12 +1967,12 @@
     }
 
     function renderSelector(flashBox = false) {
-      const capIdx = Number(document.getElementById("selMaxLatency").value);
+      const capIdx = Number(getVal("selLatencyChips"));
       const maxLat = LATENCY_CAPS[capIdx];
       document.getElementById("selLatencyReadout").textContent = maxLat === null ? "No limit" : `<= ${maxLat} ms/pt`;
       const opts = {
-        inputKind: document.getElementById("selInputKind").value,
-        objective: document.getElementById("selObjective").value,
+        inputKind: getVal("selInputKindTabs"),
+        objective: getVal("selObjectiveTabs"),
         maxLatency: maxLat,
         drift: document.getElementById("selDrift").checked,
         seasonal: document.getElementById("selSeasonal").checked,
@@ -1533,7 +1998,7 @@
         selectedDetectorName = matches[0].det.name;
       }
 
-      const calName = document.getElementById("selCalibrator").value;
+      const calName = getVal("selCalibratorChips");
       container.innerHTML = matches
         .slice(0, 15)
         .map(({ det }, idx) => {
@@ -1600,7 +2065,7 @@
     }
 
     function renderDatasets() {
-      const tier = document.getElementById("dsTierFilter").value;
+      const tier = getVal("dsTierTabs");
       const q = document.getElementById("dsSearch").value.trim().toLowerCase();
       const filtered = DATA.datasets.filter((ds) => {
         if (tier !== "all" && ds.access_tier !== tier) return false;
@@ -1621,9 +2086,11 @@
             : ds.access_tier === "upstream_only"
               ? "badge-warn"
               : "badge-danger";
-          const redistBadge = ds.can_redistribute
-            ? `<span class="badge">Redistribution allowed (per license)</span>`
-            : `<span class="badge badge-danger">No redistribution</span>`;
+          const redistBadge = ds.redistribution_label
+            ? `<span class="badge badge-warn">${escapeHtml(ds.redistribution_label)}</span>`
+            : ds.can_redistribute
+              ? `<span class="badge">Redistribution allowed (per license)</span>`
+              : `<span class="badge badge-danger">No redistribution</span>`;
           const stepsHtml = ds.legal_steps.map((s) => `<li>${escapeHtml(s)}</li>`).join("");
           return `<article class="dataset-card">
             <div class="rec-head">
@@ -1666,7 +2133,7 @@
     }
 
     function renderFileChecksumTable() {
-      const colId = document.getElementById("fileCollectionSelect").value;
+      const colId = getVal("fileCollectionTabs");
       const q = document.getElementById("fileFilterInput").value.trim().toLowerCase();
       const ds = DATA.datasets.find((d) => d.id === colId) || DATA.datasets[0];
       if (!ds) return;
@@ -1733,11 +2200,15 @@
 
       const renderOddsMatrix = () => {
         delete sortState["oddsMatrixTable"];
-        const mode = document.getElementById("oddsMatrixMetric").value;
+        const mode = getVal("oddsMatrixTabs");
         if (mode === "datasets") renderPlainObjectsTable("oddsMatrixTable", DATA.odds.datasets);
         else renderMatrixTable("oddsMatrixTable", DATA.odds[mode]);
       };
-      document.getElementById("oddsMatrixMetric").addEventListener("change", renderOddsMatrix);
+      buildSeg("oddsMatrixTabs", [
+        { value: "auroc", label: "AUROC by dataset" },
+        { value: "aupr", label: "AUPR by dataset" },
+        { value: "datasets", label: "Dataset metadata" },
+      ], { onChange: renderOddsMatrix });
       renderOddsMatrix();
 
       renderSortableSummaryTable("driftSummaryTable", DATA.drift.summary, oddsCols);
@@ -1746,11 +2217,15 @@
       });
       const renderDriftMatrix = () => {
         delete sortState["driftMatrixTable"];
-        const mode = document.getElementById("driftMatrixMetric").value;
+        const mode = getVal("driftMatrixTabs");
         if (mode === "streams") renderPlainObjectsTable("driftMatrixTable", DATA.drift.streams);
         else renderMatrixTable("driftMatrixTable", DATA.drift[mode]);
       };
-      document.getElementById("driftMatrixMetric").addEventListener("change", renderDriftMatrix);
+      buildSeg("driftMatrixTabs", [
+        { value: "auroc", label: "AUROC by stream" },
+        { value: "aupr", label: "AUPR by stream" },
+        { value: "streams", label: "Stream metadata" },
+      ], { onChange: renderDriftMatrix });
       renderDriftMatrix();
 
       const nabCols = [
@@ -1769,7 +2244,7 @@
       });
 
       const renderUniSub = () => {
-        const mode = document.getElementById("uniSubTableSelect").value;
+        const mode = getVal("uniSubTabs");
         if (mode === "seasonal") {
           renderSortableSummaryTable("uniSubTable", DATA.univariate.nab_seasonal, [
             { key: "display_name", label: "Detector" },
@@ -1785,35 +2260,99 @@
           ]);
         }
       };
-      document.getElementById("uniSubTableSelect").addEventListener("change", renderUniSub);
+      buildSeg("uniSubTabs", [
+        { value: "seasonal", label: "NAB seasonal", count: "14" },
+        { value: "ucr", label: "UCR archive", count: "84" },
+      ], { onChange: renderUniSub });
       renderUniSub();
 
-      const suiteSel = document.getElementById("compareSuiteSelect");
       const suiteParam = (new URLSearchParams(window.location.search).get("suite") || "").toLowerCase();
       if (suiteParam && DATA.comparisons[suiteParam]) {
-        suiteSel.value = suiteParam;
+        compareState.suite = suiteParam;
       }
-      suiteSel.addEventListener("change", () => {
-        delete sortState["compareTable"];
-        if (getRequestedTab() === "compare") {
+      resetCompareSort();
+      buildSeg("compareSuiteTabs", [
+        { value: "all", label: "All libraries", count: String(DATA.comparisons_all.length) },
+        ...Object.entries(DATA.comparisons).map(([slug, e]) => ({
+          value: slug,
+          label: e.label,
+          count: String(e.rows.filter((r) => !r.is_pysad).length),
+          dot: [LIBS[slug].light, LIBS[slug].dark],
+        })),
+      ], {
+        value: compareState.suite,
+        onChange: (v) => {
+          compareState.suite = v;
           const url = new URL(window.location.href);
-          url.searchParams.set("suite", suiteSel.value);
+          if (v === "all") url.searchParams.delete("suite");
+          else url.searchParams.set("suite", v);
           window.history.replaceState({}, "", url.toString());
-        }
-        renderCompare();
+          resetCompareSort();
+          renderCompare();
+        },
+      });
+      buildSeg("compareMetricTabs", [
+        { value: "mean_auroc", label: "Mean AUROC" },
+        { value: "mean_aupr", label: "Mean AUPR" },
+      ], {
+        onChange: (v) => {
+          compareState.metric = v;
+          resetCompareSort();
+          renderCompare();
+        },
+      });
+      document.getElementById("compareSearch").addEventListener("input", () => {
+        renderCompareTable(compareRows(compareState.suite));
       });
       renderCompare();
-      renderPlainObjectsTable("calTable", DATA.calibration);
+
+      renderDimSummary();
       renderPlainObjectsTable("memTable", DATA.memory);
+      buildSeg("calThresholdTabs", [
+        { value: "all", label: "All" },
+        { value: "0.95", label: "0.95" },
+        { value: "0.99", label: "0.99" },
+        { value: "0.995", label: "0.995" },
+        { value: "1 - anomaly rate", label: "1 - anomaly rate" },
+      ], { onChange: renderCalibrationTable });
+      renderCalibrationTable();
 
-      const calSelect = document.getElementById("selCalibrator");
-      calSelect.innerHTML = DATA.calibrators
-        .map((c) => `<option value="${escapeHtml(c.name)}" ${c.name === "ConformalProbabilityCalibrator" ? "selected" : ""}>${escapeHtml(c.name)}</option>`)
-        .join("");
-
-      ["selInputKind", "selObjective", "selMaxLatency", "selDrift", "selSeasonal", "selExplain", "selDecision", "selNoBounds", "selCalibrator"].forEach((id) => {
-        document.getElementById(id).addEventListener("input", () => renderSelector(false));
-        document.getElementById(id).addEventListener("change", () => renderSelector(false));
+      const calLabel = (n) => n.replace(/(ProbabilityCalibrator|Calibrator)$/, "").replace(/([a-z])([A-Z])/g, "$1 $2");
+      const onSel = () => renderSelector(false);
+      buildSeg("selInputKindTabs", [
+        { value: "multivariate", label: "Multivariate", hint: "vector" },
+        { value: "univariate", label: "Univariate", hint: "scalar" },
+        { value: "timestamped", label: "Timestamped", hint: "[t, value]" },
+        { value: "edge", label: "Graph edge", hint: "[src, dst]" },
+        { value: "all", label: "Any input", hint: "all" },
+      ], { kind: "tile", value: "multivariate", onChange: onSel });
+      buildSeg("selObjectiveTabs", [
+        { value: "balanced", label: "Balanced" },
+        { value: "accuracy", label: "Accuracy" },
+        { value: "speed", label: "Speed" },
+      ], { full: true, value: "balanced", onChange: onSel });
+      buildSeg("selLatencyChips", LATENCY_CAPS.map((cap, i) => ({
+        value: String(i),
+        label: cap === null ? "No limit" : `<= ${cap} ms`,
+      })), { kind: "chip", value: "6", onChange: onSel });
+      buildSeg("selCalibratorChips", DATA.calibrators.map((c) => ({
+        value: c.name,
+        label: calLabel(c.name),
+        title: c.name,
+      })), { kind: "chip", value: "ConformalProbabilityCalibrator", onChange: onSel });
+      ["selDrift", "selSeasonal", "selExplain", "selDecision", "selNoBounds"].forEach((id) => {
+        document.getElementById(id).addEventListener("change", onSel);
+      });
+      document.getElementById("selResetBtn").addEventListener("click", () => {
+        setSegValue("selInputKindTabs", "multivariate");
+        setSegValue("selObjectiveTabs", "balanced");
+        setSegValue("selLatencyChips", "6");
+        setSegValue("selCalibratorChips", "ConformalProbabilityCalibrator");
+        ["selDrift", "selSeasonal", "selExplain", "selDecision", "selNoBounds"].forEach((id) => {
+          document.getElementById(id).checked = false;
+        });
+        renderSelector(false);
+        showToast("Filters reset");
       });
       wireCopyBox(
         document.getElementById("selPipelineBox"),
@@ -1822,17 +2361,28 @@
       );
       renderSelector(false);
 
-      const fileSel = document.getElementById("fileCollectionSelect");
-      fileSel.innerHTML = DATA.datasets.map((d) => `<option value="${escapeHtml(d.id)}">${escapeHtml(d.id)} (${d.num_files})</option>`).join("");
-      fileSel.addEventListener("change", renderFileChecksumTable);
+      const tierCount = (t) => String(DATA.datasets.filter((d) => d.access_tier === t).length);
+      buildSeg("dsTierTabs", [
+        { value: "all", label: "All", count: String(DATA.datasets.length) },
+        { value: "open_auto", label: "Open / auto-download", count: tierCount("open_auto") },
+        { value: "upstream_only", label: "Upstream only", count: tierCount("upstream_only") },
+        { value: "agreement_required", label: "Agreement required", count: tierCount("agreement_required") },
+      ], { onChange: renderDatasets });
+      buildSeg("fileCollectionTabs", DATA.datasets.map((d) => ({
+        value: d.id,
+        label: d.id,
+        count: String(d.num_files),
+      })), { kind: "chip", value: DATA.datasets[0].id, onChange: renderFileChecksumTable });
       document.getElementById("fileFilterInput").addEventListener("input", renderFileChecksumTable);
-      document.getElementById("dsTierFilter").addEventListener("change", renderDatasets);
       document.getElementById("dsSearch").addEventListener("input", renderDatasets);
       renderDatasets();
 
       document.querySelectorAll(".tab-btn").forEach((btn) => {
         btn.addEventListener("click", () => activateTab(btn.dataset.tab));
       });
+      if (window.matchMedia) {
+        window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => renderActivePlots(currentTab));
+      }
       activateTab(getRequestedTab(), false);
     }
 

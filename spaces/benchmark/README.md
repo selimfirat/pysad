@@ -18,7 +18,8 @@ Interactive benchmark tables, detector filter tool, and dataset licensing refere
 - **ODDS Multivariate** (`?tab=odds`): Prequential AUROC, mean rank, and per-point latency across 17 ODDS datasets, with sortable tables, a Pareto frontier chart, and direct links to the Playground and API reference.
 - **Drift Streams** (`?tab=drift`): Prequential AUROC and AUPR across 17 concept-drift streams (KDD Cup 99, INSECTS, SMD, SMAP, MSL).
 - **Univariate (NAB & UCR)** (`?tab=univariate`): NAB 58-series event scores, 14-series seasonal subset scores, and UCR 84-series results.
-- **Cross-Library & Scaling** (`?tab=compare`): Same-protocol comparisons against PyOD, River, CapyMOA, Alibi Detect, and StreamAD, plus calibration alert rates, dimensionality scaling (`d = 2` to `1,000`), and 1,000,000-point memory stability.
+- **Cross-Library** (`?tab=compare`): All 6 libraries (PySAD, PyOD, River, CapyMOA, Alibi Detect, StreamAD) compared in one Pareto figure and table under the same 17-dataset ODDS protocol, plus pairwise library views.
+- **Scaling & Calibration** (`?tab=scaling`): Dimensionality scaling (`d = 2` to `1,000`), 1,000,000-point memory stability, and probability calibration alert rates.
 - **Choosing Anomaly Detector** (`?tab=selector`): Filters PySAD detectors by input kind, concept drift, seasonality, `explain_partial`, `predict_partial`, feature-bound requirements, and latency budget, and updates a clickable copy-ready `|` pipeline snippet.
 - **Datasets** (`?tab=datasets`): Lists all 13 `pysad.utils.Data` loaders with license terms, redistribution status, legal steps for restricted sources (UCR, Yahoo S5, SWaT), and searchable SHA-256 checksums.
 

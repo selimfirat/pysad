@@ -163,14 +163,6 @@ The extension provides kernels for four detectors:
 
 If a kernel is unavailable, the detector uses NumPy. PySAD does not require the extension. Pickles also work without it.
 
-To build from a source checkout, install `maturin` and run these commands from the repository root. This requires a Rust toolchain.
-
-```bash
-pip install maturin
-maturin build --manifest-path rust/Cargo.toml --release --locked
-pip install rust/target/wheels/*.whl
-```
-
 ## Migration guides
 
 Use these guides to map your existing workflow to PySAD:

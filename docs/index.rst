@@ -125,14 +125,6 @@ If a kernel is unavailable, the detector uses NumPy. Pickles store the option an
 
 See :doc:`benchmarks/kernels` for the traversal timings of the optional kernels.
 
-To build from a source checkout, install ``maturin`` and run these commands from the repository root. This requires a Rust toolchain.
-
-.. code-block:: console
-
-   $ pip install maturin
-   $ maturin build --manifest-path rust/Cargo.toml --release --locked
-   $ pip install rust/target/wheels/*.whl
-
 Migration guides
 ----------------
 

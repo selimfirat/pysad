@@ -112,14 +112,6 @@ HalfSpaceTrees and RobustRandomCutForest use the available tree kernels automati
 
 If a kernel is unavailable, the detector uses NumPy. Pickles store the option and model arrays, so they also work without the extension.
 
-To build from a source checkout, install ``maturin`` and run these commands from the repository root. This requires a Rust toolchain.
-
-.. code-block:: console
-
-   $ pip install maturin
-   $ maturin build --manifest-path rust/Cargo.toml --release --locked
-   $ pip install rust/target/wheels/*.whl
-
 See :doc:`/benchmarks/kernels` for the traversal timings of the optional kernels.
 
 Next steps

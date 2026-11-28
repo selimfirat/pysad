@@ -9,8 +9,11 @@ from pysad.models import FeedbackHST
     [
         {"window_size": 0},
         {"window_size": True},
+        {"window_size": 1.5},
         {"num_trees": 0},
+        {"num_trees": True},
         {"max_depth": 0},
+        {"max_depth": 1.5},
         {"feedback_budget": 0},
         {"random_work_space": "yes"},
         {"check_kl_divergence": "no"},
@@ -97,7 +100,8 @@ def test_feedback_hst_active_feedback_and_reset_cycle():
 
 
 @pytest.mark.parametrize("check_kl", [True, False])
-def test_feedback_hst_drift_replacement_modes(check_kl):
+@pytest.mark.parametrize("random_work_space", [True, False])
+def test_feedback_hst_drift_replacement_modes(check_kl, random_work_space):
     rng = np.random.RandomState(7)
     model = FeedbackHST(
         feature_mins=[0.0, 0.0],
@@ -107,6 +111,7 @@ def test_feedback_hst_drift_replacement_modes(check_kl):
         max_depth=3,
         feedback_budget=3,
         check_kl_divergence=check_kl,
+        random_work_space=random_work_space,
         kl_alpha=0.25,
         replace_frac=0.5,
         max_epochs=10,

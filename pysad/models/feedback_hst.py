@@ -10,7 +10,6 @@ from sklearn.utils import check_random_state
 
 from pysad.core.base_model import BaseModel
 from pysad.models.half_space_trees import HalfSpaceTrees
-from pysad.utils.validation import check_feature_bounds
 
 __bibtex__ = """
 @inproceedings{tan2011fast,
@@ -110,6 +109,8 @@ class FeedbackHST(BaseModel):
       kept but participate in the renormalization. The reference does not
       implement HSTree replacement, so no direct comparison exists.
 
+    Pass all parameters after the feature bounds by keyword.
+
     Args:
         feature_mins (NDArray[Any] | list[float] | tuple[float, ...]): Minimum boundary of each feature. Arrays are converted to float64.
         feature_maxes (NDArray[Any] | list[float] | tuple[float, ...]): Maximum boundary of each feature. Arrays are converted to float64.
@@ -199,33 +200,44 @@ class FeedbackHST(BaseModel):
     _stream_buffer: list[NDArray[np.float64]]
 
     @staticmethod
-    def _validate_init_params(
-        int_params: list[tuple[str, Any]],
-        random_work_space: bool,
+    def _validate_feedback_params(
+        *,
+        feedback_budget: int,
         check_kl_divergence: bool,
         kl_alpha: float,
         replace_frac: float,
         tau: float,
+        score_transition_window: int,
+    ) -> None:
+        """Validate constructor hyperparameters and raise ValueError on invalid values."""
+        if (
+            isinstance(feedback_budget, bool)
+            or not isinstance(feedback_budget, numbers.Integral)
+            or feedback_budget < 1
+        ):
+            raise ValueError(
+                f"feedback_budget must be a positive integer, got {feedback_budget!r}."
+            )
+        if not isinstance(check_kl_divergence, bool | np.bool_):
+            raise ValueError(f"check_kl_divergence must be a bool, got {check_kl_divergence!r}.")
+        FeedbackHST._check_range(kl_alpha, "kl_alpha", 0.0, 1.0, False, False)
+        FeedbackHST._check_range(replace_frac, "replace_frac", 0.0, 1.0, True, True)
+        FeedbackHST._check_range(tau, "tau", 0.0, 1.0, False, False)
+        if not isinstance(score_transition_window, numbers.Integral) or score_transition_window < 0:
+            raise ValueError(
+                f"score_transition_window must be a non-negative integer, got {score_transition_window!r}."
+            )
+
+    @staticmethod
+    def _validate_optimization_params(
+        *,
         learning_rate: float,
         max_epochs: int,
         rmsprop_decay: float,
         rmsprop_eps: float,
         prior_influence: float,
-        score_transition_window: int,
     ) -> None:
-        """Validate constructor hyperparameters and raise ValueError on invalid values."""
-        for name, value in int_params:
-            if isinstance(value, bool) or not isinstance(value, numbers.Integral) or value < 1:
-                raise ValueError(f"{name} must be a positive integer, got {value!r}.")
-        for name, flag in (
-            ("random_work_space", random_work_space),
-            ("check_kl_divergence", check_kl_divergence),
-        ):
-            if not isinstance(flag, bool | np.bool_):
-                raise ValueError(f"{name} must be a bool, got {flag!r}.")
-        FeedbackHST._check_range(kl_alpha, "kl_alpha", 0.0, 1.0, False, False)
-        FeedbackHST._check_range(replace_frac, "replace_frac", 0.0, 1.0, True, True)
-        FeedbackHST._check_range(tau, "tau", 0.0, 1.0, False, False)
+        """Validate weight update parameters."""
         FeedbackHST._check_range(rmsprop_decay, "rmsprop_decay", 0.0, 1.0, True, False)
         for name, value, min_val in (
             ("learning_rate", learning_rate, 0.0),
@@ -237,10 +249,6 @@ class FeedbackHST(BaseModel):
             raise ValueError(f"prior_influence must be non-negative, got {prior_influence!r}.")
         if not isinstance(max_epochs, numbers.Integral) or max_epochs < 1:
             raise ValueError(f"max_epochs must be a positive integer, got {max_epochs!r}.")
-        if not isinstance(score_transition_window, numbers.Integral) or score_transition_window < 0:
-            raise ValueError(
-                f"score_transition_window must be a non-negative integer, got {score_transition_window!r}."
-            )
 
     @staticmethod
     def _check_range(
@@ -261,6 +269,7 @@ class FeedbackHST(BaseModel):
         self,
         feature_mins: NDArray[Any] | list[float] | tuple[float, ...],
         feature_maxes: NDArray[Any] | list[float] | tuple[float, ...],
+        *,
         window_size: int = 250,
         num_trees: int = 25,
         max_depth: int = 15,
@@ -282,32 +291,22 @@ class FeedbackHST(BaseModel):
         # after first feedback to avoid discontinuity. 0 = immediate switch.
         score_transition_window: int = 50,
     ) -> None:
-        self._validate_init_params(
-            int_params=[
-                ("window_size", window_size),
-                ("num_trees", num_trees),
-                ("max_depth", max_depth),
-                ("feedback_budget", feedback_budget),
-            ],
-            random_work_space=random_work_space,
+        self._validate_feedback_params(
+            feedback_budget=feedback_budget,
             check_kl_divergence=check_kl_divergence,
             kl_alpha=kl_alpha,
             replace_frac=replace_frac,
             tau=tau,
+            score_transition_window=score_transition_window,
+        )
+        self._validate_optimization_params(
             learning_rate=learning_rate,
             max_epochs=max_epochs,
             rmsprop_decay=rmsprop_decay,
             rmsprop_eps=rmsprop_eps,
             prior_influence=prior_influence,
-            score_transition_window=score_transition_window,
         )
 
-        self.feature_mins, self.feature_maxes = check_feature_bounds(feature_mins, feature_maxes)
-
-        self.window_size = int(window_size)
-        self.max_depth = int(max_depth)
-        self.num_trees = int(num_trees)
-        self.random_work_space = bool(random_work_space)
         self.random_state = random_state
 
         self.feedback_budget = int(feedback_budget)
@@ -324,8 +323,6 @@ class FeedbackHST(BaseModel):
         self.prior_influence = float(prior_influence)
         self.score_transition_window = int(score_transition_window)
 
-        self.num_dimensions = len(self.feature_maxes)
-
         # Random state for reproducible randomness
         if random_state is None:
             # Create an independent RandomState initialized from the global state
@@ -337,15 +334,23 @@ class FeedbackHST(BaseModel):
 
         # Base Half-Space Trees detector (from PySAD) - pass our RandomState for consistency
         self._hst = HalfSpaceTrees(
-            feature_mins=self.feature_mins,
-            feature_maxes=self.feature_maxes,
-            window_size=self.window_size,
-            num_trees=self.num_trees,
-            max_depth=self.max_depth,
+            feature_mins=feature_mins,
+            feature_maxes=feature_maxes,
+            window_size=window_size,
+            num_trees=num_trees,
+            max_depth=max_depth,
             initial_window_X=initial_window_X,
-            random_work_space=self.random_work_space,
+            random_work_space=random_work_space,
             random_state=self._rng,
         )
+
+        self.feature_mins = self._hst.feature_mins
+        self.feature_maxes = self._hst.feature_maxes
+        self.window_size = self._hst.window_size
+        self.max_depth = self._hst.max_depth
+        self.num_trees = self._hst.num_trees
+        self.random_work_space = self._hst.random_work_space
+        self.num_dimensions = self._hst.num_dimensions
 
         # Active learning state
         self._feedback_used = 0
@@ -666,35 +671,6 @@ class FeedbackHST(BaseModel):
             kl_trees[tree] = kl
         return kl_trees, float(np.mean(kl_trees))
 
-    def _rebuild_tree(self, tree: int) -> None:
-        """Rebuild one half-space tree's split attributes and threshold values."""
-        num_splits = 2**self.max_depth - 1
-        mins, maxes = self._hst._work_space(self._rng)
-        atts_depth_first = self._rng.randint(self.num_dimensions, size=num_splits)
-
-        level = np.zeros(1, dtype=np.intp)
-        levels = [level]
-        for k in range(self.max_depth - 1):
-            level = np.stack([level + 1, level + 2 ** (self.max_depth - k - 1)], axis=1).ravel()
-            levels.append(level)
-        atts = atts_depth_first[np.concatenate(levels)]
-
-        values = np.empty(num_splits)
-        for k in range(self.max_depth):
-            nodes = np.arange(2**k - 1, 2 ** (k + 1) - 1)
-            q = atts[nodes]
-            lower, upper = mins[q], maxes[q]
-            for ancestor_depth in range(k):
-                ancestors = ((nodes + 1) >> (k - ancestor_depth)) - 1
-                goes_right = (((nodes + 1) >> (k - ancestor_depth - 1)) & 1) == 1
-                splits_q = atts[ancestors] == q
-                upper = np.where(splits_q & ~goes_right, values[ancestors], upper)
-                lower = np.where(splits_q & goes_right, values[ancestors], lower)
-            values[nodes] = (upper + lower) / 2.0
-
-        self._hst.split_atts[tree] = atts
-        self._hst.split_values[tree] = values
-
     def _replace_trees(self, replace_mask: NDArray[np.bool_], X_new: NDArray[np.float64]) -> None:
         """Rebuild trees marked for replacement using new window data.
 
@@ -706,7 +682,9 @@ class FeedbackHST(BaseModel):
         num_leaves = 2**self.max_depth
         for tree in range(self.num_trees):
             if replace_mask[tree]:
-                self._rebuild_tree(tree)
+                self._hst.split_atts[tree], self._hst.split_values[tree] = self._hst._build_tree(
+                    self._rng
+                )
 
                 # Reset masses for this tree
                 self._hst.l_mass[tree].fill(0)
@@ -792,12 +770,6 @@ class FeedbackHST(BaseModel):
 
         # After transition, use ensemble score
         return ensemble_score
-
-    def fit_score_partial(self, X: NDArray[Any], y: int | None = None) -> float:
-        """Score then fit the instance (prequential)."""
-        score = self.score_partial(X)
-        self.fit_partial(X, y)
-        return score
 
     def should_query(self) -> bool:
         """Return True if the model can request a label (feedback budget not exhausted)."""

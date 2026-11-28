@@ -64,4 +64,6 @@ jobs:
       - name: Build documentation
         run: python -m sphinx -j auto -W --keep-going -b html docs docs/_build/html
       - name: Check links
-        run: python -m sphinx -j auto --keep-going -b linkcheck docs docs/_build/linkcheck
+        uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
+        with:
+          args: "--config lychee.toml --root-dir docs/_build/html --no-progress README.md docs/_build/html"

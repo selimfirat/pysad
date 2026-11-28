@@ -6,7 +6,8 @@ import sys
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from functools import wraps
-from typing import Any, ClassVar, Literal
+from types import MethodType
+from typing import Any, ClassVar, Literal, cast
 
 import numpy as np
 from numpy.typing import NDArray
@@ -339,7 +340,7 @@ class BaseModel(ABC):
         if _clean_numeric_batch(X):
             if y is not None and len(X) != len(y):
                 raise ValueError("X and y must have the same length.")
-            fit_fn = type(self)._raw_fit_partial.__get__(self)
+            fit_fn = MethodType(type(self)._raw_fit_partial, self)
             if y is None:
                 for i in range(len(X)):
                     fit_fn(X[i], None)
@@ -367,7 +368,7 @@ class BaseModel(ABC):
         """
         if _clean_numeric_batch(X):
             y_pred = np.empty(len(X), dtype=np.float64)
-            score_fn = type(self)._raw_score_partial.__get__(self)
+            score_fn = MethodType(type(self)._raw_score_partial, self)
             for i in range(len(X)):
                 raw = score_fn(X[i])
                 y_pred[i] = raw if type(raw) is float else _to_float_score(raw)
@@ -403,15 +404,15 @@ class BaseModel(ABC):
         cls = type(self)
         if cls._raw_fit_score_partial is None:
             _run_separate_fit_score(
-                cls._raw_score_partial.__get__(self),
-                cls._raw_fit_partial.__get__(self),
+                MethodType(cls._raw_score_partial, self),
+                MethodType(cls._raw_fit_partial, self),
                 X,
                 y,
                 y_pred,
             )
             return y_pred
 
-        _run_combined_fit_score(cls._raw_fit_score_partial.__get__(self), X, y, y_pred)
+        _run_combined_fit_score(MethodType(cls._raw_fit_score_partial, self), X, y, y_pred)
         return y_pred
 
     def predict_partial(self, X: NDArray[Any]) -> int:
@@ -555,13 +556,13 @@ class BaseModel(ABC):
     def __and__(self, other: BaseModel) -> BaseModel:
         """Combines this model with another model (or default ensemble) into a ModelEnsemble."""
         if isinstance(other, BaseModel):
-            left = (
-                self.models
+            left: tuple[BaseModel, ...] = (
+                cast(tuple[BaseModel, ...], self.models)
                 if getattr(self, "_default_ensembler", False) and hasattr(self, "models")
                 else (self,)
             )
-            right = (
-                other.models
+            right: tuple[BaseModel, ...] = (
+                cast(tuple[BaseModel, ...], other.models)
                 if getattr(other, "_default_ensembler", False) and hasattr(other, "models")
                 else (other,)
             )

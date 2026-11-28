@@ -1,0 +1,27 @@
+max_retries = 2
+timeout = 20
+retry_wait_time = 2
+accept = ["200", "206", "429"]
+no_ignore = true
+exclude_all_private = true
+exclude_path = [
+  "examples/data",
+  "docs/_build/doctrees",
+]
+exclude = [
+  '^https?://odds\.cs\.stonybrook\.edu/?',
+  '^https://scholar\.google\.com/',
+  '^https://doi\.org/10\.1080/',
+  '^https://doi\.org/10\.1093/',
+  '^https://doi\.org/10\.1137/',
+  '^https://doi\.org/10\.1145/',
+  '^https://doi\.org/10\.1109/',
+  '^https://doi\.org/10\.14778/',
+  '^https://doi\.org/10\.1609/',
+  '^https://doi\.org/10\.1613/',
+  '^https://doi\.org/10\.3390/',
+  '^https://doi\.org/10\.46298/',
+  '^https://coveralls\.io/',
+  '^https://img\.shields\.io/.*',
+  '^file://',
+]

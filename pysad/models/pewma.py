@@ -48,7 +48,7 @@ class PEWMA(BaseModel):
         ValueError: If ``alpha`` or ``beta`` is not in [0, 1], or ``training_period`` is less than 1.
     """
 
-    __bibtex__: ClassVar[str] = """
+    __bibtex__: ClassVar[str | None] = """
 @inproceedings{carter2012probabilistic,
   title={Probabilistic reasoning for streaming anomaly detection},
   author={Carter, Kevin M and Streilein, William W},

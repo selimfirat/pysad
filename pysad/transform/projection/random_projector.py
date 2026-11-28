@@ -24,10 +24,9 @@ class BaseSKLearnProjector(BaseTransformer):
         super().__init__(cast(int, num_components))
         self._components: Any | None = None
 
-    @property
     @abstractmethod
     def _projector(self) -> GaussianRandomProjection | SparseRandomProjection:
-        """Helper property to wrap sklearn projectors."""
+        """Helper method to wrap sklearn projectors."""
         pass
 
     def _fit_projector(self, X: NDArray[Any]) -> None:

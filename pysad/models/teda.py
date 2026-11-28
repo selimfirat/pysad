@@ -28,7 +28,7 @@ class TEDA(BaseModel):
     - The paper divides by zero when :math:`\sigma_k^2 = 0`, for example at the first point or on a constant stream. The model scores such a point 0.
     """
 
-    __bibtex__: ClassVar[str] = """
+    __bibtex__: ClassVar[str | None] = """
 @inproceedings{angelov2014anomaly,
   title={Anomaly Detection Based on Eccentricity Analysis},
   author={Angelov, Plamen},
@@ -38,7 +38,7 @@ class TEDA(BaseModel):
   doi={10.1109/EALS.2014.7009497}
 }
 """
-    _detector_doc: ClassVar[tuple[str, str, str]] = (
+    _detector_doc: ClassVar[tuple[str, str, str] | None] = (
         "Eccentricity from the recursive mean and variance :cite:`angelov2014anomaly`",
         "Nothing",
         "Fixed: the count, the mean and the variance",

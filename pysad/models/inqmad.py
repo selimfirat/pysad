@@ -4,12 +4,14 @@ import math
 
 import numpy as np
 from numpy.typing import NDArray
-from scipy.linalg.blas import ddot, dsymv, dsyr, dsyrk
+from scipy.linalg import blas as _blas
 from sklearn.kernel_approximation import RBFSampler
 from sklearn.utils import check_random_state
 
 from pysad.core.base_model import BaseModel
 from pysad.utils.validation import _finite_float, _int_at_least
+
+ddot, dsymv, dsyr, dsyrk = _blas.get_blas_funcs(("dot", "symv", "syr", "syrk"), dtype=np.float64)
 
 
 def _unit_interval(value: float, name: str) -> float:

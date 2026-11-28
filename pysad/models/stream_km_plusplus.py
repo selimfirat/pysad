@@ -123,17 +123,32 @@ class StreamKMPlusPlus(BaseModel):
         num_points = points.shape[0]
         num_sampled = min(self.coreset_size, num_points)
         if num_sampled == num_points and np.unique(points, axis=0).shape[0] == num_points:
-            # Sampling every distinct point leaves one point per leaf, so each sampled point keeps
-            # its own weight; the reduce is the identity.
             return points.copy(), weights.copy()
+
+        root = self._build_initial_tree(points, weights)
+        if root is None:
+            return points.copy(), weights.copy()
+
+        self._split_tree(root, num_sampled - 1)
+
+        leaves = self._collect_leaves(root)
+        sampled_points = np.array([leaf.rep for leaf in leaves])
+        sampled_weights = np.array([leaf.size for leaf in leaves], dtype=np.float64)
+
+        return sampled_points, sampled_weights
+
+    def _build_initial_tree(
+        self, points: NDArray[np.float64], weights: NDArray[np.float64]
+    ) -> _CoresetTreeNode | None:
+        """Build the initial coreset tree with the first representative."""
         total_weight = float(weights.sum())
         if not np.isfinite(total_weight) or total_weight <= 0.0:
-            probs: NDArray[np.float64] = np.full(num_points, 1.0 / num_points)
+            probs: NDArray[np.float64] = np.full(points.shape[0], 1.0 / points.shape[0])
         else:
             probs = weights / total_weight
-        first = int(self.rng_.choice(num_points, p=probs))
+        first = int(self.rng_.choice(points.shape[0], p=probs))
         first_dists = ((points - points[first]) ** 2).sum(axis=1)
-        root = _CoresetTreeNode(
+        return _CoresetTreeNode(
             points,
             weights,
             points[first],
@@ -141,67 +156,85 @@ class StreamKMPlusPlus(BaseModel):
             float((weights * first_dists).sum()),
         )
 
-        splits_left = num_sampled - 1
+    def _split_tree(self, root: _CoresetTreeNode, splits_left: int) -> None:
+        """Perform splits on the coreset tree until `splits_left` reaches zero."""
         while splits_left > 0:
-            # Descend from the root, choosing each child with probability proportional to its cost.
-            node = root
-            path = [root]
-            while node.left is not None and node.right is not None:
-                left = node.left
-                right = node.right
-                if node.cost <= 0.0:
-                    break
-                if self.rng_.uniform() < left.cost / node.cost:
-                    node = left
-                else:
-                    node = right
-                path.append(node)
-            if node.left is not None:
+            leaf, path = self._descend_to_leaf(root)
+            if leaf is None:
                 break
-            leaf = node
-            # Sample a point from the leaf with probability proportional to its weight times its
-            # squared distance to the leaf representative.
-            leaf_points = leaf.points
-            leaf_weights = leaf.weights
-            if leaf_points is None or leaf_weights is None:
+            if not self._split_leaf(leaf):
                 break
-            diff = leaf_points - leaf.rep
-            leaf_dists = np.einsum("ij,ij->i", diff, diff)
-            leaf_probs = leaf_weights * leaf_dists
-            leaf_total = float(leaf_probs.sum())
-            if not np.isfinite(leaf_total) or leaf_total <= 0.0:
-                break
-            leaf_probs = leaf_probs / leaf_total
-            new_rep = leaf_points[int(self.rng_.choice(leaf_points.shape[0], p=leaf_probs))]
-            # Split the leaf into the points nearer to its old representative and the rest. The
-            # child costs reuse the distances already computed for the split.
-            diff = leaf_points - new_rep
-            new_dists = np.einsum("ij,ij->i", diff, diff)
-            first_mask = leaf_dists < new_dists
-            first_weights = leaf_weights[first_mask]
-            second_weights = leaf_weights[~first_mask]
-            leaf.left = _CoresetTreeNode(
-                leaf_points[first_mask],
-                first_weights,
-                leaf.rep,
-                float(first_weights.sum()),
-                float((first_weights * leaf_dists[first_mask]).sum()),
-            )
-            leaf.right = _CoresetTreeNode(
-                leaf_points[~first_mask],
-                second_weights,
-                new_rep,
-                float(second_weights.sum()),
-                float((second_weights * new_dists[~first_mask]).sum()),
-            )
-            leaf.points = None
-            leaf.weights = None
-            leaf.cost = leaf.left.cost + leaf.right.cost
-            for ancestor in reversed(path[:-1]):
-                if ancestor.left is not None and ancestor.right is not None:
-                    ancestor.cost = ancestor.left.cost + ancestor.right.cost
+            self._update_ancestor_costs(path)
             splits_left -= 1
 
+    def _descend_to_leaf(
+        self, root: _CoresetTreeNode
+    ) -> tuple[_CoresetTreeNode | None, list[_CoresetTreeNode]]:
+        """Descend from root to a leaf, choosing children proportional to cost."""
+        node = root
+        path = [root]
+        while node.left is not None and node.right is not None:
+            left = node.left
+            right = node.right
+            if node.cost <= 0.0:
+                return None, path
+            if self.rng_.uniform() < left.cost / node.cost:
+                node = left
+            else:
+                node = right
+            path.append(node)
+        return node, path
+
+    def _split_leaf(self, leaf: _CoresetTreeNode) -> bool:
+        """Split a leaf node by sampling a new representative. Returns False if splitting should stop."""
+        leaf_points = leaf.points
+        leaf_weights = leaf.weights
+        if leaf_points is None or leaf_weights is None:
+            return False
+
+        diff = leaf_points - leaf.rep
+        leaf_dists = np.einsum("ij,ij->i", diff, diff)
+        leaf_probs = leaf_weights * leaf_dists
+        leaf_total = float(leaf_probs.sum())
+        if not np.isfinite(leaf_total) or leaf_total <= 0.0:
+            return False
+
+        leaf_probs = leaf_probs / leaf_total
+        new_rep = leaf_points[int(self.rng_.choice(leaf_points.shape[0], p=leaf_probs))]
+
+        diff = leaf_points - new_rep
+        new_dists = np.einsum("ij,ij->i", diff, diff)
+        first_mask = leaf_dists < new_dists
+        first_weights = leaf_weights[first_mask]
+        second_weights = leaf_weights[~first_mask]
+
+        leaf.left = _CoresetTreeNode(
+            leaf_points[first_mask],
+            first_weights,
+            leaf.rep,
+            float(first_weights.sum()),
+            float((first_weights * leaf_dists[first_mask]).sum()),
+        )
+        leaf.right = _CoresetTreeNode(
+            leaf_points[~first_mask],
+            second_weights,
+            new_rep,
+            float(second_weights.sum()),
+            float((second_weights * new_dists[~first_mask]).sum()),
+        )
+        leaf.points = None
+        leaf.weights = None
+        leaf.cost = leaf.left.cost + leaf.right.cost
+        return True
+
+    def _update_ancestor_costs(self, path: list[_CoresetTreeNode]) -> None:
+        """Update costs of ancestors along the path."""
+        for ancestor in reversed(path[:-1]):
+            if ancestor.left is not None and ancestor.right is not None:
+                ancestor.cost = ancestor.left.cost + ancestor.right.cost
+
+    def _collect_leaves(self, root: _CoresetTreeNode) -> list[_CoresetTreeNode]:
+        """Collect all leaf nodes from the tree."""
         leaves: list[_CoresetTreeNode] = []
         stack = [root]
         while stack:
@@ -211,10 +244,7 @@ class StreamKMPlusPlus(BaseModel):
                 stack.append(current.right)
             else:
                 leaves.append(current)
-        sampled_points = np.array([leaf.rep for leaf in leaves])
-        sampled_weights = np.array([leaf.size for leaf in leaves], dtype=np.float64)
-
-        return sampled_points, sampled_weights
+        return leaves
 
     def _insert(self, coreset: tuple[NDArray[np.float64], NDArray[np.float64]]) -> None:
         """Inserts `coreset` into the merge-and-reduce levels, merging and reducing upwards.
@@ -276,12 +306,29 @@ class StreamKMPlusPlus(BaseModel):
         num_centers = min(self.num_clusters, num_points)
         centers = np.repeat(points[:1], num_centers, axis=0)
         sq_norms = (points**2).sum(axis=1)
-        min_dists = np.full(num_points, np.inf)  # squared distance to the nearest center
+        min_dists = np.full(num_points, np.inf)
+
+        self._kmeans_plus_plus_seeding(points, weights, sq_norms, centers, min_dists, num_centers)
+
+        kernel = _kernels.streamkm_lloyd
+        if self.use_rust and kernel is not None:
+            return kernel(points, weights, centers, self.num_iterations)
+
+        return self._lloyd_iterations(points, weights, centers, sq_norms, num_centers)
+
+    def _kmeans_plus_plus_seeding(
+        self,
+        points: NDArray[np.float64],
+        weights: NDArray[np.float64],
+        sq_norms: NDArray[np.float64],
+        centers: NDArray[np.float64],
+        min_dists: NDArray[np.float64],
+        num_centers: int,
+    ) -> None:
+        """Perform k-means++ seeding to initialize centers."""
+        num_points = points.shape[0]
         for j in range(num_centers):
             if j == 0:
-                # The reference picks the first center uniformly from non-dummy points
-                # (paper section 5), so points with zero weight are excluded and the
-                # rest are equally likely, instead of picking proportional to weight.
                 non_dummy = weights > 0.0
                 if not non_dummy.any():
                     non_dummy = np.ones(num_points, dtype=bool)
@@ -299,10 +346,16 @@ class StreamKMPlusPlus(BaseModel):
                 np.maximum(sq_norms - 2.0 * points @ points[idx] + sq_norms[idx], 0.0),
             )
 
-        kernel = _kernels.streamkm_lloyd
-        if self.use_rust and kernel is not None:
-            return kernel(points, weights, centers, self.num_iterations)
-
+    def _lloyd_iterations(
+        self,
+        points: NDArray[np.float64],
+        weights: NDArray[np.float64],
+        centers: NDArray[np.float64],
+        sq_norms: NDArray[np.float64],
+        num_centers: int,
+    ) -> NDArray[np.float64]:
+        """Run Lloyd iterations to refine centers."""
+        num_features = points.shape[1]
         weighted_points = points * weights[:, None]
         for _ in range(self.num_iterations):
             dists = np.maximum(
@@ -318,7 +371,6 @@ class StreamKMPlusPlus(BaseModel):
             if np.array_equal(new_centers, centers):
                 break
             centers = new_centers
-
         return centers
 
     def _weighted_cost(

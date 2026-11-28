@@ -9,4 +9,3 @@ This module holds adversarial stream generators that wrap a normal stream to ben
    :nosignatures:
    :template: class.rst
    :toctree: ../generated
-

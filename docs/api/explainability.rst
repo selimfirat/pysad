@@ -9,4 +9,3 @@ including TreeSHAP for tree ensembles.
 .. autosummary::
    :nosignatures:
    :toctree: ../generated
-

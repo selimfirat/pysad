@@ -245,3 +245,235 @@ class _DenStreamStateMachine(RuleBasedStateMachine):
 
 
 TestDenStreamStateMachine = _DenStreamStateMachine.TestCase
+
+
+def test_denstream_microcluster_calc_creation_weight() -> None:
+    """Test calc_creation_weight method of _DenStreamMicroCluster."""
+    import numpy as np
+
+    from pysad.models.denstream import _DenStreamMicroCluster
+
+    mc = _DenStreamMicroCluster(np.array([1.0, 2.0], dtype=np.float64), 0, 0.05)
+    weight = mc.calc_creation_weight(1)
+    expected = mc.weight * mc._creation_fading_factor(1)
+    assert weight == expected
+    assert np.isfinite(weight)
+
+
+def test_denstream_microcluster_merge() -> None:
+    """Test merge method of _DenStreamMicroCluster."""
+    import numpy as np
+
+    from pysad.models.denstream import _DenStreamMicroCluster
+
+    # Test merge where self.creation_time > other.creation_time (line 104)
+    mc1 = _DenStreamMicroCluster(np.array([1.0, 2.0], dtype=np.float64), 5, 0.05)  # created at t=5
+    mc2 = _DenStreamMicroCluster(np.array([3.0, 4.0], dtype=np.float64), 1, 0.05)  # created at t=1
+
+    # Merge mc2 into mc1 at timestamp 10
+    mc1.merge(mc2, 10)
+
+    # Check that the merge updated the statistics
+    assert mc1.weight > 1.0
+    assert mc1.last_edit_time == 10
+    # creation_time should be the minimum of both (mc2's creation_time=1)
+    assert mc1.creation_time == 1
+    assert mc1._center is None  # Center should be invalidated
+
+    # Center should be computable
+    center = mc1.center
+    assert center.shape == (2,)
+    assert np.all(np.isfinite(center))
+
+    # Test merge where self.creation_time <= other.creation_time (line 104 not taken)
+    mc3 = _DenStreamMicroCluster(np.array([1.0, 2.0], dtype=np.float64), 1, 0.05)
+    mc4 = _DenStreamMicroCluster(np.array([3.0, 4.0], dtype=np.float64), 5, 0.05)
+    mc3.merge(mc4, 10)
+    assert mc3.creation_time == 1  # Unchanged
+
+
+def test_denstream_init_validation_decaying_factor() -> None:
+    """Test DenStream validation for decaying_factor."""
+    import pytest
+
+    from pysad.models import DenStream
+
+    with pytest.raises(ValueError, match="decaying_factor must be in \\(0, 1\\]"):
+        DenStream(decaying_factor=0.0)
+    with pytest.raises(ValueError, match="decaying_factor must be in \\(0, 1\\]"):
+        DenStream(decaying_factor=1.5)
+    with pytest.raises(ValueError, match="decaying_factor must be in \\(0, 1\\]"):
+        DenStream(decaying_factor=-0.1)
+
+
+def test_denstream_init_validation_epsilon() -> None:
+    """Test DenStream validation for epsilon."""
+    import pytest
+
+    from pysad.models import DenStream
+
+    with pytest.raises(ValueError, match="epsilon must be positive"):
+        DenStream(epsilon=0.0)
+    with pytest.raises(ValueError, match="epsilon must be positive"):
+        DenStream(epsilon=-1.0)
+
+
+def test_denstream_init_validation_beta() -> None:
+    """Test DenStream validation for beta."""
+    import pytest
+
+    from pysad.models import DenStream
+
+    with pytest.raises(ValueError, match="beta must be in \\(0, 1\\]"):
+        DenStream(beta=0.0)
+    with pytest.raises(ValueError, match="beta must be in \\(0, 1\\]"):
+        DenStream(beta=1.5)
+    with pytest.raises(ValueError, match="beta must be in \\(0, 1\\]"):
+        DenStream(beta=-0.1)
+
+
+def test_denstream_init_validation_beta_mu() -> None:
+    """Test DenStream validation for beta * mu > 1."""
+    import pytest
+
+    from pysad.models import DenStream
+
+    with pytest.raises(ValueError, match="beta \\* mu must be > 1"):
+        DenStream(beta=0.5, mu=2.0)  # product = 1.0
+    with pytest.raises(ValueError, match="beta \\* mu must be > 1"):
+        DenStream(beta=0.3, mu=3.0)  # product = 0.9
+
+
+def test_denstream_init_validation_init_samples() -> None:
+    """Test DenStream validation for init_samples."""
+    import pytest
+
+    from pysad.models import DenStream
+
+    with pytest.raises(ValueError, match="init_samples must be >= 1"):
+        DenStream(init_samples=0)
+    with pytest.raises(ValueError, match="init_samples must be >= 1"):
+        DenStream(init_samples=-1)
+
+
+def test_denstream_init_validation_stream_speed() -> None:
+    """Test DenStream validation for stream_speed."""
+    import pytest
+
+    from pysad.models import DenStream
+
+    with pytest.raises(ValueError, match="stream_speed must be >= 1"):
+        DenStream(stream_speed=0)
+    with pytest.raises(ValueError, match="stream_speed must be >= 1"):
+        DenStream(stream_speed=-1)
+
+
+def test_denstream_get_nearest_cluster_empty() -> None:
+    """Test _get_nearest_cluster with empty cluster list."""
+    import numpy as np
+
+    from pysad.models import DenStream
+
+    model = DenStream(init_samples=2)
+    idx, cluster, dist = model._get_nearest_cluster(np.array([0.0, 0.0]), [])
+    assert idx is None
+    assert cluster is None
+    assert dist == float("inf")
+
+
+def test_denstream_get_nearest_cluster_nan_center() -> None:
+    """Test _get_nearest_cluster with cluster that has NaN center (line 269)."""
+    import numpy as np
+
+    from pysad.models import DenStream
+    from pysad.models.denstream import _DenStreamMicroCluster
+
+    model = DenStream(init_samples=2)
+    # Create a cluster with NaN center by corrupting linear_sum
+    mc = _DenStreamMicroCluster(np.array([1.0, 2.0], dtype=np.float64), 0, 0.05)
+    mc.linear_sum = np.array([np.nan, np.nan], dtype=np.float64)
+    mc._center = None  # Invalidate cache
+
+    idx, cluster, dist = model._get_nearest_cluster(np.array([0.0, 0.0]), [mc])
+    assert idx is None
+    assert cluster is None
+    assert dist == float("inf")
+
+
+def test_denstream_prune_clusters_denom_zero() -> None:
+    """Test _prune_clusters when denom is close to zero (prune_interval=0)."""
+    import numpy as np
+
+    from pysad.models import DenStream
+
+    # prune_interval=0 makes denom = 2^0 - 1 = 0
+    model = DenStream(init_samples=2, prune_interval=0)
+    model.fit_partial(np.array([0.0, 0.0], dtype=np.float64))
+    model.fit_partial(np.array([10.0, 10.0], dtype=np.float64))
+
+    # Manually set timestamp to trigger pruning
+    model.timestamp_ = 5
+    # This should not raise and should return early
+    model._prune_clusters()
+
+    # Clusters should remain unchanged since pruning returned early
+    assert len(model.o_micro_clusters_) == 2
+
+
+def test_denstream_expand_cluster_insufficient_neighbors() -> None:
+    """Test _expand_cluster when a point has insufficient neighbors (line 323)."""
+    import numpy as np
+
+    from pysad.models import DenStream
+
+    # Configure so that point 0 is a core point (mu=3), but point 2 has only 2 neighbors
+    # Point 0 at origin, point 1 at (0.4, 0), point 2 at (0, 0.4), point 3 at (0.8, 0)
+    # epsilon=0.5: point 0 has neighbors [0,1,2] (3 points)
+    # point 2 has neighbors [0,2] only (2 points < mu=3)
+    model = DenStream(init_samples=4, epsilon=0.5, mu=3)
+    points = np.array([[0.0, 0.0], [0.4, 0.0], [0.0, 0.4], [0.8, 0.0]], dtype=np.float64)
+    labels = np.full(4, -1, dtype=int)
+    # Neighbors of point 0 within epsilon=0.5
+    seed_neighbors = np.array([0, 1, 2], dtype=int)
+
+    model._expand_cluster(points, labels, seed_neighbors, 0)
+
+    # All points 0, 1, 2 should be in cluster 0
+    # Point 3 is not reached because point 2 doesn't have enough neighbors to expand
+    assert labels[0] == 0
+    assert labels[1] == 0
+    assert labels[2] == 0
+    # Point 3 might be labeled if point 1 expands to it (point 1 has neighbors [0,1,3])
+    # But the test is mainly to trigger line 323 for point 2
+
+
+def test_denstream_initialize_clusters_single_point() -> None:
+    """Test _initialize_clusters with only 1 buffered point."""
+    import numpy as np
+
+    from pysad.models import DenStream
+
+    model = DenStream(init_samples=1)
+    model.fit_partial(np.array([0.0, 0.0], dtype=np.float64))
+
+    # With init_samples=1, initialization happens immediately
+    # But the buffer has only 1 point, so it becomes an o-micro-cluster
+    assert model.initialized_
+    assert len(model.p_micro_clusters_) == 0
+    assert len(model.o_micro_clusters_) == 1
+
+
+def test_denstream_initialize_clusters_two_points_no_core() -> None:
+    """Test _initialize_clusters with 2 points but no core cluster forms."""
+    import numpy as np
+
+    from pysad.models import DenStream
+
+    # epsilon small, mu=3 so 2 points can't form a core cluster
+    model = DenStream(init_samples=2, epsilon=0.1, mu=3)
+    model.fit_partial(np.array([0.0, 0.0], dtype=np.float64))
+    model.fit_partial(np.array([10.0, 10.0], dtype=np.float64))
+
+    assert model.initialized_
+    assert len(model.p_micro_clusters_) == 0
+    assert len(model.o_micro_clusters_) == 2

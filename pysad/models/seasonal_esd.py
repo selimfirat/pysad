@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 from functools import lru_cache
 
 import numpy as np
@@ -26,6 +27,46 @@ def _median_mad_sorted(sub: NDArray[np.float64]) -> tuple[float, float]:
     """Returns ``(median, 1.4826 * MAD)`` of sorted 1-D slice ``sub`` in O(log m) time."""
     center, mad = _median_and_mad_sorted(sub)
     return center, 1.4826 * mad
+
+
+@dataclass(slots=True)
+class _PrefixSums:
+    """Precomputed prefix sums for O(1) window mean/variance queries.
+
+    Attributes:
+        ref: Reference value (median of sorted residuals).
+        left_s1: Cumulative sums to the left of ``ref`` (inclusive at mid).
+        right_s1: Cumulative sums to the right of ``ref`` (inclusive at mid).
+        left_s2: Cumulative sums of squares to the left of ``ref``.
+        right_s2: Cumulative sums of squares to the right of ``ref``.
+        mid: Index of ``ref`` in the sorted array.
+    """
+    ref: float
+    left_s1: NDArray[np.float64]
+    right_s1: NDArray[np.float64]
+    left_s2: NDArray[np.float64]
+    right_s2: NDArray[np.float64]
+    mid: int
+
+
+@dataclass(slots=True)
+class _ESDState:
+    """Mutable state for a single ESD test run on a sorted window.
+
+    Attributes:
+        s: Sorted residuals.
+        orig_idx: Original indices of sorted residuals.
+        lo: Current lower bound of unpeeled region.
+        hi: Current upper bound of unpeeled region.
+        target_idx: Original index of the instance being scored.
+        target_stat: Test statistic of the target if it was peeled, else None.
+    """
+    s: NDArray[np.float64]
+    orig_idx: NDArray[np.intp]
+    lo: int
+    hi: int
+    target_idx: int
+    target_stat: float | None = None
 
 
 class SeasonalESD(BaseModel):
@@ -172,16 +213,10 @@ class SeasonalESD(BaseModel):
         return _critical_value(self.alpha, 2.0 if self.direction == "both" else 1.0, n, i)
 
     @staticmethod
-    def _build_shifted_prefix_sums(
-        s: NDArray[np.float64], mid: int
-    ) -> tuple[
-        float,
-        NDArray[np.float64],
-        NDArray[np.float64],
-        NDArray[np.float64],
-        NDArray[np.float64],
-    ]:
+    def _build_prefix_sums(s: NDArray[np.float64]) -> _PrefixSums:
+        """Builds prefix sums for O(1) window mean/variance queries."""
         n = s.shape[0]
+        mid = n >> 1
         ref = float(s[mid])
         d = s - ref
         right_len = n - mid
@@ -201,91 +236,87 @@ class SeasonalESD(BaseModel):
             dl_rev = d[mid - 1 :: -1]
             left_s1[mid - 1 :: -1] = np.cumsum(dl_rev)
             left_s2[mid - 1 :: -1] = np.cumsum(dl_rev * dl_rev)
-        return ref, left_s1, right_s1, left_s2, right_s2
+        return _PrefixSums(ref, left_s1, right_s1, left_s2, right_s2, mid)
 
-    @staticmethod
     def _select_extreme(
+        self,
         direction: str,
         s: NDArray[np.float64],
-        orig_idx: NDArray[np.intp],
-        lo: int,
-        hi: int,
+        state: _ESDState,
         center: float,
         scale: float,
     ) -> tuple[bool, float]:
         if direction == "pos":
-            return False, (float(s[hi]) - center) / scale
+            return False, (float(s[state.hi]) - center) / scale
         if direction == "neg":
-            return True, (center - float(s[lo])) / scale
-        return SeasonalESD._select_extreme_both(s, orig_idx, lo, hi, center, scale)
+            return True, (center - float(s[state.lo])) / scale
+        return self._select_extreme_both(s, state, center, scale)
 
-    @staticmethod
     def _select_extreme_both(
+        self,
         s: NDArray[np.float64],
-        orig_idx: NDArray[np.intp],
-        lo: int,
-        hi: int,
+        state: _ESDState,
         center: float,
         scale: float,
     ) -> tuple[bool, float]:
-        stat_lo = abs(float(s[lo]) - center) / scale
-        stat_hi = abs(float(s[hi]) - center) / scale
+        stat_lo = abs(float(s[state.lo]) - center) / scale
+        stat_hi = abs(float(s[state.hi]) - center) / scale
         if stat_lo != stat_hi:
             return (True, stat_lo) if stat_lo > stat_hi else (False, stat_hi)
-        min_lo = int(orig_idx[lo])
-        if s[hi - 1] == s[hi]:
-            p_tie = lo + int(np.searchsorted(s[lo : hi + 1], s[hi], side="left"))
-            min_hi = int(orig_idx[p_tie])
+        min_lo = int(state.orig_idx[state.lo])
+        if s[state.hi - 1] == s[state.hi]:
+            p_tie = state.lo + int(np.searchsorted(s[state.lo : state.hi + 1], s[state.hi], side="left"))
+            min_hi = int(state.orig_idx[p_tie])
         else:
-            min_hi = int(orig_idx[hi])
+            min_hi = int(state.orig_idx[state.hi])
         return min_lo < min_hi, stat_lo
 
-    @staticmethod
-    def _peel_extreme(
-        orig_idx: NDArray[np.intp],
-        s: NDArray[np.float64],
-        lo: int,
-        hi: int,
-        pick_low: bool,
-    ) -> tuple[int, int, int]:
+    def _peel_extreme(self, state: _ESDState, pick_low: bool) -> tuple[_ESDState, int]:
         if pick_low:
-            return int(orig_idx[lo]), lo + 1, hi
-        if hi > lo and s[hi - 1] == s[hi]:
-            return SeasonalESD._peel_tied_high(orig_idx, s, lo, hi)
-        return int(orig_idx[hi]), lo, hi - 1
+            peeled_idx = int(state.orig_idx[state.lo])
+            return (
+                _ESDState(
+                    state.s, state.orig_idx, state.lo + 1, state.hi, state.target_idx, state.target_stat
+                ),
+                peeled_idx,
+            )
+        if state.hi > state.lo and state.s[state.hi - 1] == state.s[state.hi]:
+            return self._peel_tied_high(state)
+        peeled_idx = int(state.orig_idx[state.hi])
+        return (
+            _ESDState(
+                state.s, state.orig_idx, state.lo, state.hi - 1, state.target_idx, state.target_stat
+            ),
+            peeled_idx,
+        )
 
-    @staticmethod
-    def _peel_tied_high(
-        orig_idx: NDArray[np.intp],
-        s: NDArray[np.float64],
-        lo: int,
-        hi: int,
-    ) -> tuple[int, int, int]:
-        p = lo + int(np.searchsorted(s[lo : hi + 1], s[hi], side="left"))
-        peeled_idx = int(orig_idx[p])
-        orig_idx[p:hi] = orig_idx[p + 1 : hi + 1]
-        return peeled_idx, lo, hi - 1
+    def _peel_tied_high(self, state: _ESDState) -> tuple[_ESDState, int]:
+        p = state.lo + int(np.searchsorted(state.s[state.lo : state.hi + 1], state.s[state.hi], side="left"))
+        peeled_idx = int(state.orig_idx[p])
+        state.orig_idx[p:state.hi] = state.orig_idx[p + 1 : state.hi + 1]
+        return (
+            _ESDState(
+                state.s, state.orig_idx, state.lo, state.hi - 1, state.target_idx, state.target_stat
+            ),
+            peeled_idx,
+        )
 
     def _window_center_scale(
         self,
         s: NDArray[np.float64],
         lo: int,
         hi: int,
-        mid: int,
-        ref: float,
-        left_s1: NDArray[np.float64],
-        right_s1: NDArray[np.float64],
-        left_s2: NDArray[np.float64],
-        right_s2: NDArray[np.float64],
+        prefix: _PrefixSums,
     ) -> tuple[float, float]:
         if self._use_median:
             return _median_mad_sorted(s[lo : hi + 1])
         m = hi - lo + 1
+        mid = prefix.mid
         if lo <= mid <= hi + 1:
-            sum1 = float(left_s1[lo] + right_s1[hi + 1 - mid])
-            sum2 = float(left_s2[lo] + right_s2[hi + 1 - mid])
+            sum1 = float(prefix.left_s1[lo] + prefix.right_s1[hi + 1 - mid])
+            sum2 = float(prefix.left_s2[lo] + prefix.right_s2[hi + 1 - mid])
             mean_shifted = sum1 / m
-            center = ref + mean_shifted
+            center = prefix.ref + mean_shifted
             var = (sum2 - sum1 * mean_shifted) / (m - 1)
             scale = float(np.sqrt(var)) if var > 0.0 else 0.0
             return center, scale
@@ -298,43 +329,49 @@ class SeasonalESD(BaseModel):
         orig_idx = np.argsort(arr, kind="stable")
         s = arr[orig_idx]
 
-        mid = n >> 1
         if self._use_median:
-            ref = 0.0
-            left_s1 = right_s1 = left_s2 = right_s2 = arr
+            prefix = _PrefixSums(0.0, arr, arr, arr, arr, n >> 1)
         else:
-            ref, left_s1, right_s1, left_s2, right_s2 = self._build_shifted_prefix_sums(s, mid)
+            prefix = self._build_prefix_sums(s)
 
-        lo = 0
-        hi = n - 1
-        target_stat: float | None = None
+        state = _ESDState(s, orig_idx, 0, n - 1, target_idx)
 
         for i in range(1, max_k + 1):
-            if self._should_stop_peeling(lo, hi, min_scale):
-                break
-
-            center, scale = self._window_center_scale(
-                s, lo, hi, mid, ref, left_s1, right_s1, left_s2, right_s2
-            )
-            if scale <= min_scale:
-                break
-
-            pick_low, statistic = self._select_extreme(
-                self.direction, s, orig_idx, lo, hi, center, scale
-            )
-            peeled_idx, lo, hi = self._peel_extreme(orig_idx, s, lo, hi, pick_low)
-
-            critical_value = self._critical_value(n, i)
-            result = self._check_peeled_target(
-                peeled_idx, target_idx, statistic, critical_value, target_stat
-            )
+            result, state = self._run_esd_iteration(i, n, s, state, prefix, min_scale)
             if result is not None:
                 return result
-            target_stat = self._update_target_stat(peeled_idx, target_idx, statistic, target_stat)
+            if result == 0.0:  # Stop signal
+                break
 
         return 0.0
 
-    def _should_stop_peeling(self, lo: int, hi: int, min_scale: float) -> bool:
+    def _run_esd_iteration(
+        self,
+        iteration: int,
+        n: int,
+        s: NDArray[np.float64],
+        state: _ESDState,
+        prefix: _PrefixSums,
+        min_scale: float,
+    ) -> tuple[float | None, _ESDState]:
+        if self._should_stop_peeling(state.lo, state.hi):
+            return 0.0, state  # Signal to stop the loop
+
+        center, scale = self._window_center_scale(s, state.lo, state.hi, prefix)
+        if scale <= min_scale:
+            return 0.0, state  # Signal to stop the loop
+
+        pick_low, statistic = self._select_extreme(self.direction, s, state, center, scale)
+        state, peeled_idx = self._peel_extreme(state, pick_low)
+
+        critical_value = self._critical_value(n, iteration)
+        result = self._check_peeled_target(peeled_idx, state.target_idx, statistic, critical_value, state.target_stat)
+        if result is not None:
+            return result, state
+        state.target_stat = self._update_target_stat(peeled_idx, state.target_idx, statistic, state.target_stat)
+        return None, state  # Continue to next iteration
+
+    def _should_stop_peeling(self, lo: int, hi: int) -> bool:
         return hi - lo + 1 <= 1
 
     def _check_peeled_target(

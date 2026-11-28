@@ -174,27 +174,31 @@
     .nav-links {
       display: flex;
       flex-wrap: wrap;
-      gap: 14px;
-      font-size: 0.84rem;
+      justify-content: flex-end;
+      gap: 6px 14px;
+      font-size: 0.83rem;
       font-weight: 500;
     }
 
     .nav-links a {
       color: var(--accent);
       text-decoration: none;
-      transition: color 150ms var(--ease);
+      padding: 2px 0;
+      border-bottom: 1px solid transparent;
+      transition: color 150ms var(--ease), border-color 150ms var(--ease);
     }
 
     .nav-links a:hover {
       color: var(--accent-hover);
-      text-decoration: underline;
+      border-bottom-color: var(--accent);
     }
 
     .nav-links a:focus-visible,
     button:focus-visible,
     select:focus-visible,
     input:focus-visible,
-    summary:focus-visible {
+    summary:focus-visible,
+    .copy-box:focus-visible {
       outline: 2px solid var(--accent);
       outline-offset: 2px;
     }
@@ -209,6 +213,7 @@
     @media (max-width: 960px) {
       .layout { grid-template-columns: 1fr; }
       .topbar-meta { align-items: flex-start; }
+      .nav-links { justify-content: flex-start; }
     }
 
     .sidebar {
@@ -594,6 +599,28 @@
       border-top: 1px solid var(--border);
     }
 
+    th[data-sort] {
+      cursor: pointer;
+      user-select: none;
+      transition: background-color 140ms var(--ease), color 140ms var(--ease);
+    }
+
+    th[data-sort]:hover {
+      background: var(--border);
+      color: var(--ink);
+    }
+
+    th.is-sorted { color: var(--accent); }
+
+    .sort-ind {
+      display: inline-block;
+      margin-left: 4px;
+      font-size: 0.72em;
+      opacity: 0.55;
+    }
+
+    th.is-sorted .sort-ind { opacity: 1; }
+
     .detector-cell {
       display: inline-flex;
       align-items: center;
@@ -644,6 +671,73 @@
       .stream-plot-box { height: 520px; }
     }
 
+    .copy-box {
+      border: 1px solid var(--border-strong);
+      background: var(--surface-code);
+      cursor: pointer;
+      min-width: 0;
+      transition: border-color 150ms var(--ease), box-shadow 150ms var(--ease);
+    }
+
+    .copy-box:hover {
+      border-color: var(--accent);
+    }
+
+    .copy-box.is-copied {
+      border-color: var(--accent);
+      box-shadow: inset 0 0 0 1px var(--accent);
+    }
+
+    .copy-box-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 6px 12px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface-rail);
+      font-size: 0.75rem;
+    }
+
+    .copy-lang {
+      font-family: var(--font-mono);
+      font-weight: 600;
+      color: var(--ink-secondary);
+    }
+
+    .copy-pill {
+      font-family: var(--font-sans);
+      font-weight: 600;
+      font-size: 0.73rem;
+      padding: 2px 8px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--accent);
+      transition: background-color 150ms var(--ease), border-color 150ms var(--ease), color 150ms var(--ease);
+    }
+
+    .copy-box:hover .copy-pill {
+      border-color: var(--accent);
+    }
+
+    .copy-box.is-copied .copy-pill {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+
+    .copy-box pre {
+      margin: 0;
+      padding: 14px 16px;
+      border: none;
+      background: transparent;
+      color: var(--ink);
+      font-family: var(--font-mono);
+      font-size: 0.79rem;
+      line-height: 1.55;
+      overflow-x: auto;
+    }
+
     pre {
       margin: 0;
       padding: 14px 16px;
@@ -654,6 +748,30 @@
       font-size: 0.79rem;
       line-height: 1.55;
       overflow-x: auto;
+    }
+
+    .toast {
+      position: fixed;
+      right: 20px;
+      bottom: 20px;
+      z-index: 60;
+      max-width: min(380px, calc(100vw - 32px));
+      padding: 10px 15px;
+      background: var(--ink);
+      color: var(--surface);
+      border-left: 4px solid var(--accent);
+      font-size: 0.83rem;
+      font-weight: 600;
+      box-shadow: 0 8px 24px rgba(13, 27, 34, 0.22);
+      opacity: 0;
+      transform: translateY(8px);
+      pointer-events: none;
+      transition: opacity 150ms var(--ease), transform 150ms var(--ease);
+    }
+
+    .toast.is-visible {
+      opacity: 1;
+      transform: translateY(0);
     }
 
     .hidden { display: none; }
@@ -703,7 +821,7 @@
 
       .brand-mark .bm-dots { fill: #2dd4bf; }
       .brand-mark .bm-out { fill: #f45b69; }
-      .btn-primary { color: #0b1519; }
+      .btn-primary, .copy-box.is-copied .copy-pill { color: #0b1519; }
       .btn-secondary:hover:not(:disabled) { background: #142831; border-color: #365a68; }
       select:hover:not(:disabled), input[type="file"]:hover:not(:disabled) { border-color: #365a68; }
       select:disabled, input[type="file"]:disabled { background: #0b181e; }
@@ -728,7 +846,7 @@
           </svg>
           <h1>PySAD Playground</h1>
         </div>
-        <p class="topbar-subtitle">Compare streaming anomaly detectors step by step, calibrate alert thresholds, inject anomalies, and inspect feature attribution.</p>
+        <p class="topbar-subtitle">Compare up to three streaming detectors point by point in WebAssembly, calibrate alert scores, inject spikes, and inspect LODA feature attribution.</p>
       </div>
       <div class="topbar-meta">
         <div class="runtime-status">
@@ -736,10 +854,14 @@
           <span id="runtimeLabel">Loading Pyodide WebAssembly runtime...</span>
         </div>
         <nav class="nav-links" aria-label="Project links">
-          <a href="https://github.com/selimfirat/pysad" target="_blank" rel="noopener">GitHub</a>
+          <a href="./notebooks/lab/index.html?path=nyc_taxi_alerts.ipynb" target="_blank" rel="noopener">Notebooks</a>
+          <a href="https://huggingface.co/spaces/selimfirat/pysad-benchmark" target="_blank" rel="noopener">Benchmarks</a>
+          <a href="https://selimfirat-pysad-benchmark.static.hf.space/?tab=selector" target="_blank" rel="noopener">Choosing Anomaly Detector</a>
+          <a href="https://selimfirat-pysad-benchmark.static.hf.space/?tab=datasets" target="_blank" rel="noopener">Datasets</a>
           <a href="https://pysad.readthedocs.io/en/stable/" target="_blank" rel="noopener">Documentation</a>
-          <a href="https://pysad.readthedocs.io/en/stable/benchmark.html" target="_blank" rel="noopener">Benchmarks</a>
-          <a href="https://pypi.org/project/pysad/" target="_blank" rel="noopener">PyPI</a>
+          <a href="https://pysad.readthedocs.io/en/latest/guides/live_dashboard.html" target="_blank" rel="noopener">Live Dashboard</a>
+          <a href="https://pysad.readthedocs.io/en/latest/guides/mcp.html" target="_blank" rel="noopener">MCP Server</a>
+          <a href="https://github.com/selimfirat/pysad" target="_blank" rel="noopener">GitHub</a>
         </nav>
       </div>
       <div id="bootProgressWrap" class="boot-progress" aria-hidden="true">
@@ -838,7 +960,13 @@
               <span class="check-meta"><span class="rank-tag">Seasonal</span><span class="swatch-line"></span></span>
             </label>
           </div>
-          <p class="muted-note">Defaults load top-ranked ODDS detectors (mean AUROC 0.842, 0.817, 0.790).</p>
+          <div style="display:flex;gap:6px;margin-top:8px;">
+            <select id="extraDetectorSelect" aria-label="Add any PySAD detector" style="flex:1 1 auto;min-width:0;" disabled>
+              <option value="">Add any PySAD detector...</option>
+            </select>
+            <button id="addExtraDetectorBtn" type="button" class="btn-secondary" style="padding:6px 10px;" disabled>Add</button>
+          </div>
+          <p class="muted-note">Default detectors rank in the top four on ODDS (mean AUROC 0.842, 0.817, and 0.790). Filter all models in <a href="https://selimfirat-pysad-benchmark.static.hf.space/?tab=selector" target="_blank" rel="noopener">Choosing Anomaly Detector</a> or check the <a href="https://huggingface.co/spaces/selimfirat/pysad-benchmark" target="_blank" rel="noopener">Benchmarks</a>.</p>
         </section>
 
         <hr class="control-divider" />
@@ -948,21 +1076,21 @@
         <section class="panel">
           <div class="card-header">
             <h2 class="card-title">Prequential metrics</h2>
-            <span class="card-subtitle">Post-warmup evaluation</span>
+            <span class="card-subtitle">Post-warmup evaluation. Click any column header to sort.</span>
           </div>
           <div class="table-wrap">
-            <table>
+            <table id="metricsTable">
               <thead>
                 <tr>
-                  <th>Detector</th>
-                  <th>AUROC</th>
-                  <th>AUPR</th>
-                  <th>Alerts</th>
-                  <th>Precision</th>
-                  <th>Recall</th>
-                  <th>Injected</th>
-                  <th>&micro;s / pt</th>
-                  <th>pts / s</th>
+                  <th data-sort="display_name" aria-sort="none">Detector<span class="sort-ind">↕</span></th>
+                  <th data-sort="auroc" aria-sort="none">AUROC<span class="sort-ind">↕</span></th>
+                  <th data-sort="aupr" aria-sort="none">AUPR<span class="sort-ind">↕</span></th>
+                  <th data-sort="alerts_count" aria-sort="none">Alerts<span class="sort-ind">↕</span></th>
+                  <th data-sort="precision" aria-sort="none">Precision<span class="sort-ind">↕</span></th>
+                  <th data-sort="recall" aria-sort="none">Recall<span class="sort-ind">↕</span></th>
+                  <th data-sort="injected" aria-sort="none">Injected<span class="sort-ind">↕</span></th>
+                  <th data-sort="us_per_point" aria-sort="none">&micro;s / pt<span class="sort-ind">↕</span></th>
+                  <th data-sort="points_per_second" aria-sort="none">pts / s<span class="sort-ind">↕</span></th>
                 </tr>
               </thead>
               <tbody id="metricsBody">
@@ -1030,21 +1158,35 @@
         <section class="panel">
           <div class="card-header">
             <h2 class="card-title">Reproducible PySAD pipeline</h2>
-            <div>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;">
               <button id="copyCodeBtn" type="button" class="btn-secondary">Copy Python pipeline</button>
               <button id="copyLinkBtn" type="button" class="btn-secondary" disabled>Copy share link</button>
             </div>
           </div>
-          <pre><code id="pipelineCode"># Pipeline snippet updates after the first run.</code></pre>
+          <div id="pipelineCopyBox" class="copy-box" role="button" tabindex="0" aria-label="Click anywhere on code box to copy Python pipeline">
+            <div class="copy-box-bar">
+              <span class="copy-lang">Python · PySAD pipeline</span>
+              <span id="pipelineCopyPill" class="copy-pill">Click to copy</span>
+            </div>
+            <pre><code id="pipelineCode"># Pipeline snippet updates after the first run.</code></pre>
+          </div>
         </section>
       </main>
     </div>
 
     <footer class="site-footer">
       <span>Default detectors follow PySAD ODDS benchmark rankings.</span>
-      <a href="https://pysad.readthedocs.io/en/stable/benchmark.html" target="_blank" rel="noopener">View full benchmarks</a>
+      <span>
+        <a href="./notebooks/lab/index.html?path=nyc_taxi_alerts.ipynb" target="_blank" rel="noopener">JupyterLite Notebooks</a> ·
+        <a href="https://huggingface.co/spaces/selimfirat/pysad-benchmark" target="_blank" rel="noopener">Benchmarks &amp; Datasets</a> ·
+        <a href="https://selimfirat-pysad-benchmark.static.hf.space/?tab=selector" target="_blank" rel="noopener">Choosing Anomaly Detector</a> ·
+        <a href="https://pysad.readthedocs.io/en/stable/" target="_blank" rel="noopener">Documentation</a> ·
+        <a href="https://github.com/selimfirat/pysad" target="_blank" rel="noopener">GitHub</a>
+      </span>
     </footer>
   </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <script>
     const LIGHT_PLOT = {
@@ -1176,6 +1318,9 @@
         }
       }
       if (urlParams.detectors) {
+        for (const detName of urlParams.detectors) {
+          ensureDetectorCheckbox(detName);
+        }
         document.querySelectorAll('#detectorGroup input[type="checkbox"]').forEach((cb) => {
           cb.checked = urlParams.detectors.includes(cb.value);
         });
@@ -1211,6 +1356,65 @@
       const clamped = Math.max(4, Math.min(100, Number(pct)));
       $("bootProgressFill").style.transform = `scaleX(${clamped / 100})`;
       $("runtimeLabel").textContent = text;
+    }
+
+    function ensureDetectorCheckbox(detName, tagText = "PySAD") {
+      if (!detName) return null;
+      const existing = document.querySelector(`#detectorGroup input[value="${CSS.escape(detName)}"]`);
+      if (existing) return existing;
+      const label = document.createElement("label");
+      label.className = "check-item";
+      const main = document.createElement("span");
+      main.className = "check-main";
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.value = detName;
+      cb.disabled = !state.ready;
+      cb.addEventListener("change", () => {
+        enforceDetectorBounds();
+        evaluate();
+        updateUrlParams();
+      });
+      const text = document.createElement("span");
+      text.className = "check-label";
+      text.textContent = detName;
+      main.appendChild(cb);
+      main.appendChild(text);
+      const meta = document.createElement("span");
+      meta.className = "check-meta";
+      const tag = document.createElement("span");
+      tag.className = "rank-tag";
+      tag.textContent = tagText;
+      const swatch = document.createElement("span");
+      swatch.className = "swatch-line";
+      meta.appendChild(tag);
+      meta.appendChild(swatch);
+      label.appendChild(main);
+      label.appendChild(meta);
+      $("detectorGroup").appendChild(label);
+      return cb;
+    }
+
+    async function loadManifestCatalog() {
+      try {
+        const res = await fetch("./manifest.json");
+        if (!res.ok) return;
+        const manifest = await res.json();
+        if (!Array.isArray(manifest.detectors)) return;
+        const existing = new Set(
+          Array.from(document.querySelectorAll('#detectorGroup input[type="checkbox"]')).map((cb) => cb.value)
+        );
+        const sel = $("extraDetectorSelect");
+        for (const item of manifest.detectors) {
+          if (existing.has(item.name)) continue;
+          const opt = document.createElement("option");
+          opt.value = item.name;
+          opt.textContent = `${item.name} (${item.input_kind})`;
+          sel.appendChild(opt);
+        }
+      } catch {
+        // Manifest catalog is optional in static test mocks.
+      }
     }
 
     function getSelectedDetectors() {
@@ -1308,12 +1512,49 @@
       $("injectedSummary").textContent = `Injected anomalies: ${parts.join("; ")}`;
     }
 
+    const metricsSortState = { key: null, dir: "desc" };
+
+    function metricSortValue(tr, key) {
+      if (key === "injected") {
+        return tr.injected_total > 0 ? tr.injected_caught / tr.injected_total : null;
+      }
+      return tr[key];
+    }
+
+    function updateMetricsSortHeaders() {
+      document.querySelectorAll("#metricsTable thead th[data-sort]").forEach((th) => {
+        const key = th.dataset.sort;
+        const active = metricsSortState.key === key;
+        th.classList.toggle("is-sorted", active);
+        th.setAttribute("aria-sort", active ? (metricsSortState.dir === "asc" ? "ascending" : "descending") : "none");
+        const ind = th.querySelector(".sort-ind");
+        if (ind) ind.textContent = active ? (metricsSortState.dir === "asc" ? "▲" : "▼") : "↕";
+      });
+    }
+
     function renderMetricsTable(traces) {
       const pal = getPlotPalette();
       const tbody = $("metricsBody");
-      const rows = traces.map((tr, idx) => {
+      const items = traces.map((tr, origIdx) => ({ tr, origIdx }));
+      if (metricsSortState.key) {
+        const key = metricsSortState.key;
+        const dir = metricsSortState.dir;
+        items.sort((a, b) => {
+          const av = metricSortValue(a.tr, key);
+          const bv = metricSortValue(b.tr, key);
+          if (av === null || av === undefined) return 1;
+          if (bv === null || bv === undefined) return -1;
+          const cmp = key === "display_name"
+            ? String(av).localeCompare(String(bv))
+            : Number(av) - Number(bv);
+          return dir === "asc" ? cmp : -cmp;
+        });
+      }
+      updateMetricsSortHeaders();
+
+      const rows = items.map(({ tr, origIdx }) => {
         const row = document.createElement("tr");
-        const color = pal.detectors[idx % pal.detectors.length];
+        const color = pal.detectors[origIdx % pal.detectors.length];
 
         const firstTd = document.createElement("td");
         const nameWrap = document.createElement("span");
@@ -1851,6 +2092,22 @@
         updateUrlParams();
       });
 
+      $("addExtraDetectorBtn").addEventListener("click", () => {
+        const sel = $("extraDetectorSelect");
+        const detName = sel.value;
+        if (!detName) return;
+        const cb = ensureDetectorCheckbox(detName, "Auto");
+        if (cb && !cb.checked) {
+          const checked = Array.from(document.querySelectorAll('#detectorGroup input[type="checkbox"]:checked'));
+          if (checked.length >= 3) checked[checked.length - 1].checked = false;
+          cb.checked = true;
+          enforceDetectorBounds();
+          evaluate();
+          updateUrlParams();
+        }
+        sel.value = "";
+      });
+
       document.querySelectorAll('#detectorGroup input[type="checkbox"]').forEach((cb) => {
         cb.addEventListener("change", () => {
           enforceDetectorBounds();
@@ -1925,23 +2182,109 @@
       });
 
       $("copyCodeBtn").addEventListener("click", () => {
-        copyText($("copyCodeBtn"), $("pipelineCode").textContent || "");
+        copyPipelineFromBox();
+      });
+      $("pipelineCopyBox").addEventListener("click", () => {
+        copyPipelineFromBox();
+      });
+      $("pipelineCopyBox").addEventListener("keydown", (event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          copyPipelineFromBox();
+        }
       });
       $("copyLinkBtn").addEventListener("click", () => {
         updateUrlParams();
-        copyText($("copyLinkBtn"), window.location.href);
+        copyText($("copyLinkBtn"), window.location.href, "share link");
+      });
+      document.querySelectorAll("#metricsTable thead th[data-sort]").forEach((th) => {
+        th.addEventListener("click", () => {
+          const key = th.dataset.sort;
+          if (metricsSortState.key === key) {
+            metricsSortState.dir = metricsSortState.dir === "asc" ? "desc" : "asc";
+          } else {
+            metricsSortState.key = key;
+            metricsSortState.dir = key === "display_name" ? "asc" : "desc";
+          }
+          if (state.lastPayload?.traces) {
+            renderMetricsTable(state.lastPayload.traces);
+          } else {
+            updateMetricsSortHeaders();
+          }
+        });
       });
     }
 
-    async function copyText(button, text) {
-      const label = button.textContent;
-      try {
-        await navigator.clipboard.writeText(text);
-        button.textContent = "Copied";
-      } catch {
-        button.textContent = "Select manually";
+    let pgToastTimer = null;
+    function showToast(message) {
+      const el = $("toast");
+      if (!el) return;
+      el.textContent = message;
+      el.classList.add("is-visible");
+      clearTimeout(pgToastTimer);
+      pgToastTimer = setTimeout(() => { el.classList.remove("is-visible"); }, 1900);
+    }
+
+    async function copyPlainText(text) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        try {
+          await navigator.clipboard.writeText(text);
+          return true;
+        } catch {
+          // Fall through to legacy textarea fallback inside restricted iframes.
+        }
       }
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      let ok = false;
+      try {
+        ok = document.execCommand("copy");
+      } catch {
+        ok = false;
+      }
+      document.body.removeChild(ta);
+      return ok;
+    }
+
+    let boxResetTimer = null;
+    async function copyPipelineFromBox() {
+      const text = $("pipelineCode").textContent || "";
+      const box = $("pipelineCopyBox");
+      const pill = $("pipelineCopyPill");
+      const btn = $("copyCodeBtn");
+      box.classList.add("is-copied");
+      if (pill) pill.textContent = "Copied!";
+      btn.textContent = "Copied";
+      showToast("Copied Python pipeline to clipboard");
+      clearTimeout(boxResetTimer);
+      boxResetTimer = setTimeout(() => {
+        box.classList.remove("is-copied");
+        if (pill) pill.textContent = "Click to copy";
+        btn.textContent = "Copy Python pipeline";
+      }, 1500);
+      const ok = await copyPlainText(text);
+      if (!ok) {
+        if (pill) pill.textContent = "Select text";
+        btn.textContent = "Select manually";
+        showToast("Clipboard blocked; press Ctrl/Cmd+C");
+      }
+    }
+
+    async function copyText(button, text, toastName = "text") {
+      const label = button.textContent;
+      button.textContent = "Copied";
+      showToast(`Copied ${toastName} to clipboard`);
       setTimeout(() => { button.textContent = label; }, 1400);
+      const ok = await copyPlainText(text);
+      if (!ok) {
+        button.textContent = "Select manually";
+        showToast("Clipboard blocked; press Ctrl/Cmd+C");
+      }
     }
 
     async function boot() {
@@ -1955,6 +2298,7 @@
       }
       const urlParams = parseUrlParams();
       applyUrlParams(urlParams);
+      loadManifestCatalog();
       try {
         setBootProgress(15, "Loading Pyodide runtime and preview...");
 

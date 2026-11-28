@@ -12,7 +12,7 @@ Install PySAD in editable mode, as :doc:`/contributing` shows. Then run the benc
 
    $ python benchmarks/benchmark.py
 
-The first run downloads the datasets into ``~/.cache/pysad``: the |num_datasets| ODDS datasets, the NAB and UCR series, and the streams with drift. The UCR archive (184 MB) and the KDD Cup 99 file (74 MB) are the largest downloads. The script writes the CSV tables to ``docs/benchmark/``, which the benchmark pages render. A full run takes about 50 minutes on 10 cores. The multivariate detectors on the NAB series take most of this time. The ``--jobs`` option sets the number of processes. The default is the number of CPU cores. While the benchmark runs, it prints the number of runs that are done and the runs that remain, so that a slow run shows in the output.
+The first run downloads the datasets into ``~/.cache/pysad``: the |num_datasets| ODDS datasets, the NAB and UCR series, and the streams with drift. The UCR archive (184 MB) and the KDD Cup 99 file (74 MB) are the largest downloads. The script writes the CSV tables to ``benchmarks/results/``, which the `PySAD Benchmark Space <https://huggingface.co/spaces/selimfirat/pysad-benchmark>`_ renders. A full run takes about 50 minutes on 10 cores. The multivariate detectors on the NAB series take most of this time. The ``--jobs`` option sets the number of processes. The default is the number of CPU cores. While the benchmark runs, it prints the number of runs that are done and the runs that remain, so that a slow run shows in the output.
 
 The ``--parts`` option runs only some parts of the benchmark, for example ``--parts drift``. These are the parts:
 
@@ -27,7 +27,7 @@ Each part runs once, with seed 0. The ``benchmark`` workflow runs each part in i
 Run selected detectors
 ----------------------
 
-To run only some detectors again, give their class names with ``--detectors``. The script replaces the rows of those detectors in ``docs/benchmark/`` and keeps the other results:
+To run only some detectors again, give their class names with ``--detectors``. The script replaces the rows of those detectors in ``benchmarks/results/`` and keeps the other results:
 
 .. code-block:: console
 
@@ -74,7 +74,7 @@ A multivariate model runs on the ODDS datasets and the streams with drift. A uni
 runs on the NAB and UCR series. Custom models are not stored in the result cache, so each run
 scores them again.
 
-Pass ``--latex`` together with ``--custom`` to also write ``docs/benchmark/summary.tex``. The
+Pass ``--latex`` together with ``--custom`` to also write ``benchmarks/results/summary.tex``. The
 table lists each dataset and the mean AUROC of each detector on it, with your custom model as one
 column next to the built-in detectors it was compared against. Higher AUROC means more anomalous.
 
@@ -154,7 +154,7 @@ To measure how latency per point scales with the number of features, run the dim
 
    $ python benchmarks/benchmark.py --dimensions
 
-The sweep needs no downloads. It writes ``docs/benchmark/dimensions.csv``, with one row per detector and dimension, and ``docs/benchmark/dimensions.svg``, with one scalability curve per detector. Each run warms up on 256 instances before timing. The ``--dimension-points`` option sets the measured points per detector and dimension, excluding warmup. The default is 2000.
+The sweep needs no downloads. It writes ``benchmarks/results/dimensions.csv``, with one row per detector and dimension, and ``benchmarks/results/dimensions.svg``, with one scalability curve per detector. Each run warms up on 256 instances before timing. The ``--dimension-points`` option sets the measured points per detector and dimension, excluding warmup. The default is 2000.
 
 Memory stability
 ----------------
@@ -177,7 +177,7 @@ detectors on a deterministic stream of a fixed length, run ``benchmarks/bench_st
 .. code-block:: console
 
    $ python benchmarks/bench_stream.py --detectors all --points 10000 --repeats 3
-   $ python benchmarks/bench_stream.py --detectors LODA,RSHash,MIDAS --points 50000 --output docs/benchmark/stream_benchmark.csv
+   $ python benchmarks/bench_stream.py --detectors LODA,RSHash,MIDAS --points 50000 --output benchmarks/results/stream_benchmark.csv
 
 Each detector warms up on 64 points, then scores every point before it learns from it. The stream
 length and the seed are fixed, so a rerun gives the same memory and timing. tracemalloc records
@@ -224,7 +224,7 @@ that its scores are on a comparable scale before they are combined.
 The mode scores every instance of each ODDS dataset before the ensemble learns from it, using
 :func:`~pysad.evaluation.evaluate_stream`, and reports AUROC, AUPR, and milliseconds per point.
 With ``--ci`` it keeps only the first 2,000 points of each dataset. The results go to
-``docs/benchmark/ensemble_results.csv``, one row per dataset and ensemble.
+``benchmarks/results/ensemble_results.csv``, one row per dataset and ensemble.
 
 Compare PySAD with River through the adapter
 --------------------------------------------
@@ -239,7 +239,7 @@ To compare detectors through :class:`~pysad.integrations.PySADToRiverAdapter`, r
    $ python benchmarks/compare_river_adapter.py --jobs 2
 
 The harness scores every multivariate PySAD detector through the adapter. It scores River's own
-streaming detectors on the same points. It writes ``docs/benchmark/comparison_river_adapter.csv``,
+streaming detectors on the same points. It writes ``benchmarks/results/comparison_river_adapter.csv``,
 with one row for each detector and dataset. The columns are the library, the detector, the
 dataset, the AUROC, the AUPR and the milliseconds per point. The script prints the same rows.
 
@@ -290,9 +290,9 @@ Performance badges
 ------------------
 
 The README and documentation home page read badge values from ``docs/_static/*.json``.
-Throughput uses the median points per second across valid, positive timings in ``docs/benchmark/results.csv``.
+Throughput uses the median points per second across valid, positive timings in ``benchmarks/results/results.csv``.
 Detector counts use the public catalog and exclude helper models.
-Memory uses the largest traced growth in ``docs/benchmark/memory.csv``.
+Memory uses the largest traced growth in ``benchmarks/results/memory.csv``.
 The recorded memory measurements cover three detectors over 1,000,000 points after warmup.
 They do not measure total process memory or all detectors.
 
@@ -300,7 +300,7 @@ If you update the memory measurements, write the CSV with this command:
 
 .. code-block:: console
 
-   $ python benchmarks/memory_stability.py --output docs/benchmark/memory.csv
+   $ python benchmarks/memory_stability.py --output benchmarks/results/memory.csv
 
 If you update benchmark results or the detector catalog, regenerate the badges:
 
@@ -313,13 +313,13 @@ Commit the generated JSON files with their sources. The docs workflow rejects st
 Check against ``master``
 ------------------------
 
-This command lists the detectors that a branch can affect. Then it runs them and compares their AUROC with ``docs/benchmark/``:
+This command lists the detectors that a branch can affect. Then it runs them and compares their AUROC with ``benchmarks/results/``:
 
 .. code-block:: console
 
    $ python benchmarks/benchmark.py --check origin/master
 
-If an AUROC moves by more than 0.005, the check fails and prints the command that updates ``docs/benchmark/``. The check does not compare AUPR, because other platforms round differently. On a small dataset, such a difference can swap one anomaly with one normal point, and that moves AUPR much more than AUROC.
+If an AUROC moves by more than 0.005, the check fails and prints the command that updates ``benchmarks/results/``. The check does not compare AUPR, because other platforms round differently. On a small dataset, such a difference can swap one anomaly with one normal point, and that moves AUPR much more than AUROC.
 
 The short run in CI
 -------------------
@@ -340,4 +340,4 @@ The ``benchmark`` workflow runs on each pull request that changes ``pysad/`` or 
 
 #. It adds the runs that moved to the summary of the job, and it keeps ``base.csv`` and ``head.csv`` as an artifact.
 
-Both runs use the same machine, so the results do not depend on the platform. The job does not fail when a result moves, because a pull request can change a detector on purpose. The full results in ``docs/benchmark/`` come from full runs that the maintainers make.
+Both runs use the same machine, so the results do not depend on the platform. The job does not fail when a result moves, because a pull request can change a detector on purpose. The full results in ``benchmarks/results/`` come from full runs that the maintainers make.

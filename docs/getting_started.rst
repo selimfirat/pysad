@@ -6,12 +6,16 @@ Getting started
 
 .. container:: actions
 
-   .. image:: https://img.shields.io/badge/Hugging%20Face-Open%20in%20Spaces-00757a?style=flat-square&logo=huggingface&logoColor=white&labelColor=0d1b22
+   .. image:: https://img.shields.io/badge/Hugging%20Face-Playground-00757a?style=flat-square&logo=huggingface&logoColor=white&labelColor=0d1b22
       :target: https://huggingface.co/spaces/selimfirat/pysad-playground
       :alt: Open in Hugging Face Spaces
 
-   .. image:: https://img.shields.io/badge/JupyterLite-Live%20Demo-00757a?style=flat-square&logo=jupyter&logoColor=white&labelColor=0d1b22
-      :target: https://selimfirat.github.io/pysad/lab/index.html?path=nyc_taxi_alerts.ipynb
+   .. image:: https://img.shields.io/badge/Hugging%20Face-Benchmarks%20%26%20Selector-00757a?style=flat-square&logo=huggingface&logoColor=white&labelColor=0d1b22
+      :target: https://huggingface.co/spaces/selimfirat/pysad-benchmark
+      :alt: Open Benchmarks and Detector Selector
+
+   .. image:: https://img.shields.io/badge/JupyterLite-Notebooks-00757a?style=flat-square&logo=jupyter&logoColor=white&labelColor=0d1b22
+      :target: https://selimfirat-pysad-playground.static.hf.space/notebooks/lab/index.html?path=nyc_taxi_alerts.ipynb
       :alt: Open in JupyterLite
 
    .. image:: https://img.shields.io/badge/Colab-Open%20Notebook-00757a?style=flat-square&logo=googlecolab&logoColor=white&labelColor=0d1b22

@@ -1,34 +1,33 @@
 .. meta::
-   :description: Prequential benchmarks for 50+ streaming anomaly detectors across 17 ODDS datasets, 8 real drift streams, all 58 NAB series, UCR archive, and dimensionality scaling.
+   :description: Reference overview linking PySAD prequential benchmarks (ODDS, drift streams, NAB, UCR, scaling, and memory stability) to the interactive Benchmark Space and local runner.
 
 Benchmark results
 =================
 
-The benchmark runs the detectors of PySAD on labeled data and compares their results. Each detector runs once on each dataset, with its default parameters and seed 0. Use the results to find two or three candidates for your data. Then compare these candidates on your own data, as :doc:`guides/choose_detector` shows.
+The benchmark evaluates PySAD detectors under a single-pass prequential protocol: each detector scores a point before learning from it, with default parameters and seed 0. The interactive leaderboards, sortable result matrices, and Pareto charts live in the `PySAD Benchmark Space <https://huggingface.co/spaces/selimfirat/pysad-benchmark>`_; the raw CSV tables and audit snapshot live under ``benchmarks/results/`` in the `GitHub repository <https://github.com/selimfirat/pysad>`_.
 
-A multivariate detector takes a vector of features for each point. A univariate detector takes one value for each point. See :doc:`benchmarks/methodology` for the evaluation procedure and its limits.
+Interactive benchmark tables
+----------------------------
 
-The results are on these pages:
+- `ODDS Multivariate <https://selimfirat-pysad-benchmark.static.hf.space/?tab=odds>`_: sortable mean rank, mean AUROC, median latency per point, per-dataset AUROC and AUPR matrices, and a Pareto frontier chart across |num_datasets| ODDS datasets.
+- `Drift Streams <https://selimfirat-pysad-benchmark.static.hf.space/?tab=drift>`_: sortable AUROC, AUPR, and latency across |num_drift_streams| concept-drift streams (KDD Cup 99 http, INSECTS, SMD, SMAP, MSL).
+- `Univariate (NAB and UCR) <https://selimfirat-pysad-benchmark.static.hf.space/?tab=univariate>`_: NAB 58-series event scores, 14-series seasonal subset scores, and UCR 84-series results.
+- `Cross-Library, Scaling, and Memory <https://selimfirat-pysad-benchmark.static.hf.space/?tab=compare>`_: comparisons against PyOD, River, CapyMOA, Alibi Detect, and StreamAD, calibration alert rates, dimensionality scaling (:math:`d = 2` to :math:`1,000`), and 1,000,000-point traced memory stability.
+- `Choosing Anomaly Detector <https://selimfirat-pysad-benchmark.static.hf.space/?tab=selector>`_: filters all |num_detectors| streaming detectors by input kind, concept drift, seasonality, attribution, decision rule, bounds, and latency, and outputs a copy-ready ``|`` pipeline.
+- `Datasets <https://selimfirat-pysad-benchmark.static.hf.space/?tab=datasets>`_: licenses, redistribution rules, legal steps for restricted sources (UCR, Yahoo S5, SWaT), and searchable SHA-256 checksums across all 13 loaders.
 
-- :doc:`benchmarks/multivariate`: the multivariate detectors on |num_datasets| ODDS datasets and on |num_drift_streams| real streams with drift.
-- :doc:`benchmarks/univariate`: the univariate detectors on the NAB and UCR series, and the multivariate detectors on the NAB series.
-- :doc:`benchmarks/calibration`: the alerts of the two probability calibrators.
-- :doc:`benchmarks/kernels`: the optional PyO3 tree kernels and their traversal timings.
+After shortlisting candidates from the benchmark tables, compare them on your own data as :doc:`guides/choose_detector` describes, or run them side by side in the `PySAD Playground <https://huggingface.co/spaces/selimfirat/pysad-playground>`_.
 
-Benchmark setup
----------------
+Protocol, kernels, and local runs
+---------------------------------
 
-- :doc:`benchmarks/methodology`: evaluation steps, metrics and limitations.
-- :doc:`benchmarks/datasets`: dataset sources and stream construction.
-- :doc:`benchmarks/run`: local runs, result updates and CI comparisons.
+- :doc:`benchmarks/methodology`: prequential evaluation protocol, metric definitions, audit summary, and benchmark limitations.
+- :doc:`benchmarks/kernels`: optional ``pysad_kernels`` PyO3 tree traversal timings.
+- :doc:`benchmarks/run`: local commands to rerun detectors, add custom models, check against ``master``, and regenerate tables.
 
 .. toctree::
    :hidden:
 
-   benchmarks/multivariate
-   benchmarks/univariate
-   benchmarks/calibration
-   benchmarks/kernels
    benchmarks/methodology
-   benchmarks/datasets
+   benchmarks/kernels
    benchmarks/run

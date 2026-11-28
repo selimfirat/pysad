@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PySAD Hosted MCP Server</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -4 72 72'%3E%3Crect y='-4' width='72' height='72' rx='14' fill='%23fcfcf9'/%3E%3Cg fill='%2300757a'%3E%3Ccircle cx='66.0' cy='36.0' r='3.6'/%3E%3Ccircle cx='61.6' cy='27.6' r='3.6'/%3E%3Ccircle cx='43.3' cy='29.4' r='3.6'/%3E%3Ccircle cx='36.0' cy='36.0' r='3.6'/%3E%3Ccircle cx='28.7' cy='42.6' r='3.6'/%3E%3Ccircle cx='19.8' cy='46.4' r='3.6'/%3E%3Ccircle cx='10.4' cy='44.4' r='3.6'/%3E%3Ccircle cx='6.0' cy='36.0' r='3.6'/%3E%3Ccircle cx='10.4' cy='27.6' r='3.6'/%3E%3Ccircle cx='19.8' cy='25.6' r='3.6'/%3E%3Ccircle cx='28.7' cy='29.4' r='3.6'/%3E%3Ccircle cx='43.3' cy='42.6' r='3.6'/%3E%3Ccircle cx='52.2' cy='46.4' r='3.6'/%3E%3Ccircle cx='61.6' cy='44.4' r='3.6'/%3E%3C/g%3E%3Ccircle cx='54.1' cy='16.6' r='3.6' fill='%23e63946'/%3E%3C/svg%3E" />
+  <style>
+    :root {
+      --bg: #f2f4f2;
+      --surface: #fcfcf9;
+      --surface-code: #f4f7f6;
+      --border: #dce3e2;
+      --border-strong: #b8c7c7;
+      --ink: #0d1b22;
+      --muted: #5b6f78;
+      --accent: #00757a;
+      --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+      --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+    }
+    * { box-sizing: border-box; border-radius: 0; }
+    body { margin: 0; font-family: var(--font-sans); background: var(--bg); color: var(--ink); font-size: 0.875rem; }
+    a { color: var(--accent); text-underline-offset: 3px; }
+    .container { max-width: 1320px; margin: 0 auto; padding: 0 20px 32px; }
+    .topbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 14px; padding: 18px 0 14px; border-bottom: 1px solid var(--border-strong); margin-bottom: 16px; }
+    h1 { margin: 0; font-size: 1.4rem; }
+    .subtitle { margin: 4px 0 0; color: var(--muted); }
+    .nav-links { display: flex; flex-wrap: wrap; gap: 12px; font-size: 0.82rem; font-weight: 600; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 14px; }
+    .panel { background: var(--surface); border: 1px solid var(--border); padding: 15px 17px; margin-bottom: 14px; }
+    pre, textarea { width: 100%; margin: 6px 0 0; padding: 10px 12px; background: var(--surface-code); border: 1px solid var(--border); font-family: var(--font-mono); font-size: 0.78rem; color: var(--ink); }
+    select, input[type="search"] { border: 1px solid var(--border-strong); background: var(--surface); color: var(--ink); padding: 6px 8px; font-size: 0.84rem; }
+    button { border: 1px solid var(--accent); background: var(--accent); color: #fff; padding: 7px 14px; font-weight: 600; cursor: pointer; }
+    .table-wrap { max-height: 380px; overflow-y: auto; border: 1px solid var(--border); margin-top: 8px; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.81rem; }
+    th, td { padding: 6px 9px; text-align: left; border-bottom: 1px solid var(--border); }
+    th { position: sticky; top: 0; background: var(--surface-code); }
+    .site-footer { margin-top: 20px; padding-top: 12px; border-top: 1px solid var(--border); display: flex; flex-wrap: wrap; justify-content: space-between; font-size: 0.8rem; color: var(--muted); }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg: #0b1519; --surface: #0f1f26; --surface-code: #070f12; --border: #1b2f37; --border-strong: #27424d; --ink: #edf5f6; --muted: #99b0b6; --accent: #2dd4bf; }
+      button { color: #0b1519; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="topbar">
+      <div>
+        <h1>PySAD Hosted MCP Server</h1>
+        <p class="subtitle">Streamable HTTP Model Context Protocol server exposing PySAD detectors, drift meters, and feature attribution tools.</p>
+      </div>
+      <nav class="nav-links" aria-label="PySAD Ecosystem">
+        <a href="https://github.com/selimfirat/pysad" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://pysad.readthedocs.io/en/latest/guides/mcp.html" target="_blank" rel="noopener">MCP Docs</a>
+        <a href="https://huggingface.co/spaces/selimfirat/pysad-benchmark" target="_blank" rel="noopener">Benchmarks &amp; Selector</a>
+        <a href="https://huggingface.co/spaces/selimfirat/pysad-playground" target="_blank" rel="noopener">Playground + Notebooks</a>
+        <a href="https://huggingface.co/spaces/selimfirat/pysad-studio" target="_blank" rel="noopener">Full Lab</a>
+        <a href="https://huggingface.co/spaces/selimfirat/pysad-live" target="_blank" rel="noopener">Live Dashboard</a>
+      </nav>
+    </header>
+
+    <div class="panel" id="statusPanel">Loading live MCP tool inventory...</div>
+
+    <div class="grid">
+      <div class="panel">
+        <strong>Remote MCP Client Configuration (Streamable HTTP)</strong>
+        <pre><code>{
+  "mcpServers": {
+    "pysad": {
+      "type": "http",
+      "url": "https://selimfirat-pysad-mcp.hf.space/mcp"
+    }
+  }
+}</code></pre>
+      </div>
+      <div class="panel">
+        <strong>Claude Code CLI &amp; Health Check</strong>
+        <pre><code>claude mcp add --transport http pysad https://selimfirat-pysad-mcp.hf.space/mcp
+curl -s https://selimfirat-pysad-mcp.hf.space/health</code></pre>
+      </div>
+    </div>
+
+    <div class="panel">
+      <strong>Try an MCP Tool Live</strong>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;align-items:center;">
+        <select id="presetSelect" aria-label="Tool preset">
+          <option value="pysad_loda">pysad_loda (score batch)</option>
+          <option value="pysad_adwinmeter">pysad_adwinmeter (concept drift)</option>
+          <option value="pysad_explain">pysad_explain (feature attribution)</option>
+          <option value="pysad_stream">pysad_stream (detector + conformal)</option>
+          <option value="list_detectors">list_detectors</option>
+        </select>
+        <button id="runToolBtn" type="button">Execute tool</button>
+      </div>
+      <textarea id="toolArgs" rows="5" aria-label="Tool JSON arguments"></textarea>
+      <pre id="toolOutput">Click Execute tool to call /api/try.</pre>
+    </div>
+
+    <div class="panel">
+      <strong>Auto-Discovered Tool Catalog</strong>
+      <div style="display:flex;gap:8px;margin-top:8px;">
+        <input id="toolSearch" type="search" placeholder="Filter tools (e.g. loda, adwin, explain)..." style="min-width:260px;" />
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Tool</th><th>Category</th><th>Description</th></tr></thead>
+          <tbody id="toolsBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <footer class="site-footer">
+      <span>Auto-discovered from pysad.models.__all__ and pysad.statistics.__all__.</span>
+      <span>
+        <a href="https://pysad.readthedocs.io/en/latest/guides/mcp.html" target="_blank" rel="noopener">MCP Guide</a> ·
+        <a href="https://huggingface.co/spaces/selimfirat/pysad-benchmark?tab=selector" target="_blank" rel="noopener">Choosing Anomaly Detector</a> ·
+        <a href="https://huggingface.co/spaces/selimfirat/pysad-playground" target="_blank" rel="noopener">Playground + Notebooks</a>
+      </span>
+    </footer>
+  </div>
+
+  <script>
+    const PRESETS = {
+      pysad_loda: { data: [[0.1, 0.2], [0.0, -0.1], [0.2, 0.1], [-0.1, 0.0], [8.5, 9.0]], fit: true, num_bins: 10 },
+      pysad_adwinmeter: { data: [0.1, 0.12, 0.09, 0.11, 0.1, 0.12, 5.2, 5.4, 5.1, 5.3] },
+      pysad_explain: { detector: "LODA", data: [[0.1, 0.2, 0.0], [0.0, -0.1, 0.1], [0.2, 0.1, -0.1], [7.5, 0.1, 0.0]] },
+      pysad_stream: { detector: "LODA", calibrator: "ConformalProbabilityCalibrator", data: [[0.1, 0.2], [0.0, -0.1], [0.2, 0.1], [6.5, 7.0]], threshold: 0.7 },
+      list_detectors: {},
+    };
+    let allTools = [];
+    const $ = (id) => document.getElementById(id);
+
+    function renderTools(q = "") {
+      const term = q.trim().toLowerCase();
+      const rows = term ? allTools.filter((t) => t.name.includes(term) || t.description.toLowerCase().includes(term)) : allTools;
+      $("toolsBody").innerHTML = rows
+        .map((t) => `<tr><td><code>${t.name}</code></td><td>${t.category}</td><td>${t.description.split("\n")[0]}</td></tr>`)
+        .join("");
+    }
+
+    async function boot() {
+      $("toolArgs").value = JSON.stringify(PRESETS[$("presetSelect").value], null, 2);
+      const [hRes, tRes] = await Promise.all([fetch("/health"), fetch("/api/tools")]);
+      const h = await hRes.json();
+      const t = await tRes.json();
+      allTools = t.tools || [];
+      $("statusPanel").textContent = `PySAD v${h.pysad_version} | ${h.tool_count} MCP tools active (${h.detector_count} detectors, ${h.statistic_count} statistics, ${h.session_count} session tools) | Endpoint: ${h.endpoint}`;
+      renderTools();
+    }
+
+    $("presetSelect").addEventListener("change", () => {
+      $("toolArgs").value = JSON.stringify(PRESETS[$("presetSelect").value] || {}, null, 2);
+    });
+    $("toolSearch").addEventListener("input", (e) => renderTools(e.target.value));
+    $("runToolBtn").addEventListener("click", async () => {
+      const name = $("presetSelect").value;
+      const args = JSON.parse($("toolArgs").value || "{}");
+      const res = await fetch("/api/try", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, arguments: args }),
+      });
+      $("toolOutput").textContent = JSON.stringify(await res.json(), null, 2);
+    });
+    boot();
+  </script>
+</body>
+</html>

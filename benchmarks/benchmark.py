@@ -15,9 +15,9 @@ Run it from the repository root:
     python benchmarks/benchmark.py --ci base.csv --since origin/master  # the short run of CI
     python benchmarks/benchmark.py --custom path.py:MyModel --latex  # custom model with LaTeX output
 
-The results go to docs/benchmark/, which the pages in docs/benchmarks/ show.
-The dimensionality sweep writes docs/benchmark/dimensions.csv and
-docs/benchmark/dimensions.svg instead, and needs no downloads: it runs on
+The results go to benchmarks/results/.
+The dimensionality sweep writes benchmarks/results/dimensions.csv and
+benchmarks/results/dimensions.svg instead, and needs no downloads: it runs on
 synthetic uniform streams.
 """
 
@@ -67,11 +67,11 @@ from pysad.utils import Data, fix_seed
 from pysad.utils._datasets import _SOURCES
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / "docs" / "benchmark"
+OUT = ROOT / "benchmarks" / "results"
 DATASETS = [name.removesuffix(".mat") for name in Data.datasets()]
 MAX_POINTS = 5000  # the first points of each shuffled stream
 # With --ci FILE, every run keeps only its first CI_POINTS points, and the results go to FILE
-# instead of docs/benchmark/. CI runs the code of the base branch and the code of the pull request
+# instead of benchmarks/results/. CI runs the code of the base branch and the code of the pull request
 # in this way, on the same machine, and compares the two files with --compare.
 CI_POINTS = 2000
 CI_FIELDS = ["dataset", "detector", "seed", "auroc", "aupr", "solved"]
@@ -1950,7 +1950,7 @@ def main():
         nargs="?",
         const="",
         metavar="BASE",
-        help="compare with docs/benchmark/ instead of writing it; with BASE, rerun only the detectors that changed since BASE",
+        help="compare with benchmarks/results/ instead of writing it; with BASE, rerun only the detectors that changed since BASE",
     )
     parser.add_argument(
         "--parts",
@@ -1960,7 +1960,7 @@ def main():
         "--ci",
         metavar="FILE",
         help=f"run each dataset on its first {CI_POINTS} points, without UCR, and write the "
-        "results to FILE instead of docs/benchmark/",
+        "results to FILE instead of benchmarks/results/",
     )
     parser.add_argument(
         "--since", metavar="BASE", help="run only the detectors that changed since BASE"
@@ -2012,7 +2012,7 @@ def main():
     parser.add_argument(
         "--dimensions",
         action="store_true",
-        help="run the dimensionality sweep and write docs/benchmark/dimensions.csv and dimensions.svg",
+        help="run the dimensionality sweep and write benchmarks/results/dimensions.csv and dimensions.svg",
     )
     parser.add_argument(
         "--dimension-points",
@@ -2033,7 +2033,7 @@ def main():
     parser.add_argument(
         "--latex",
         action="store_true",
-        help="write a LaTeX summary table to docs/benchmark/summary.tex",
+        help="write a LaTeX summary table to benchmarks/results/summary.tex",
     )
     parser.add_argument(
         "--cache-dir",
@@ -2348,10 +2348,10 @@ def main():
             )
             print(
                 f"{len(changed) + len(changed_nab)} results changed. Run: python benchmarks/benchmark.py "
-                f"--detectors {','.join(detectors)}, then commit docs/benchmark/."
+                f"--detectors {','.join(detectors)}, then commit benchmarks/results/."
             )
             sys.exit(1)
-        print("The results in docs/benchmark/ are up to date.")
+        print("The results in benchmarks/results/ are up to date.")
         return
 
     results.update(new)

@@ -25,7 +25,7 @@
   <a href="https://github.com/selimfirat/pysad/commits/master"><img src="https://img.shields.io/github/last-commit/selimfirat/pysad?style=flat-square&label=last%20commit&labelColor=0d1b22&color=00757a" alt="Last commit"></a>
   <br>
   <a href="https://pysad.readthedocs.io/en/stable/benchmark.html"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fselimfirat%2Fpysad%2Fmaster%2Fdocs%2F_static%2Fthroughput.json&style=flat-square&labelColor=0d1b22" alt="Median throughput"></a>
-  <a href="https://pysad.readthedocs.io/en/stable/benchmarks/multivariate.html#memory-stability"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fselimfirat%2Fpysad%2Fmaster%2Fdocs%2F_static%2Fmemory.json&style=flat-square&labelColor=0d1b22" alt="Maximum traced memory growth in three measured detectors"></a>
+  <a href="https://selimfirat-pysad-benchmark.static.hf.space/?tab=compare"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fselimfirat%2Fpysad%2Fmaster%2Fdocs%2F_static%2Fmemory.json&style=flat-square&labelColor=0d1b22" alt="Maximum traced memory growth in three measured detectors"></a>
   <a href="https://pysad.readthedocs.io/en/stable/detectors.html"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fselimfirat%2Fpysad%2Fmaster%2Fdocs%2F_static%2Funivariate_detectors.json&style=flat-square&labelColor=0d1b22" alt="Univariate detectors"></a>
   <a href="https://pysad.readthedocs.io/en/stable/detectors.html"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fselimfirat%2Fpysad%2Fmaster%2Fdocs%2F_static%2Fmultivariate_detectors.json&style=flat-square&labelColor=0d1b22" alt="Multivariate detectors"></a>
 </p>
@@ -42,7 +42,9 @@
   <a href="https://pysad.readthedocs.io/en/stable/detectors.html">Detectors</a> ·
   <a href="https://pysad.readthedocs.io/en/stable/api.html">API</a> ·
   <a href="https://huggingface.co/spaces/selimfirat/pysad-playground">Interactive playground</a> ·
-  <a href="https://selimfirat.github.io/pysad/lab/index.html?path=nyc_taxi_alerts.ipynb">Live demo</a> ·
+  <a href="https://selimfirat-pysad-playground.static.hf.space/notebooks/lab/index.html?path=nyc_taxi_alerts.ipynb">Notebooks</a> ·
+  <a href="https://huggingface.co/spaces/selimfirat/pysad-benchmark">Benchmarks &amp; Selector</a> ·
+  <a href="https://selimfirat-pysad-benchmark.static.hf.space/?tab=datasets">Datasets</a> ·
   <a href="https://colab.research.google.com/github/selimfirat/pysad/blob/master/examples/quickstart.ipynb">Try it in Colab</a>
 </p>
 
@@ -141,11 +143,11 @@ For an editable installation with development dependencies, follow the [contribu
 pysad-live --source synthetic --detector loda --calibrator conformal
 ```
 
-Add `--web` to open the dashboard in your browser, or `--source data.csv` to score your own file. See the [live dashboard guide](https://pysad.readthedocs.io/en/stable/guides/live_dashboard.html) and the [CLI reference](https://pysad.readthedocs.io/en/stable/api/live.html) for all options.
+Add `--web` to open the dashboard in your browser, or `--source data.csv` to score your own file. See the [live dashboard guide](https://pysad.readthedocs.io/en/latest/guides/live_dashboard.html) and the [CLI reference](https://pysad.readthedocs.io/en/latest/api/live.html) for all options.
 
 ## MCP server and optional kernels
 
-- [`pysad.mcp`](https://pysad.readthedocs.io/en/stable/guides/mcp.html) exposes detectors, drift meters, and explanations through the Model Context Protocol (MCP). Install `pysad[mcp]`, then run `pysad-mcp` to connect an MCP client. The server auto-discovers detectors from `pysad.models.__all__` and statistics from `pysad.statistics.__all__`. Tool names use `pysad_<lowercase_name>`. Each tool includes metadata for constructor parameters and defaults.
+- [`pysad.mcp`](https://pysad.readthedocs.io/en/latest/guides/mcp.html) exposes detectors, drift meters, and explanations through the Model Context Protocol (MCP). Install `pysad[mcp]`, then run `pysad-mcp` to connect an MCP client. The server auto-discovers detectors from `pysad.models.__all__` and statistics from `pysad.statistics.__all__`. Tool names use `pysad_<lowercase_name>`. Each tool includes metadata for constructor parameters and defaults.
 
 ### Optional PyO3 kernels
 
@@ -179,7 +181,8 @@ Use these guides to map your existing workflow to PySAD:
 ## Quick start
 
 [![Open in Spaces](https://img.shields.io/badge/Hugging%20Face-Open%20in%20Spaces-00757a?style=flat-square&logo=huggingface&logoColor=white&labelColor=0d1b22)](https://huggingface.co/spaces/selimfirat/pysad-playground)
-[![Open in JupyterLite](https://img.shields.io/badge/JupyterLite-Live%20Demo-00757a?style=flat-square&logo=jupyter&logoColor=white&labelColor=0d1b22)](https://selimfirat.github.io/pysad/lab/index.html?path=nyc_taxi_alerts.ipynb)
+[![Benchmarks & Selector](https://img.shields.io/badge/Benchmarks%20%26%20Selector-HF%20Space-00757a?style=flat-square&logo=huggingface&logoColor=white&labelColor=0d1b22)](https://huggingface.co/spaces/selimfirat/pysad-benchmark)
+[![Open in JupyterLite](https://img.shields.io/badge/JupyterLite-Notebooks-00757a?style=flat-square&logo=jupyter&logoColor=white&labelColor=0d1b22)](https://selimfirat-pysad-playground.static.hf.space/notebooks/lab/index.html?path=nyc_taxi_alerts.ipynb)
 [![Open in Colab](https://img.shields.io/badge/Colab-Open%20Notebook-00757a?style=flat-square&logo=googlecolab&logoColor=white&labelColor=0d1b22)](https://colab.research.google.com/github/selimfirat/pysad/blob/master/examples/quickstart.ipynb)
 
 Score a stream point by point, and measure the detector while it runs:

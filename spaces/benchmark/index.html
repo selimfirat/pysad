@@ -1,0 +1,1844 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#f2f4f2" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#0b1519" media="(prefers-color-scheme: dark)" />
+  <title>PySAD Benchmarks, Choosing Anomaly Detector &amp; Datasets</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -4 72 72'%3E%3Crect y='-4' width='72' height='72' rx='14' fill='%23fcfcf9'/%3E%3Cg fill='%2300757a'%3E%3Ccircle cx='66.0' cy='36.0' r='3.6'/%3E%3Ccircle cx='61.6' cy='27.6' r='3.6'/%3E%3Ccircle cx='43.3' cy='29.4' r='3.6'/%3E%3Ccircle cx='36.0' cy='36.0' r='3.6'/%3E%3Ccircle cx='28.7' cy='42.6' r='3.6'/%3E%3Ccircle cx='19.8' cy='46.4' r='3.6'/%3E%3Ccircle cx='10.4' cy='44.4' r='3.6'/%3E%3Ccircle cx='6.0' cy='36.0' r='3.6'/%3E%3Ccircle cx='10.4' cy='27.6' r='3.6'/%3E%3Ccircle cx='19.8' cy='25.6' r='3.6'/%3E%3Ccircle cx='28.7' cy='29.4' r='3.6'/%3E%3Ccircle cx='43.3' cy='42.6' r='3.6'/%3E%3Ccircle cx='52.2' cy='46.4' r='3.6'/%3E%3Ccircle cx='61.6' cy='44.4' r='3.6'/%3E%3C/g%3E%3Ccircle cx='54.1' cy='16.6' r='3.6' fill='%23e63946'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://cdn.plot.ly" crossorigin />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.plot.ly/plotly-basic-2.35.2.min.js" defer></script>
+  <style>
+    :root {
+      --bg: #f2f4f2;
+      --surface: #fcfcf9;
+      --surface-rail: #eaf0ef;
+      --surface-code: #f4f7f6;
+      --border: #dce3e2;
+      --border-strong: #b8c7c7;
+      --ink: #0d1b22;
+      --ink-secondary: #475a63;
+      --muted: #5b6f78;
+      --accent: #00757a;
+      --accent-hover: #00565a;
+      --accent-soft: #e7f5f5;
+      --danger: #e63946;
+      --danger-bg: #fef2f2;
+      --danger-border: #fecaca;
+      --danger-ink: #991b1b;
+      --warn-bg: #fffbeb;
+      --warn-border: #fde68a;
+      --warn-ink: #92400e;
+      --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
+      --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+      --ease: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; border-radius: 0; }
+
+    ::selection { background: rgba(0, 117, 122, 0.14); color: var(--ink); }
+
+    html {
+      font-size: 16px;
+      scrollbar-color: var(--border-strong) transparent;
+      scrollbar-width: thin;
+    }
+
+    body {
+      margin: 0;
+      font-family: var(--font-sans);
+      font-size: 0.875rem;
+      line-height: 1.5;
+      color: var(--ink);
+      background: var(--bg);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: var(--accent); text-underline-offset: 3px; }
+    a:hover { color: var(--accent-hover); }
+
+    a:focus-visible,
+    button:focus-visible,
+    input:focus-visible,
+    select:focus-visible,
+    .rec-card:focus-visible,
+    .copy-box:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    .container { max-width: 1440px; margin: 0 auto; padding: 0 20px 44px; }
+
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 18px 0 15px;
+      border-bottom: 1px solid var(--border-strong);
+      margin-bottom: 14px;
+    }
+
+    .brand-block { flex: 1 1 520px; min-width: 0; }
+    .title-row { display: flex; align-items: center; gap: 10px; }
+    .brand-mark { width: 34px; height: 22px; flex-shrink: 0; }
+
+    h1 {
+      margin: 0;
+      font-size: 1.38rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      line-height: 1.2;
+    }
+
+    .subtitle {
+      margin: 5px 0 0;
+      color: var(--ink-secondary);
+      font-size: 0.88rem;
+      max-width: 72ch;
+    }
+
+    .nav-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 14px;
+      font-size: 0.83rem;
+      font-weight: 500;
+      align-items: center;
+    }
+
+    .nav-links a {
+      text-decoration: none;
+      padding: 3px 0;
+      border-bottom: 1px solid transparent;
+      transition: color 140ms var(--ease), border-color 140ms var(--ease);
+    }
+
+    .nav-links a:hover { border-bottom-color: var(--accent); }
+
+    .tab-bar {
+      display: flex;
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      gap: 2px;
+      border-bottom: 1px solid var(--border-strong);
+      margin-bottom: 16px;
+      scrollbar-width: none;
+    }
+    .tab-bar::-webkit-scrollbar { display: none; }
+
+    .tab-btn {
+      border: 1px solid transparent;
+      border-bottom: 2px solid transparent;
+      background: transparent;
+      color: var(--ink-secondary);
+      padding: 9px 14px;
+      font-family: var(--font-sans);
+      font-size: 0.84rem;
+      font-weight: 600;
+      white-space: nowrap;
+      flex-shrink: 0;
+      cursor: pointer;
+      transition: color 140ms var(--ease), background-color 140ms var(--ease), border-color 140ms var(--ease);
+    }
+
+    .tab-btn:hover { color: var(--ink); background: var(--surface-rail); }
+    .tab-btn.is-active {
+      background: var(--surface);
+      border-color: var(--border-strong) var(--border-strong) var(--accent) var(--border-strong);
+      border-bottom-width: 2px;
+      color: var(--accent);
+    }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    @media (max-width: 1120px) { .kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+    @media (max-width: 700px) { .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 460px) { .kpi-grid { grid-template-columns: 1fr; } }
+
+    .kpi-card {
+      min-width: 0;
+      overflow: hidden;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-top: 2px solid var(--border-strong);
+      padding: 13px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .kpi-card.is-highlight { border-top-color: var(--accent); }
+
+    .kpi-label {
+      font-size: 0.72rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+    }
+    .kpi-val {
+      font-size: 1.32rem;
+      font-weight: 700;
+      line-height: 1.2;
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      color: var(--ink);
+      min-width: 0;
+    }
+    .kpi-val.is-name {
+      font-family: var(--font-sans);
+      font-size: clamp(0.88rem, 1.05vw, 1.02rem);
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      line-height: 1.28;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+    }
+    .kpi-sub {
+      font-size: 0.77rem;
+      color: var(--ink-secondary);
+      font-variant-numeric: tabular-nums;
+      line-height: 1.35;
+      overflow-wrap: anywhere;
+    }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      padding: 16px 18px;
+      margin-bottom: 16px;
+      min-width: 0;
+    }
+
+    .panel-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .panel-title { margin: 0; font-size: 0.98rem; font-weight: 600; letter-spacing: -0.01em; }
+    .panel-meta { font-size: 0.8rem; color: var(--muted); }
+
+    .controls-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+
+    input[type="text"], input[type="search"], select {
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--ink);
+      caret-color: var(--accent);
+      padding: 7px 10px;
+      font-family: var(--font-sans);
+      font-size: 0.84rem;
+      transition: border-color 140ms var(--ease);
+    }
+    input[type="search"]:hover, select:hover { border-color: var(--accent); }
+    input[type="range"] { accent-color: var(--accent); cursor: pointer; }
+
+    .btn {
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--ink);
+      padding: 5px 11px;
+      font-family: var(--font-sans);
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: background-color 140ms var(--ease), border-color 140ms var(--ease), color 140ms var(--ease);
+    }
+    .btn:hover { background: var(--surface-rail); border-color: var(--accent); color: var(--ink); }
+    .btn-primary { background: var(--accent); border-color: var(--accent); color: #ffffff; }
+    .btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); color: #ffffff; }
+
+    .table-wrap { overflow-x: auto; max-height: 540px; overflow-y: auto; border: 1px solid var(--border); }
+    table { width: 100%; border-collapse: collapse; font-size: 0.82rem; font-variant-numeric: tabular-nums; }
+    th, td {
+      padding: 8px 10px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    th {
+      position: sticky;
+      top: 0;
+      background: var(--surface-rail);
+      font-weight: 600;
+      z-index: 2;
+      color: var(--ink-secondary);
+      font-size: 0.78rem;
+    }
+    th[data-sort], th[data-sort-idx] {
+      cursor: pointer;
+      user-select: none;
+      transition: background-color 140ms var(--ease), color 140ms var(--ease);
+    }
+    th[data-sort]:hover, th[data-sort-idx]:hover {
+      background: var(--border);
+      color: var(--ink);
+    }
+    th.is-sorted { color: var(--accent); }
+    .sort-ind {
+      display: inline-block;
+      margin-left: 5px;
+      font-size: 0.72em;
+      opacity: 0.55;
+    }
+    th.is-sorted .sort-ind { opacity: 1; }
+    tbody tr:hover td { background: var(--surface-code); }
+    td.num, th.num { text-align: right; font-family: var(--font-mono); }
+    td.best { font-weight: 700; color: var(--accent); }
+    td.chance { font-style: italic; color: var(--muted); }
+
+    .plot-box { width: 100%; height: 390px; }
+
+    .badge {
+      display: inline-block;
+      padding: 2px 7px;
+      font-size: 0.72rem;
+      font-weight: 600;
+      border: 1px solid var(--border-strong);
+      background: var(--surface-code);
+      color: var(--ink-secondary);
+    }
+    .badge-accent { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+    .badge-warn { background: var(--warn-bg); border-color: var(--warn-border); color: var(--warn-ink); }
+    .badge-danger { background: var(--danger-bg); border-color: var(--danger-border); color: var(--danger-ink); }
+
+    .selector-layout {
+      display: grid;
+      grid-template-columns: 320px minmax(0, 1fr);
+      gap: 18px;
+      align-items: start;
+    }
+    .filter-rail { background: var(--surface-rail); }
+    @media (min-width: 961px) {
+      .filter-rail { position: sticky; top: 16px; }
+    }
+    @media (max-width: 960px) {
+      .selector-layout { grid-template-columns: 1fr; }
+    }
+
+    .filter-group { margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+    .filter-label { display: block; font-weight: 600; font-size: 0.82rem; margin-bottom: 6px; color: var(--ink); }
+    .check-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin: 5px 0;
+      font-size: 0.83rem;
+      cursor: pointer;
+      color: var(--ink);
+    }
+    .check-row input { accent-color: var(--accent); cursor: pointer; }
+
+    .rec-card {
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--border-strong);
+      background: var(--surface);
+      padding: 13px 15px;
+      margin-bottom: 10px;
+      cursor: pointer;
+      transition: border-color 140ms var(--ease), background-color 140ms var(--ease);
+    }
+    .rec-card:hover {
+      border-color: var(--accent);
+      background: var(--surface-code);
+    }
+    .rec-card.is-selected {
+      border-color: var(--accent);
+      border-left: 4px solid var(--accent);
+      background: var(--accent-soft);
+    }
+    .rec-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
+    .rec-title-wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+    .rec-title { font-size: 0.96rem; font-weight: 700; color: var(--ink); }
+    .rec-badges { display: flex; flex-wrap: wrap; gap: 4px; }
+    .rec-summary { margin: 6px 0; color: var(--ink-secondary); font-size: 0.84rem; line-height: 1.45; }
+    .rec-meta-row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px 14px;
+      margin-bottom: 9px;
+    }
+    .rec-metrics {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 0.77rem;
+      color: var(--ink);
+    }
+    .rec-cite { font-size: 0.76rem; color: var(--muted); }
+    .rec-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .rec-select-hint { margin-left: auto; font-size: 0.75rem; font-weight: 600; color: var(--muted); }
+    .rec-card.is-selected .rec-select-hint { color: var(--accent); }
+
+    .copy-box {
+      border: 1px solid var(--border-strong);
+      background: var(--surface-code);
+      cursor: pointer;
+      min-width: 0;
+      transition: border-color 140ms var(--ease), background-color 140ms var(--ease), box-shadow 140ms var(--ease);
+    }
+    .copy-box:hover {
+      border-color: var(--accent);
+    }
+    .copy-box.is-updated {
+      animation: boxFlash 420ms var(--ease);
+    }
+    .copy-box.is-copied {
+      border-color: var(--accent);
+      box-shadow: inset 0 0 0 1px var(--accent);
+    }
+    @keyframes boxFlash {
+      0% { box-shadow: inset 0 0 0 2px var(--accent); background: var(--accent-soft); }
+      100% { box-shadow: inset 0 0 0 0 transparent; background: var(--surface-code); }
+    }
+    .copy-box-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 6px 12px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface-rail);
+      font-size: 0.75rem;
+    }
+    .copy-lang {
+      font-family: var(--font-mono);
+      font-weight: 600;
+      color: var(--ink-secondary);
+    }
+    .copy-pill {
+      font-family: var(--font-sans);
+      font-weight: 600;
+      font-size: 0.73rem;
+      padding: 2px 8px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--accent);
+      transition: background-color 140ms var(--ease), border-color 140ms var(--ease), color 140ms var(--ease);
+    }
+    .copy-box:hover .copy-pill { border-color: var(--accent); }
+    .copy-box.is-copied .copy-pill {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+    .copy-box pre {
+      margin: 0;
+      padding: 12px 14px;
+      border: none;
+      background: transparent;
+      font-family: var(--font-mono);
+      font-size: 0.79rem;
+      line-height: 1.52;
+      overflow-x: auto;
+      color: var(--ink);
+    }
+    .copy-box.is-wrap pre {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+
+    .dataset-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(420px, 1fr));
+      gap: 14px;
+    }
+    @media (max-width: 520px) {
+      .container { padding: 0 12px 36px; }
+      .panel { padding: 14px; }
+      .dataset-grid { grid-template-columns: 1fr; }
+    }
+    .dataset-card {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      padding: 15px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      min-width: 0;
+    }
+    .dataset-card ol { margin: 4px 0 0; padding-left: 18px; color: var(--ink-secondary); font-size: 0.82rem; line-height: 1.45; }
+    .ds-fact { font-size: 0.82rem; color: var(--ink-secondary); overflow-wrap: anywhere; }
+
+    .hidden { display: none !important; }
+
+    .site-footer {
+      margin-top: 24px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+
+    .toast {
+      position: fixed;
+      right: 20px;
+      bottom: 20px;
+      z-index: 60;
+      max-width: min(380px, calc(100vw - 32px));
+      padding: 10px 15px;
+      background: var(--ink);
+      color: var(--surface);
+      border-left: 4px solid var(--accent);
+      font-size: 0.83rem;
+      font-weight: 600;
+      box-shadow: 0 8px 24px rgba(13, 27, 34, 0.22);
+      opacity: 0;
+      transform: translateY(8px);
+      pointer-events: none;
+      transition: opacity 150ms var(--ease), transform 150ms var(--ease);
+    }
+    .toast.is-visible { opacity: 1; transform: translateY(0); }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0b1519;
+        --surface: #0f1f26;
+        --surface-rail: #070f12;
+        --surface-code: #070f12;
+        --border: #1b2f37;
+        --border-strong: #27424d;
+        --ink: #edf5f6;
+        --ink-secondary: #b7c9ce;
+        --muted: #99b0b6;
+        --accent: #2dd4bf;
+        --accent-hover: #5eead4;
+        --accent-soft: #122a31;
+        --danger: #f45b69;
+        --danger-bg: #2a1216;
+        --danger-border: #6e232c;
+        --danger-ink: #fecaca;
+        --warn-bg: #29200b;
+        --warn-border: #6b4f12;
+        --warn-ink: #fde68a;
+      }
+      .btn-primary, .copy-box.is-copied .copy-pill { color: #0b1519; }
+      .brand-mark .bm-dots { fill: #2dd4bf; }
+      .brand-mark .bm-out { fill: #f45b69; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="topbar">
+      <div class="brand-block">
+        <div class="title-row">
+          <svg class="brand-mark" viewBox="0 8 72 46" aria-hidden="true">
+            <g class="bm-dots" fill="#00757a">
+              <circle cx="66.0" cy="36.0" r="3.6"/><circle cx="61.6" cy="27.6" r="3.6"/><circle cx="43.3" cy="29.4" r="3.6"/><circle cx="36.0" cy="36.0" r="3.6"/><circle cx="28.7" cy="42.6" r="3.6"/><circle cx="19.8" cy="46.4" r="3.6"/><circle cx="10.4" cy="44.4" r="3.6"/><circle cx="6.0" cy="36.0" r="3.6"/><circle cx="10.4" cy="27.6" r="3.6"/><circle cx="19.8" cy="25.6" r="3.6"/><circle cx="28.7" cy="29.4" r="3.6"/><circle cx="43.3" cy="42.6" r="3.6"/><circle cx="52.2" cy="46.4" r="3.6"/><circle cx="61.6" cy="44.4" r="3.6"/>
+            </g>
+            <circle class="bm-out" cx="54.1" cy="16.6" r="3.6" fill="#e63946" />
+          </svg>
+          <h1>PySAD Benchmarks, Choosing Anomaly Detector &amp; Datasets</h1>
+        </div>
+        <p class="subtitle">Prequential evaluation across 17 ODDS datasets, 17 drift streams, 58 NAB series, and 84 UCR series, with interactive detector selection and dataset licensing.</p>
+      </div>
+      <nav class="nav-links" aria-label="PySAD Ecosystem">
+        <a href="https://github.com/selimfirat/pysad" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://pysad.readthedocs.io/en/stable/" target="_blank" rel="noopener">Documentation</a>
+        <a href="https://huggingface.co/spaces/selimfirat/pysad-playground" target="_blank" rel="noopener">Playground + Notebooks</a>
+        <a href="https://selimfirat-pysad-playground.static.hf.space/notebooks/lab/index.html?path=nyc_taxi_alerts.ipynb" target="_blank" rel="noopener">JupyterLite</a>
+        <a href="https://pysad.readthedocs.io/en/latest/guides/live_dashboard.html" target="_blank" rel="noopener">Live Dashboard</a>
+        <a href="https://pysad.readthedocs.io/en/latest/guides/mcp.html" target="_blank" rel="noopener">MCP Server</a>
+      </nav>
+    </header>
+
+    <div class="tab-bar" role="tablist" aria-label="Benchmark Sections">
+      <button class="tab-btn is-active" data-tab="odds" role="tab" aria-selected="true">ODDS Multivariate</button>
+      <button class="tab-btn" data-tab="drift" role="tab" aria-selected="false">Drift Streams</button>
+      <button class="tab-btn" data-tab="univariate" role="tab" aria-selected="false">Univariate (NAB &amp; UCR)</button>
+      <button class="tab-btn" data-tab="compare" role="tab" aria-selected="false">Cross-Library &amp; Scaling</button>
+      <button class="tab-btn" data-tab="selector" role="tab" aria-selected="false">Choosing Anomaly Detector</button>
+      <button class="tab-btn" data-tab="datasets" role="tab" aria-selected="false">Datasets</button>
+    </div>
+
+    <div id="kpiStrip" class="kpi-grid"></div>
+
+    <!-- TAB 1: ODDS -->
+    <section id="tab-odds" class="tab-panel">
+      <div class="panel">
+        <div class="panel-head">
+          <h2 class="panel-title">ODDS Accuracy vs. Per-Point Latency (Pareto View)</h2>
+          <span class="panel-meta">17 ODDS datasets, prequential evaluation (seed 0)</span>
+        </div>
+        <div id="oddsParetoPlot" class="plot-box"></div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2 class="panel-title">ODDS Summary Leaderboard</h2>
+          <span class="panel-meta">Click any column header to sort; open any detector in Playground or API Docs.</span>
+        </div>
+        <div class="controls-row">
+          <input id="oddsSearch" type="search" placeholder="Filter detectors..." aria-label="Filter ODDS detectors" />
+        </div>
+        <div class="table-wrap" id="oddsSummaryTable"></div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2 class="panel-title">Per-Dataset AUROC &amp; AUPR Matrices</h2>
+          <div class="controls-row" style="margin:0;">
+            <span class="panel-meta">Click any column header to sort.</span>
+            <select id="oddsMatrixMetric" aria-label="Select ODDS matrix metric">
+              <option value="auroc">AUROC by dataset</option>
+              <option value="aupr">AUPR by dataset</option>
+              <option value="datasets">ODDS dataset metadata</option>
+            </select>
+          </div>
+        </div>
+        <div class="table-wrap" id="oddsMatrixTable"></div>
+      </div>
+    </section>
+
+    <!-- TAB 2: DRIFT -->
+    <section id="tab-drift" class="tab-panel hidden">
+      <div class="panel">
+        <div class="panel-head">
+          <h2 class="panel-title">Concept Drift Accuracy vs. Latency</h2>
+          <span class="panel-meta">17 real-world drift streams (KDD Cup 99, INSECTS, SMD, SMAP, MSL)</span>
+        </div>
+        <div id="driftParetoPlot" class="plot-box"></div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2 class="panel-title">Drift Summary Leaderboard</h2>
+          <input id="driftSearch" type="search" placeholder="Filter detectors..." aria-label="Filter drift detectors" />
+        </div>
+        <div class="table-wrap" id="driftSummaryTable"></div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2 class="panel-title">Per-Stream Drift Results</h2>
+          <div class="controls-row" style="margin:0;">
+            <span class="panel-meta">Click any column header to sort.</span>
+            <select id="driftMatrixMetric" aria-label="Select drift matrix metric">
+              <option value="auroc">AUROC by stream</option>
+              <option value="aupr">AUPR by stream</option>
+              <option value="streams">Drift stream metadata</option>
+            </select>
+          </div>
+        </div>
+        <div class="table-wrap" id="driftMatrixTable"></div>
+      </div>
+    </section>
+
+    <!-- TAB 3: UNIVARIATE -->
+    <section id="tab-univariate" class="tab-panel hidden">
+      <div class="panel">
+        <div class="panel-head">
+          <h2 class="panel-title">NAB Standard Score vs. Latency (58 Series)</h2>
+          <span class="panel-meta">Includes univariate detectors and multivariate detectors with 10-point shingles</span>
+        </div>
+        <div id="nabPlot" class="plot-box"></div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2 class="panel-title">NAB Scoreboard (58 Series)</h2>
+          <input id="nabSearch" type="search" placeholder="Filter NAB detectors..." aria-label="Filter NAB detectors" />
+        </div>
+        <div class="table-wrap" id="nabTable"></div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2 class="panel-title">Seasonal NAB Subset (14 Daily/Weekly Series) &amp; UCR Archive (84 Series)</h2>
+          <select id="uniSubTableSelect" aria-label="Choose univariate sub-table">
+            <option value="seasonal">NAB 14 Seasonal Series</option>
+            <option value="ucr">UCR Archive (84 Series)</option>
+          </select>
+        </div>
+        <div class="table-wrap" id="uniSubTable"></div>
+      </div>
+    </section>
+
+    <!-- TAB 4: CROSS-LIBRARY & SCALING -->
+    <section id="tab-compare" class="tab-panel hidden">
+      <div class="panel">
+        <div class="panel-head">
+          <h2 class="panel-title">Cross-Library Comparison</h2>
+          <select id="compareSuiteSelect" aria-label="Select comparison library">
+            <option value="pyod">PyOD (Batch baselines on sliding window)</option>
+            <option value="river">River (Streaming ML)</option>
+            <option value="capymoa">CapyMOA (Java/Python MOA)</option>
+            <option value="alibi_detect">Alibi Detect</option>
+            <option value="streamad">StreamAD</option>
+          </select>
+        </div>
+        <div id="comparePlot" class="plot-box"></div>
+        <div class="table-wrap" id="compareTable" style="margin-top:12px;"></div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2 class="panel-title">Dimensionality Scaling (d = 2 to 1,000 Features)</h2>
+          <span class="panel-meta">2,000 points after 256-point warm-up</span>
+        </div>
+        <div id="dimPlot" class="plot-box"></div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2 class="panel-title">Probability Calibration Alert Rates &amp; 1M-Point Memory Stability</h2>
+        </div>
+        <h3 style="margin:6px 0 8px;font-size:0.9rem;">Calibration Alert Rates</h3>
+        <div class="table-wrap" id="calTable"></div>
+        <h3 style="margin:14px 0 8px;font-size:0.9rem;">1,000,000-Point Memory Stability</h3>
+        <div class="table-wrap" id="memTable"></div>
+      </div>
+    </section>
+
+    <!-- TAB 5: CHOOSING ANOMALY DETECTOR -->
+    <section id="tab-selector" class="tab-panel hidden">
+      <div class="selector-layout">
+        <aside class="panel filter-rail" aria-label="Detector selection filters">
+          <h2 class="panel-title" style="margin-bottom:12px;">Stream Requirements</h2>
+
+          <div class="filter-group">
+            <label class="filter-label" for="selInputKind">Input type</label>
+            <select id="selInputKind" style="width:100%;">
+              <option value="all">Any input type</option>
+              <option value="multivariate" selected>Multivariate feature vector</option>
+              <option value="univariate">Univariate scalar stream</option>
+              <option value="timestamped">Timestamped scalar [t, value]</option>
+              <option value="edge">Graph edge [src, dst]</option>
+            </select>
+          </div>
+
+          <div class="filter-group">
+            <label class="filter-label" for="selObjective">Optimization priority</label>
+            <select id="selObjective" style="width:100%;">
+              <option value="balanced">Balanced (Accuracy + Speed)</option>
+              <option value="accuracy">Highest Benchmark Accuracy</option>
+              <option value="speed">Lowest Latency (ms/point)</option>
+            </select>
+          </div>
+
+          <div class="filter-group">
+            <label class="filter-label" for="selMaxLatency">
+              Max latency budget: <span id="selLatencyReadout">No limit</span>
+            </label>
+            <input id="selMaxLatency" type="range" min="0" max="6" step="1" value="6" style="width:100%;" />
+          </div>
+
+          <div class="filter-group">
+            <span class="filter-label">Capabilities &amp; constraints</span>
+            <label class="check-row"><input id="selDrift" type="checkbox" /> Expects concept drift</label>
+            <label class="check-row"><input id="selSeasonal" type="checkbox" /> Strong daily/weekly seasonality</label>
+            <label class="check-row"><input id="selExplain" type="checkbox" /> Needs feature attribution (explain_partial)</label>
+            <label class="check-row"><input id="selDecision" type="checkbox" /> Needs built-in binary predict_partial</label>
+            <label class="check-row"><input id="selNoBounds" type="checkbox" /> Feature min/max bounds unknown upfront</label>
+          </div>
+
+          <div class="filter-group" style="border-bottom:none;margin-bottom:0;padding-bottom:0;">
+            <label class="filter-label" for="selCalibrator">Pair with probability calibrator</label>
+            <select id="selCalibrator" style="width:100%;"></select>
+          </div>
+        </aside>
+
+        <div style="min-width:0;">
+          <div class="panel">
+            <div class="panel-head">
+              <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
+                <h2 class="panel-title">Generated PySAD Pipeline</h2>
+                <span id="selActiveMeta" class="badge badge-accent">No detector selected</span>
+              </div>
+              <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+                <a id="selPlaygroundLink" class="btn btn-primary" href="https://selimfirat-pysad-playground.static.hf.space/" target="_blank" rel="noopener">Run in Playground</a>
+                <a id="selDocsLink" class="btn" href="https://pysad.readthedocs.io/en/stable/api/models.html" target="_blank" rel="noopener">API Docs</a>
+              </div>
+            </div>
+            <div id="selPipelineBox" class="copy-box" role="button" tabindex="0" aria-label="Click anywhere on code box to copy generated Python pipeline">
+              <div class="copy-box-bar">
+                <span class="copy-lang">Python · PySAD pipeline</span>
+                <span class="copy-pill">Click to copy</span>
+              </div>
+              <pre><code id="selPipelineCode"></code></pre>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h2 class="panel-title">Recommended Detectors (<span id="selMatchCount">0</span>)</h2>
+              <span class="panel-meta">Ranked by benchmark metrics and capabilities. Click any card to update the pipeline above.</span>
+            </div>
+            <div id="selectorResults"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 6: DATASETS -->
+    <section id="tab-datasets" class="tab-panel hidden">
+      <div class="panel">
+        <div class="panel-head">
+          <h2 class="panel-title">Datasets &amp; Legal Acquisition</h2>
+          <span class="panel-meta">pysad.utils.Data checks every downloaded file against its SHA-256 hash.</span>
+        </div>
+        <div class="controls-row">
+          <select id="dsTierFilter" aria-label="Filter datasets by access tier">
+            <option value="all">All access tiers</option>
+            <option value="open_auto">Open / Auto-Download</option>
+            <option value="upstream_only">Upstream Download Only (No Redistribution)</option>
+            <option value="agreement_required">Signed Agreement / Request Required</option>
+          </select>
+          <input id="dsSearch" type="search" placeholder="Search collections, licenses, or file names..." aria-label="Search datasets" style="min-width:260px;" />
+        </div>
+        <div id="datasetCards" class="dataset-grid"></div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2 class="panel-title">Per-File Source URL &amp; SHA-256 Checksum Lookup</h2>
+          <span class="panel-meta" id="fileCountMeta"></span>
+        </div>
+        <div class="controls-row">
+          <select id="fileCollectionSelect" aria-label="Select collection for file lookup"></select>
+          <input id="fileFilterInput" type="search" placeholder="Filter file names or checksums..." aria-label="Filter files" />
+        </div>
+        <div class="table-wrap" id="fileChecksumTable"></div>
+      </div>
+    </section>
+
+    <footer class="site-footer">
+      <span>Auto-generated from PySAD benchmarks and package introspection.</span>
+      <span>
+        <a href="https://pysad.readthedocs.io/en/stable/benchmark.html" target="_blank" rel="noopener">Benchmark docs</a> ·
+        <a href="https://pysad.readthedocs.io/en/stable/guides/choose_detector.html" target="_blank" rel="noopener">Choosing Anomaly Detector guide</a> ·
+        <a href="https://pysad.readthedocs.io/en/latest/guides/dataset_inventory.html" target="_blank" rel="noopener">Dataset inventory docs</a> ·
+        <a href="https://huggingface.co/spaces/selimfirat/pysad-playground" target="_blank" rel="noopener">Playground + Notebooks</a>
+      </span>
+    </footer>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    let DATA = null;
+    const TAB_NAMES = ["odds", "drift", "univariate", "compare", "selector", "datasets"];
+    const LATENCY_CAPS = [0.05, 0.2, 0.5, 1.0, 5.0, 20.0, null];
+    const sortState = {};
+    let selectedDetectorName = null;
+    let toastTimer = null;
+
+    function showToast(message) {
+      const el = document.getElementById("toast");
+      if (!el) return;
+      el.textContent = message;
+      el.classList.add("is-visible");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        el.classList.remove("is-visible");
+      }, 1900);
+    }
+
+    async function copyPlainText(text) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        try {
+          await navigator.clipboard.writeText(text);
+          return true;
+        } catch {
+          // Fall through to legacy textarea fallback inside restricted iframes.
+        }
+      }
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      let ok = false;
+      try {
+        ok = document.execCommand("copy");
+      } catch {
+        ok = false;
+      }
+      document.body.removeChild(ta);
+      return ok;
+    }
+
+    function wireCopyBox(boxEl, getTextFn, toastLabel) {
+      if (!boxEl || boxEl.dataset.copyWired) return;
+      boxEl.dataset.copyWired = "1";
+      let resetTimer = null;
+
+      const triggerCopy = async () => {
+        const text = getTextFn();
+        if (!text) return;
+        const pill = boxEl.querySelector(".copy-pill");
+        boxEl.classList.add("is-copied");
+        if (pill) pill.textContent = "Copied!";
+        showToast(`Copied ${toastLabel} to clipboard`);
+        clearTimeout(resetTimer);
+        resetTimer = setTimeout(() => {
+          boxEl.classList.remove("is-copied");
+          if (pill) pill.textContent = "Click to copy";
+        }, 1600);
+        const ok = await copyPlainText(text);
+        if (!ok) {
+          if (pill) pill.textContent = "Select text";
+          showToast("Clipboard blocked; press Ctrl/Cmd+C");
+        }
+      };
+
+      boxEl.addEventListener("click", triggerCopy);
+      boxEl.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          triggerCopy();
+        }
+      });
+    }
+
+    function isDarkTheme() {
+      return Boolean(window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+    }
+
+    function plotColors() {
+      const dark = isDarkTheme();
+      return {
+        template: dark ? "plotly_dark" : "plotly_white",
+        paper: dark ? "#0f1f26" : "#fcfcf9",
+        ink: dark ? "#edf5f6" : "#0d1b22",
+        muted: dark ? "#99b0b6" : "#5b6f78",
+        grid: dark ? "#1b2f37" : "#e4ebeb",
+        accent: dark ? "#2dd4bf" : "#00757a",
+        secondary: dark ? "#818cf8" : "#5c6bc0",
+        danger: dark ? "#f45b69" : "#e63946",
+      };
+    }
+
+    function escapeHtml(text) {
+      return String(text ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function fmtNum(v, digits = 3) {
+      if (v === null || v === undefined || v === "") return "n/a";
+      if (typeof v === "number") return Number.isInteger(v) ? String(v) : v.toFixed(digits);
+      return String(v);
+    }
+
+    function getRequestedTab() {
+      const params = new URLSearchParams(window.location.search);
+      const qTab = (params.get("tab") || "").toLowerCase();
+      if (TAB_NAMES.includes(qTab)) return qTab;
+      const hash = window.location.hash.replace(/^#/, "").toLowerCase();
+      if (TAB_NAMES.includes(hash)) return hash;
+      return "odds";
+    }
+
+    function activateTab(tabName, updateHistory = true) {
+      const target = TAB_NAMES.includes(tabName) ? tabName : "odds";
+      document.querySelectorAll(".tab-btn").forEach((btn) => {
+        const active = btn.dataset.tab === target;
+        btn.classList.toggle("is-active", active);
+        btn.setAttribute("aria-selected", active ? "true" : "false");
+      });
+      document.querySelectorAll(".tab-panel").forEach((panel) => {
+        panel.classList.toggle("hidden", panel.id !== `tab-${target}`);
+      });
+      if (updateHistory) {
+        const url = new URL(window.location.href);
+        url.searchParams.set("tab", target);
+        if (target === "compare") {
+          url.searchParams.set("suite", document.getElementById("compareSuiteSelect").value);
+        } else {
+          url.searchParams.delete("suite");
+        }
+        window.history.replaceState({}, "", url.toString());
+      }
+      renderActivePlots(target);
+    }
+
+    function renderActivePlots(tab) {
+      if (!DATA || !window.Plotly) return;
+      if (tab === "odds") renderParetoPlot("oddsParetoPlot", DATA.odds.summary, "Mean AUROC (17 ODDS datasets)", "mean_auroc", "time_per_point_ms");
+      if (tab === "drift") renderParetoPlot("driftParetoPlot", DATA.drift.summary, "Mean AUROC (17 Drift streams)", "mean_auroc", "time_per_point_ms");
+      if (tab === "univariate") renderParetoPlot("nabPlot", DATA.univariate.nab, "NAB Standard Score (58 series)", "standard", "time_ms");
+      if (tab === "compare") {
+        renderCompare();
+        renderDimPlot();
+      }
+    }
+
+    function renderKpis() {
+      const strip = document.getElementById("kpiStrip");
+      const totalDatasets = DATA.datasets
+        .filter((d) => d.id !== "nab-real-world")
+        .reduce((acc, d) => acc + d.num_files, 0);
+      const topOdds = DATA.odds.summary[0];
+      const topDrift = DATA.drift.summary[0];
+      strip.innerHTML = [
+        {
+          label: "Streaming Detectors",
+          val: DATA.detectors.length,
+          isName: false,
+          highlight: true,
+          sub: `${DATA.calibrators.length} probability calibrators (PySAD ${DATA.pysad_version})`,
+        },
+        {
+          label: "Benchmark Runs",
+          val: (DATA.meta.audit?.runs || 8453).toLocaleString(),
+          isName: false,
+          highlight: false,
+          sub: `Snapshot ${DATA.meta.benchmark_date} (${DATA.meta.commit})`,
+        },
+        {
+          label: "Top ODDS Detector",
+          val: topOdds ? topOdds.detector : "n/a",
+          isName: true,
+          highlight: true,
+          sub: topOdds ? `Mean AUROC ${fmtNum(topOdds.mean_auroc)} (${fmtNum(topOdds.time_per_point_ms, 2)} ms/pt)` : "",
+        },
+        {
+          label: "Top Drift Detector",
+          val: topDrift ? topDrift.detector : "n/a",
+          isName: true,
+          highlight: true,
+          sub: topDrift ? `Mean AUROC ${fmtNum(topDrift.mean_auroc)} (${fmtNum(topDrift.time_per_point_ms, 2)} ms/pt)` : "",
+        },
+        {
+          label: "Cataloged Data Files",
+          val: totalDatasets,
+          isName: false,
+          highlight: false,
+          sub: `${DATA.datasets.length} dataset loaders with SHA-256 checksums`,
+        },
+      ]
+        .map(
+          (k) => `<div class="kpi-card${k.highlight ? " is-highlight" : ""}">
+            <div class="kpi-label">${escapeHtml(k.label)}</div>
+            <div class="kpi-val${k.isName ? " is-name" : ""}" title="${escapeHtml(k.val)}">${escapeHtml(k.val)}</div>
+            <div class="kpi-sub">${escapeHtml(k.sub)}</div>
+          </div>`
+        )
+        .join("");
+    }
+
+    function renderParetoPlot(elId, rows, yTitle, yKey, xKey) {
+      const el = document.getElementById(elId);
+      if (!el || !window.Plotly) return;
+      const c = plotColors();
+      const valid = rows.filter((r) => typeof r[xKey] === "number" && r[xKey] > 0 && typeof r[yKey] === "number");
+      const sorted = [...valid].sort((a, b) => a[xKey] - b[xKey]);
+      const frontier = [];
+      let bestY = -Infinity;
+      for (const r of sorted) {
+        if (r[yKey] > bestY) {
+          bestY = r[yKey];
+          frontier.push(r);
+        }
+      }
+
+      const traces = [
+        {
+          type: "scatter",
+          mode: "markers",
+          name: "Detectors",
+          x: valid.map((r) => r[xKey]),
+          y: valid.map((r) => r[yKey]),
+          text: valid.map((r) => r.display_name || r.detector),
+          hovertemplate: "<b>%{text}</b><br>Latency: %{x:.3f} ms/pt<br>Score: %{y:.3f}<extra></extra>",
+          marker: { size: 9, color: c.accent, opacity: 0.85 },
+        },
+        {
+          type: "scatter",
+          mode: "lines+markers+text",
+          name: "Pareto frontier",
+          x: frontier.map((r) => r[xKey]),
+          y: frontier.map((r) => r[yKey]),
+          text: frontier.map((r) => r.display_name || r.detector),
+          textposition: "top center",
+          textfont: { size: 10, color: c.ink },
+          line: { color: c.danger, width: 2, dash: "dot" },
+          marker: { size: 10, color: c.danger },
+          hoverinfo: "skip",
+        },
+      ];
+
+      Plotly.react(
+        el,
+        traces,
+        {
+          template: c.template,
+          paper_bgcolor: c.paper,
+          plot_bgcolor: c.paper,
+          margin: { l: 58, r: 22, t: 18, b: 48 },
+          xaxis: { title: "Median time per point (ms, log scale)", type: "log", gridcolor: c.grid },
+          yaxis: { title: yTitle, gridcolor: c.grid },
+          legend: { orientation: "h", y: 1.08 },
+        },
+        { responsive: true, displayModeBar: false }
+      );
+    }
+
+    function renderSortableSummaryTable(containerId, rows, columns, searchQuery = "", withActions = true) {
+      const container = document.getElementById(containerId);
+      const q = searchQuery.trim().toLowerCase();
+      const filtered = q
+        ? rows.filter((r) => (r.display_name || r.detector || "").toLowerCase().includes(q))
+        : [...rows];
+
+      const st = sortState[containerId];
+      if (st) {
+        filtered.sort((a, b) => {
+          const av = a[st.key];
+          const bv = b[st.key];
+          if (av === bv) return 0;
+          if (av === null || av === undefined) return 1;
+          if (bv === null || bv === undefined) return -1;
+          const cmp = typeof av === "number" && typeof bv === "number"
+            ? av - bv
+            : String(av).localeCompare(String(bv));
+          return st.dir === "asc" ? cmp : -cmp;
+        });
+      }
+
+      const headerCells = columns
+        .map((col) => {
+          const isSorted = Boolean(st && st.key === col.key);
+          const cls = [col.num ? "num" : "", isSorted ? "is-sorted" : ""].filter(Boolean).join(" ");
+          const icon = isSorted ? (st.dir === "asc" ? "▲" : "▼") : "↕";
+          const ariaSort = isSorted ? (st.dir === "asc" ? "ascending" : "descending") : "none";
+          return `<th class="${cls}" data-sort="${col.key}" aria-sort="${ariaSort}">${escapeHtml(col.label)}<span class="sort-ind">${icon}</span></th>`;
+        })
+        .join("");
+      const actionHeader = withActions ? "<th>Try / Docs</th>" : "";
+      const pgBase = DATA.links.playground_static || DATA.links.playground;
+
+      const trs = filtered
+        .map((r) => {
+          const tds = columns
+            .map((col) => {
+              const val = r[col.key];
+              const cls = col.num ? "num" : "";
+              if (col.key === "commit" && r.commit_url) {
+                return `<td><a href="${escapeHtml(r.commit_url)}" target="_blank" rel="noopener">${escapeHtml(val)}</a></td>`;
+              }
+              return `<td class="${cls}">${escapeHtml(col.num ? fmtNum(val, col.digits ?? 3) : (val ?? ""))}</td>`;
+            })
+            .join("");
+          let actionTd = "";
+          if (withActions) {
+            const detName = r.detector || "";
+            const pgUrl = `${pgBase}?detectors=${encodeURIComponent(detName)}`;
+            const docUrl = `${DATA.links.docs}api/models.html#pysad.models.${encodeURIComponent(detName)}`;
+            actionTd = `<td>
+              <a class="btn" style="padding:2px 8px;font-size:0.74rem;" href="${pgUrl}" target="_blank" rel="noopener">Playground</a>
+              <a class="btn" style="padding:2px 8px;font-size:0.74rem;" href="${docUrl}" target="_blank" rel="noopener">API</a>
+            </td>`;
+          }
+          return `<tr>${tds}${actionTd}</tr>`;
+        })
+        .join("");
+
+      container.innerHTML = `<table><thead><tr>${headerCells}${actionHeader}</tr></thead><tbody>${trs}</tbody></table>`;
+      container.querySelectorAll("th[data-sort]").forEach((th) => {
+        th.addEventListener("click", () => {
+          const key = th.dataset.sort;
+          const prev = sortState[containerId];
+          sortState[containerId] = {
+            key,
+            dir: prev && prev.key === key && prev.dir === "asc" ? "desc" : "asc",
+          };
+          renderSortableSummaryTable(containerId, rows, columns, searchQuery, withActions);
+        });
+      });
+    }
+
+    function compareNullable(av, bv, dir, numeric = false) {
+      const aEmpty = av === null || av === undefined || av === "" || (numeric && typeof av === "number" && !Number.isFinite(av));
+      const bEmpty = bv === null || bv === undefined || bv === "" || (numeric && typeof bv === "number" && !Number.isFinite(bv));
+      if (aEmpty && bEmpty) return 0;
+      if (aEmpty) return 1;
+      if (bEmpty) return -1;
+      const cmp = numeric && typeof av === "number" && typeof bv === "number"
+        ? av - bv
+        : String(av).localeCompare(String(bv));
+      return dir === "asc" ? cmp : -cmp;
+    }
+
+    function renderMatrixTable(containerId, matrix) {
+      const container = document.getElementById(containerId);
+      const st = sortState[containerId];
+      const sortedRows = [...matrix.rows];
+      if (st && typeof st.idx === "number" && st.idx < matrix.columns.length) {
+        sortedRows.sort((a, b) => {
+          if (st.idx === 0) {
+            return compareNullable(a.cells[0]?.text, b.cells[0]?.text, st.dir, false);
+          }
+          const av = a.cells[st.idx]?.value;
+          const bv = b.cells[st.idx]?.value;
+          return compareNullable(av, bv, st.dir, true);
+        });
+      }
+
+      const headerCells = matrix.columns
+        .map((c, idx) => {
+          const isSorted = Boolean(st && st.idx === idx);
+          const cls = [idx > 0 ? "num" : "", isSorted ? "is-sorted" : ""].filter(Boolean).join(" ");
+          const icon = isSorted ? (st.dir === "asc" ? "▲" : "▼") : "↕";
+          const ariaSort = isSorted ? (st.dir === "asc" ? "ascending" : "descending") : "none";
+          return `<th class="${cls}" data-sort-idx="${idx}" aria-sort="${ariaSort}">${escapeHtml(c)}<span class="sort-ind">${icon}</span></th>`;
+        })
+        .join("");
+      const trs = sortedRows
+        .map((row) => {
+          const tds = row.cells
+            .map((cell, idx) => {
+              if (idx === 0) return `<td><strong>${escapeHtml(cell.text)}</strong></td>`;
+              const cls = ["num", cell.is_best ? "best" : "", cell.below_chance ? "chance" : ""].filter(Boolean).join(" ");
+              return `<td class="${cls}">${escapeHtml(cell.text)}</td>`;
+            })
+            .join("");
+          return `<tr>${tds}</tr>`;
+        })
+        .join("");
+      container.innerHTML = `<table><thead><tr>${headerCells}</tr></thead><tbody>${trs}</tbody></table>`;
+      container.querySelectorAll("th[data-sort-idx]").forEach((th) => {
+        th.addEventListener("click", () => {
+          const idx = Number(th.dataset.sortIdx);
+          const prev = sortState[containerId];
+          const nextDir = prev && prev.idx === idx
+            ? (prev.dir === "asc" ? "desc" : "asc")
+            : (idx === 0 ? "asc" : "desc");
+          sortState[containerId] = { idx, dir: nextDir };
+          renderMatrixTable(containerId, matrix);
+        });
+      });
+    }
+
+    function renderPlainObjectsTable(containerId, rows) {
+      const container = document.getElementById(containerId);
+      if (!rows.length) {
+        container.innerHTML = "<p style='padding:10px;'>No rows available.</p>";
+        return;
+      }
+      const keys = Object.keys(rows[0]).filter((k) => k !== "display_name" && k !== "is_pysad");
+      const isNumCol = {};
+      for (const k of keys) {
+        isNumCol[k] = rows.some((r) => typeof r[k] === "number" && Number.isFinite(r[k]));
+      }
+      const st = sortState[containerId];
+      const sortedRows = [...rows];
+      if (st && keys.includes(st.key)) {
+        sortedRows.sort((a, b) => {
+          const av = (st.key === "detector" || st.key === "calibrator") ? (a.display_name || a[st.key]) : a[st.key];
+          const bv = (st.key === "detector" || st.key === "calibrator") ? (b.display_name || b[st.key]) : b[st.key];
+          return compareNullable(av, bv, st.dir, isNumCol[st.key]);
+        });
+      }
+
+      const headerCells = keys
+        .map((k) => {
+          const isSorted = Boolean(st && st.key === k);
+          const cls = [isNumCol[k] ? "num" : "", isSorted ? "is-sorted" : ""].filter(Boolean).join(" ");
+          const icon = isSorted ? (st.dir === "asc" ? "▲" : "▼") : "↕";
+          const ariaSort = isSorted ? (st.dir === "asc" ? "ascending" : "descending") : "none";
+          return `<th class="${cls}" data-sort="${escapeHtml(k)}" aria-sort="${ariaSort}">${escapeHtml(k.replace(/_/g, " "))}<span class="sort-ind">${icon}</span></th>`;
+        })
+        .join("");
+      const trs = sortedRows
+        .map((r) => {
+          const tds = keys
+            .map((k) => {
+              const v = k === "detector" || k === "calibrator" ? (r.display_name || r[k]) : r[k];
+              const cls = isNumCol[k] ? "num" : "";
+              return `<td class="${cls}">${escapeHtml(typeof v === "number" ? fmtNum(v, 3) : v)}</td>`;
+            })
+            .join("");
+          return `<tr>${tds}</tr>`;
+        })
+        .join("");
+      container.innerHTML = `<table><thead><tr>${headerCells}</tr></thead><tbody>${trs}</tbody></table>`;
+      container.querySelectorAll("th[data-sort]").forEach((th) => {
+        th.addEventListener("click", () => {
+          const key = th.dataset.sort;
+          const prev = sortState[containerId];
+          sortState[containerId] = {
+            key,
+            dir: prev && prev.key === key && prev.dir === "asc" ? "desc" : "asc",
+          };
+          renderPlainObjectsTable(containerId, rows);
+        });
+      });
+    }
+
+    function renderCompare() {
+      const suite = document.getElementById("compareSuiteSelect").value;
+      const entry = DATA.comparisons[suite];
+      if (!entry) return;
+      renderSortableSummaryTable(
+        "compareTable",
+        entry.rows.map((r) => ({ ...r, detector: r.detector || r.display_name })),
+        [
+          { key: "display_name", label: "Detector" },
+          { key: "mean_rank", label: "Mean Rank", num: true, digits: 1 },
+          { key: "mean_auroc", label: "Mean AUROC", num: true, digits: 3 },
+          { key: "mean_aupr", label: "Mean AUPR", num: true, digits: 3 },
+          { key: "time_per_point_ms", label: "Time (ms/pt)", num: true, digits: 2 },
+          { key: "version", label: "Version" },
+        ],
+        "",
+        false
+      );
+      if (window.Plotly) {
+        const c = plotColors();
+        const pysadRows = entry.rows.filter((r) => r.is_pysad && typeof r.time_per_point_ms === "number");
+        const otherRows = entry.rows.filter((r) => !r.is_pysad && typeof r.time_per_point_ms === "number");
+        Plotly.react(
+          document.getElementById("comparePlot"),
+          [
+            {
+              type: "scatter",
+              mode: "markers+text",
+              name: "PySAD",
+              x: pysadRows.map((r) => r.time_per_point_ms),
+              y: pysadRows.map((r) => r.mean_auroc),
+              text: pysadRows.map((r) => r.display_name),
+              textposition: "top center",
+              marker: { size: 10, color: c.accent },
+            },
+            {
+              type: "scatter",
+              mode: "markers+text",
+              name: entry.label,
+              x: otherRows.map((r) => r.time_per_point_ms),
+              y: otherRows.map((r) => r.mean_auroc),
+              text: otherRows.map((r) => r.display_name),
+              textposition: "bottom center",
+              marker: { size: 10, color: c.secondary, symbol: "diamond" },
+            },
+          ],
+          {
+            template: c.template,
+            paper_bgcolor: c.paper,
+            plot_bgcolor: c.paper,
+            margin: { l: 58, r: 22, t: 18, b: 48 },
+            xaxis: { title: "Time per point (ms, log scale)", type: "log", gridcolor: c.grid },
+            yaxis: { title: "Mean AUROC", gridcolor: c.grid },
+            legend: { orientation: "h", y: 1.08 },
+          },
+          { responsive: true, displayModeBar: false }
+        );
+      }
+    }
+
+    function renderDimPlot() {
+      if (!window.Plotly) return;
+      const c = plotColors();
+      const byDet = {};
+      for (const r of DATA.dimensions) {
+        (byDet[r.detector] = byDet[r.detector] || []).push(r);
+      }
+      const traces = Object.entries(byDet).map(([det, pts]) => {
+        const sorted = pts.sort((a, b) => a.dimension - b.dimension);
+        return {
+          type: "scatter",
+          mode: "lines+markers",
+          name: det,
+          x: sorted.map((p) => p.dimension),
+          y: sorted.map((p) => p.ms_per_point),
+        };
+      });
+      Plotly.react(
+        document.getElementById("dimPlot"),
+        traces,
+        {
+          template: c.template,
+          paper_bgcolor: c.paper,
+          plot_bgcolor: c.paper,
+          margin: { l: 58, r: 22, t: 18, b: 48 },
+          xaxis: { title: "Feature dimensions (d)", type: "log", gridcolor: c.grid },
+          yaxis: { title: "Time per point (ms)", type: "log", gridcolor: c.grid },
+        },
+        { responsive: true, displayModeBar: false }
+      );
+    }
+
+    function scoreDetectorForSelector(det, opts) {
+      if (opts.inputKind !== "all" && det.input_kind !== opts.inputKind) return null;
+      if (opts.needsExplain && !det.has_explain) return null;
+      if (opts.needsDecision && !det.has_decision_rule) return null;
+      if (opts.noBounds && det.requires_bounds) return null;
+      if (opts.seasonal && det.input_kind === "univariate" && !det.is_seasonal && det.nab_standard === null) return null;
+
+      let acc = 0.5;
+      let lat = det.odds_ms ?? det.drift_ms ?? det.nab_ms ?? 0.5;
+      if (opts.drift && det.drift_auroc !== null) {
+        acc = det.drift_auroc;
+        lat = det.drift_ms ?? lat;
+      } else if (det.input_kind === "univariate" || det.input_kind === "timestamped") {
+        acc = det.nab_auroc ?? det.ucr_auroc ?? det.odds_auroc ?? 0.55;
+        if (det.nab_standard !== null && det.nab_standard !== undefined) {
+          acc = Math.max(acc, Math.min(0.99, det.nab_standard / 100.0));
+        }
+        lat = det.nab_ms ?? lat;
+      } else if (det.odds_auroc !== null) {
+        acc = det.odds_auroc;
+      }
+
+      if (opts.maxLatency !== null && lat > opts.maxLatency) return null;
+
+      let score = 0;
+      if (opts.objective === "accuracy") {
+        score = acc * 100.0 - Math.log10(Math.max(0.01, lat)) * 2.0;
+      } else if (opts.objective === "speed") {
+        score = -Math.log10(Math.max(0.005, lat)) * 40.0 + acc * 20.0;
+      } else {
+        score = acc * 80.0 - Math.log10(Math.max(0.01, lat)) * 12.0;
+      }
+      if (opts.drift && det.drift_auroc !== null) score += 8.0;
+      if (opts.seasonal && det.is_seasonal) score += 12.0;
+      if (det.has_explain) score += 2.0;
+      return { det, score, lat, acc };
+    }
+
+    function buildSelectorPipelineSnippet(detName, calName) {
+      const det = DATA.detectors.find((d) => d.name === detName) || DATA.detectors[0];
+      const calExpr = calName === "SPOTProbabilityCalibrator"
+        ? "SPOTProbabilityCalibrator(q=0.015, num_init=200, level=0.95)"
+        : `${calName}(window_size=350)`;
+
+      const req = new Set(det.required_params || []);
+      const args = [];
+      if (req.has("feature_mins")) args.push("feature_mins=X[:200].min(axis=0)");
+      if (req.has("feature_maxes")) args.push("feature_maxes=X[:200].max(axis=0)");
+      if (req.has("min_val")) args.push("min_val=float(X[:200].min())");
+      if (req.has("max_val")) args.push("max_val=float(X[:200].max())");
+      if (req.has("initial_X")) args.push("initial_X=X[:60]");
+      if (req.has("input_shape")) args.push("input_shape=X.shape[1]");
+      if (req.has("period")) args.push("period=24");
+      if (req.has("probationary_period")) args.push("probationary_period=200");
+      if (req.has("window_length")) args.push("window_length=24");
+      if (req.has("subsequence_length")) args.push("subsequence_length=10");
+      if (req.has("semantic_anchors")) args.push("semantic_anchors=X[:4]");
+      if (det.supports_random_state) args.push("random_state=0");
+
+      const shapeComment = det.input_kind === "univariate"
+        ? "X = rng.normal(size=(1000, 1))"
+        : det.input_kind === "edge"
+          ? "X = rng.integers(0, 50, size=(1000, 2))"
+          : det.input_kind === "timestamped"
+            ? "X = np.column_stack([np.arange(1000, dtype=float) * 1800.0, rng.normal(size=1000)])"
+            : "X = rng.normal(size=(1000, 4))";
+
+      return [
+        "import numpy as np",
+        `from pysad.models import ${det.name}`,
+        `from pysad.transform.probability_calibration import ${calName}`,
+        "from pysad.utils import ArrayStreamer",
+        "",
+        "rng = np.random.default_rng(0)",
+        shapeComment,
+        `pipeline = ${det.name}(${args.join(", ")}) | ${calExpr}`,
+        "alerts = []",
+        "",
+        "for t, x in enumerate(ArrayStreamer().iter(X)):",
+        "    score = pipeline.fit_score_partial(x)",
+        "    if t >= 200 and score >= 0.985:",
+        "        alerts.append(t)",
+      ].join("\n");
+    }
+
+    function formatCitation(citations) {
+      if (!citations || !citations.length) return "";
+      const c = citations[0];
+      const author = (c.author || "").split(" and ")[0].split(",")[0].trim();
+      const year = c.year ? String(c.year).trim() : "";
+      if (author && year) return `${author}, ${year}`;
+      return author || year || "";
+    }
+
+    function updateSelectorPipelinePanel(calName, flashBox = false) {
+      const det = DATA.detectors.find((d) => d.name === selectedDetectorName);
+      if (!det) return;
+      document.getElementById("selActiveMeta").textContent = `${det.name} + ${calName}`;
+      document.getElementById("selPlaygroundLink").href = det.playground_url;
+      document.getElementById("selDocsLink").href = det.docs_url;
+      document.getElementById("selPipelineCode").textContent = buildSelectorPipelineSnippet(det.name, calName);
+      if (flashBox) {
+        const box = document.getElementById("selPipelineBox");
+        box.classList.remove("is-updated");
+        void box.offsetWidth;
+        box.classList.add("is-updated");
+      }
+    }
+
+    function renderSelector(flashBox = false) {
+      const capIdx = Number(document.getElementById("selMaxLatency").value);
+      const maxLat = LATENCY_CAPS[capIdx];
+      document.getElementById("selLatencyReadout").textContent = maxLat === null ? "No limit" : `<= ${maxLat} ms/pt`;
+      const opts = {
+        inputKind: document.getElementById("selInputKind").value,
+        objective: document.getElementById("selObjective").value,
+        maxLatency: maxLat,
+        drift: document.getElementById("selDrift").checked,
+        seasonal: document.getElementById("selSeasonal").checked,
+        needsExplain: document.getElementById("selExplain").checked,
+        needsDecision: document.getElementById("selDecision").checked,
+        noBounds: document.getElementById("selNoBounds").checked,
+      };
+      const matches = DATA.detectors
+        .map((d) => scoreDetectorForSelector(d, opts))
+        .filter(Boolean)
+        .sort((a, b) => b.score - a.score);
+
+      document.getElementById("selMatchCount").textContent = String(matches.length);
+      const container = document.getElementById("selectorResults");
+      if (!matches.length) {
+        container.innerHTML = "<p>No detectors match all selected filters. Relax one constraint or increase the latency budget.</p>";
+        document.getElementById("selActiveMeta").textContent = "No match";
+        document.getElementById("selPipelineCode").textContent = "# Adjust filters to generate a pipeline.";
+        return;
+      }
+
+      if (!selectedDetectorName || !matches.some((m) => m.det.name === selectedDetectorName)) {
+        selectedDetectorName = matches[0].det.name;
+      }
+
+      const calName = document.getElementById("selCalibrator").value;
+      container.innerHTML = matches
+        .slice(0, 15)
+        .map(({ det }, idx) => {
+          const isSelected = det.name === selectedDetectorName;
+          const active = isSelected ? " is-selected" : "";
+          const selectedTag = isSelected ? `<span class="badge badge-accent">Selected</span>` : "";
+          const badges = [
+            `<span class="badge badge-accent">${escapeHtml(det.input_kind)}</span>`,
+            det.has_explain ? `<span class="badge">explain_partial</span>` : "",
+            det.has_decision_rule ? `<span class="badge">predict_partial</span>` : "",
+            det.is_seasonal ? `<span class="badge">seasonal</span>` : "",
+            det.requires_bounds ? `<span class="badge badge-warn">needs bounds</span>` : "",
+          ].filter(Boolean).join("");
+          const metrics = [
+            det.odds_auroc !== null ? `ODDS AUROC: ${fmtNum(det.odds_auroc)} (rank ${fmtNum(det.odds_rank, 1)}, ${fmtNum(det.odds_ms, 2)} ms/pt)` : null,
+            det.drift_auroc !== null ? `Drift AUROC: ${fmtNum(det.drift_auroc)} (${fmtNum(det.drift_ms, 2)} ms/pt)` : null,
+            det.nab_standard !== null ? `NAB Standard: ${fmtNum(det.nab_standard, 1)} (${fmtNum(det.nab_ms, 2)} ms/pt)` : null,
+          ].filter(Boolean).join(" | ");
+          const citeText = formatCitation(det.citations);
+
+          return `<div class="rec-card${active}" role="button" tabindex="0" aria-pressed="${isSelected}" data-det="${escapeHtml(det.name)}">
+            <div class="rec-head">
+              <div class="rec-title-wrap">
+                <span class="rec-title">#${idx + 1} ${escapeHtml(det.name)}</span>
+                ${selectedTag}
+              </div>
+              <div class="rec-badges">${badges}</div>
+            </div>
+            <p class="rec-summary">${escapeHtml(det.summary)}</p>
+            <div class="rec-meta-row">
+              <span class="rec-metrics">${escapeHtml(metrics || "No benchmark score recorded; compatible with custom streams")}</span>
+              ${citeText ? `<span class="rec-cite">${escapeHtml(citeText)}</span>` : ""}
+            </div>
+            <div class="rec-actions">
+              <a class="btn" href="${escapeHtml(det.playground_url)}" target="_blank" rel="noopener">Run in Playground</a>
+              <a class="btn" href="${escapeHtml(det.docs_url)}" target="_blank" rel="noopener">API Docs</a>
+              <span class="rec-select-hint">${isSelected ? "Active in pipeline box above" : "Click card to use in pipeline"}</span>
+            </div>
+          </div>`;
+        })
+        .join("");
+
+      const selectCard = (detName) => {
+        if (!detName) return;
+        selectedDetectorName = detName;
+        renderSelector(true);
+        showToast(`Pipeline updated: ${detName}`);
+      };
+
+      container.querySelectorAll(".rec-card").forEach((card) => {
+        card.querySelectorAll("a").forEach((link) => {
+          link.addEventListener("click", (event) => event.stopPropagation());
+        });
+        card.addEventListener("click", () => selectCard(card.dataset.det));
+        card.addEventListener("keydown", (event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            selectCard(card.dataset.det);
+          }
+        });
+      });
+
+      updateSelectorPipelinePanel(calName, flashBox);
+    }
+
+    function renderDatasets() {
+      const tier = document.getElementById("dsTierFilter").value;
+      const q = document.getElementById("dsSearch").value.trim().toLowerCase();
+      const filtered = DATA.datasets.filter((ds) => {
+        if (tier !== "all" && ds.access_tier !== tier) return false;
+        if (!q) return true;
+        return (
+          ds.id.toLowerCase().includes(q) ||
+          ds.title.toLowerCase().includes(q) ||
+          ds.license.toLowerCase().includes(q) ||
+          ds.files.some((f) => f.name.toLowerCase().includes(q))
+        );
+      });
+
+      const container = document.getElementById("datasetCards");
+      container.innerHTML = filtered
+        .map((ds) => {
+          const badgeClass = ds.access_tier === "open_auto"
+            ? "badge-accent"
+            : ds.access_tier === "upstream_only"
+              ? "badge-warn"
+              : "badge-danger";
+          const redistBadge = ds.can_redistribute
+            ? `<span class="badge">Redistribution allowed (per license)</span>`
+            : `<span class="badge badge-danger">No redistribution</span>`;
+          const stepsHtml = ds.legal_steps.map((s) => `<li>${escapeHtml(s)}</li>`).join("");
+          return `<article class="dataset-card">
+            <div class="rec-head">
+              <strong>${escapeHtml(ds.title)}</strong>
+              <span class="badge">${escapeHtml(ds.id)} (${ds.num_files} files)</span>
+            </div>
+            <div class="rec-badges">
+              <span class="badge ${badgeClass}">${escapeHtml(ds.access_label)}</span>
+              ${redistBadge}
+            </div>
+            <div class="ds-fact"><strong>Kind:</strong> ${escapeHtml(ds.kind)}</div>
+            <div class="ds-fact"><strong>License:</strong> ${escapeHtml(ds.license)}</div>
+            <div class="ds-fact"><strong>Checksum:</strong> ${escapeHtml(ds.checksum_mode)}</div>
+            <div class="ds-fact"><strong>Labels:</strong> ${escapeHtml(ds.label_format)}</div>
+            <div>
+              <strong style="font-size:0.8rem;">Legal way to obtain &amp; use:</strong>
+              <ol>${stepsHtml}</ol>
+            </div>
+            <div class="copy-box is-wrap" role="button" tabindex="0" data-ds-id="${escapeHtml(ds.id)}" aria-label="Click to copy ${escapeHtml(ds.id)} snippet">
+              <div class="copy-box-bar">
+                <span class="copy-lang">Python · ${escapeHtml(ds.id)}</span>
+                <span class="copy-pill">Click to copy</span>
+              </div>
+              <pre><code>${escapeHtml(ds.snippet)}</code></pre>
+            </div>
+            <div class="rec-actions">
+              <a class="btn" href="${escapeHtml(ds.official_url)}" target="_blank" rel="noopener">Official Source</a>
+              <a class="btn" href="${escapeHtml(ds.mirror_url)}" target="_blank" rel="noopener">Download Endpoint / Mirror</a>
+            </div>
+          </article>`;
+        })
+        .join("");
+
+      container.querySelectorAll(".copy-box").forEach((box) => {
+        const dsId = box.dataset.dsId || "dataset";
+        wireCopyBox(box, () => box.querySelector("code")?.textContent || "", `${dsId} snippet`);
+      });
+
+      renderFileChecksumTable();
+    }
+
+    function renderFileChecksumTable() {
+      const colId = document.getElementById("fileCollectionSelect").value;
+      const q = document.getElementById("fileFilterInput").value.trim().toLowerCase();
+      const ds = DATA.datasets.find((d) => d.id === colId) || DATA.datasets[0];
+      if (!ds) return;
+      const files = q
+        ? ds.files.filter((f) => f.name.toLowerCase().includes(q) || f.checksum.toLowerCase().includes(q))
+        : [...ds.files];
+      const st = sortState["fileChecksumTable"];
+      if (st) {
+        files.sort((a, b) => compareNullable(a[st.key], b[st.key], st.dir, false));
+      }
+      const cols = [
+        { key: "name", label: "Dataset file" },
+        { key: "checksum", label: "SHA-256 checksum" },
+        { key: "source", label: "Verified source" },
+      ];
+      const headerCells = cols
+        .map((c) => {
+          const isSorted = Boolean(st && st.key === c.key);
+          const icon = isSorted ? (st.dir === "asc" ? "▲" : "▼") : "↕";
+          const ariaSort = isSorted ? (st.dir === "asc" ? "ascending" : "descending") : "none";
+          return `<th class="${isSorted ? "is-sorted" : ""}" data-sort="${c.key}" aria-sort="${ariaSort}">${c.label}<span class="sort-ind">${icon}</span></th>`;
+        })
+        .join("");
+      document.getElementById("fileCountMeta").textContent = `Showing ${files.length} of ${ds.files.length} files in ${ds.id}. Click headers to sort.`;
+      const rows = files.slice(0, 250).map((f) => `<tr>
+        <td><code>${escapeHtml(f.name)}</code></td>
+        <td><code>${escapeHtml(f.checksum)}</code></td>
+        <td><a href="${escapeHtml(f.source)}" target="_blank" rel="noopener">Source URL</a></td>
+      </tr>`).join("");
+      const container = document.getElementById("fileChecksumTable");
+      container.innerHTML = `<table>
+        <thead><tr>${headerCells}</tr></thead>
+        <tbody>${rows}</tbody>
+      </table>`;
+      container.querySelectorAll("th[data-sort]").forEach((th) => {
+        th.addEventListener("click", () => {
+          const key = th.dataset.sort;
+          const prev = sortState["fileChecksumTable"];
+          sortState["fileChecksumTable"] = {
+            key,
+            dir: prev && prev.key === key && prev.dir === "asc" ? "desc" : "asc",
+          };
+          renderFileChecksumTable();
+        });
+      });
+    }
+
+    async function boot() {
+      const res = await fetch("./benchmark_data.json");
+      DATA = await res.json();
+      renderKpis();
+
+      const oddsCols = [
+        { key: "display_name", label: "Detector" },
+        { key: "mean_rank", label: "Mean Rank", num: true, digits: 1 },
+        { key: "mean_auroc", label: "Mean AUROC", num: true, digits: 3 },
+        { key: "time_per_point_ms", label: "Time (ms/pt)", num: true, digits: 2 },
+        { key: "commit", label: "Commit" },
+      ];
+      renderSortableSummaryTable("oddsSummaryTable", DATA.odds.summary, oddsCols);
+      document.getElementById("oddsSearch").addEventListener("input", (e) => {
+        renderSortableSummaryTable("oddsSummaryTable", DATA.odds.summary, oddsCols, e.target.value);
+      });
+
+      const renderOddsMatrix = () => {
+        delete sortState["oddsMatrixTable"];
+        const mode = document.getElementById("oddsMatrixMetric").value;
+        if (mode === "datasets") renderPlainObjectsTable("oddsMatrixTable", DATA.odds.datasets);
+        else renderMatrixTable("oddsMatrixTable", DATA.odds[mode]);
+      };
+      document.getElementById("oddsMatrixMetric").addEventListener("change", renderOddsMatrix);
+      renderOddsMatrix();
+
+      renderSortableSummaryTable("driftSummaryTable", DATA.drift.summary, oddsCols);
+      document.getElementById("driftSearch").addEventListener("input", (e) => {
+        renderSortableSummaryTable("driftSummaryTable", DATA.drift.summary, oddsCols, e.target.value);
+      });
+      const renderDriftMatrix = () => {
+        delete sortState["driftMatrixTable"];
+        const mode = document.getElementById("driftMatrixMetric").value;
+        if (mode === "streams") renderPlainObjectsTable("driftMatrixTable", DATA.drift.streams);
+        else renderMatrixTable("driftMatrixTable", DATA.drift[mode]);
+      };
+      document.getElementById("driftMatrixMetric").addEventListener("change", renderDriftMatrix);
+      renderDriftMatrix();
+
+      const nabCols = [
+        { key: "display_name", label: "Detector" },
+        { key: "series", label: "Series", num: true, digits: 0 },
+        { key: "standard", label: "Standard", num: true, digits: 1 },
+        { key: "low_false_alerts", label: "Low FP", num: true, digits: 1 },
+        { key: "low_misses", label: "Low FN", num: true, digits: 1 },
+        { key: "auroc", label: "AUROC", num: true, digits: 3 },
+        { key: "time_ms", label: "Time (ms/pt)", num: true, digits: 2 },
+        { key: "commit", label: "Commit" },
+      ];
+      renderSortableSummaryTable("nabTable", DATA.univariate.nab, nabCols);
+      document.getElementById("nabSearch").addEventListener("input", (e) => {
+        renderSortableSummaryTable("nabTable", DATA.univariate.nab, nabCols, e.target.value);
+      });
+
+      const renderUniSub = () => {
+        const mode = document.getElementById("uniSubTableSelect").value;
+        if (mode === "seasonal") {
+          renderSortableSummaryTable("uniSubTable", DATA.univariate.nab_seasonal, [
+            { key: "display_name", label: "Detector" },
+            { key: "standard", label: "NAB Standard", num: true, digits: 1 },
+            { key: "auroc", label: "AUROC", num: true, digits: 3 },
+          ]);
+        } else {
+          renderSortableSummaryTable("uniSubTable", DATA.univariate.ucr, [
+            { key: "display_name", label: "Detector" },
+            { key: "series", label: "Series", num: true, digits: 0 },
+            { key: "solved_pct", label: "Solved (%)", num: true, digits: 1 },
+            { key: "auroc", label: "Mean AUROC", num: true, digits: 3 },
+          ]);
+        }
+      };
+      document.getElementById("uniSubTableSelect").addEventListener("change", renderUniSub);
+      renderUniSub();
+
+      const suiteSel = document.getElementById("compareSuiteSelect");
+      const suiteParam = (new URLSearchParams(window.location.search).get("suite") || "").toLowerCase();
+      if (suiteParam && DATA.comparisons[suiteParam]) {
+        suiteSel.value = suiteParam;
+      }
+      suiteSel.addEventListener("change", () => {
+        delete sortState["compareTable"];
+        if (getRequestedTab() === "compare") {
+          const url = new URL(window.location.href);
+          url.searchParams.set("suite", suiteSel.value);
+          window.history.replaceState({}, "", url.toString());
+        }
+        renderCompare();
+      });
+      renderCompare();
+      renderPlainObjectsTable("calTable", DATA.calibration);
+      renderPlainObjectsTable("memTable", DATA.memory);
+
+      const calSelect = document.getElementById("selCalibrator");
+      calSelect.innerHTML = DATA.calibrators
+        .map((c) => `<option value="${escapeHtml(c.name)}" ${c.name === "ConformalProbabilityCalibrator" ? "selected" : ""}>${escapeHtml(c.name)}</option>`)
+        .join("");
+
+      ["selInputKind", "selObjective", "selMaxLatency", "selDrift", "selSeasonal", "selExplain", "selDecision", "selNoBounds", "selCalibrator"].forEach((id) => {
+        document.getElementById(id).addEventListener("input", () => renderSelector(false));
+        document.getElementById(id).addEventListener("change", () => renderSelector(false));
+      });
+      wireCopyBox(
+        document.getElementById("selPipelineBox"),
+        () => document.getElementById("selPipelineCode").textContent || "",
+        "Python pipeline"
+      );
+      renderSelector(false);
+
+      const fileSel = document.getElementById("fileCollectionSelect");
+      fileSel.innerHTML = DATA.datasets.map((d) => `<option value="${escapeHtml(d.id)}">${escapeHtml(d.id)} (${d.num_files})</option>`).join("");
+      fileSel.addEventListener("change", renderFileChecksumTable);
+      document.getElementById("fileFilterInput").addEventListener("input", renderFileChecksumTable);
+      document.getElementById("dsTierFilter").addEventListener("change", renderDatasets);
+      document.getElementById("dsSearch").addEventListener("input", renderDatasets);
+      renderDatasets();
+
+      document.querySelectorAll(".tab-btn").forEach((btn) => {
+        btn.addEventListener("click", () => activateTab(btn.dataset.tab));
+      });
+      activateTab(getRequestedTab(), false);
+    }
+
+    boot().catch((err) => {
+      document.getElementById("kpiStrip").innerHTML = `<div class="panel">Failed to load benchmark data: ${escapeHtml(err.message)}</div>`;
+    });
+  </script>
+</body>
+</html>

@@ -1,6 +1,6 @@
 """Regenerate the cross-library benchmark scatter plots in docs/images/.
 
-Reads the same-hardware comparison tables in docs/benchmark/ and builds three
+Reads the same-hardware comparison tables in benchmarks/results/ and builds three
 brand-matched SVG variants (adaptive light/dark for READMEs, plus explicit light
 and dark variants for Sphinx documentation).
 
@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-BENCH_DIR = ROOT / "docs" / "benchmark"
+BENCH_DIR = ROOT / "benchmarks" / "results"
 OUT_DIR = ROOT / "docs" / "images"
 
 WIDTH = 960

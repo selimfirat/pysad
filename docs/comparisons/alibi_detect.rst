@@ -52,17 +52,6 @@ Both libraries have an isolation forest and the spectral residual. In PySAD, the
 Results
 -------
 
-The table compares the multivariate detectors of PySAD with ``Mahalanobis``, the outlier detector of Alibi Detect that learns online. Each detector runs once on each of the |num_datasets| ODDS datasets of the :doc:`benchmark <../benchmark>`, with the same points and seed 0.
+All detectors run on the |num_datasets| shuffled ODDS datasets of the :doc:`benchmark <../benchmark>` with seed 0, scoring each point before fitting and excluding the first 256 warm-up points. ``Mahalanobis`` uses its default parameters online with batch size 1. View the sortable comparison table (mean rank, mean AUROC, mean AUPR, and latency per point) and Pareto scatter plot on the `PySAD vs Alibi Detect tab <https://selimfirat-pysad-benchmark.static.hf.space/?tab=compare&suite=alibi_detect>`_; the underlying CSV is ``benchmarks/results/comparison_alibi_detect.csv``.
 
-Each detector scores each point before it learns from the point, as :doc:`../benchmarks/methodology` describes. The metrics leave out the scores of the warm-up points, the first 256 points of a stream. The PySAD detectors use the settings of the benchmark. ``Mahalanobis`` uses its default parameters, and it gets each point as a batch of one point. Each call of ``score`` scores the point and adds it to the mean and covariance.
-
-The table has one row for each detector, from the best mean rank to the worst. The ranks compare only the detectors in this table. The columns are the ones of the summary of :doc:`../benchmarks/multivariate`, plus a Mean AUPR column, and the best value of each column is in bold. The names of the PySAD detectors link to their documentation, and the names of the other detectors start with their module. The last column gives the version of the library that gave the results. For PySAD, the version also gives the commit of the run, because the run uses the code of the repository.
-
-.. csv-table::
-   :file: ../benchmark/comparison_alibi_detect.csv
-   :header-rows: 1
-   :class: benchmark-table best-columns
-
-All the runs used one computer, so compare the times only with each other.
-
-To run the comparison, follow the steps at the end of :doc:`streamad`. The same script writes this table.
+To regenerate the table locally, follow the steps at the end of :doc:`streamad`.

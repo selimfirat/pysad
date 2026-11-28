@@ -14,9 +14,9 @@ with each dependency group:
     pip install -e . --group compare-numpy1
     python benchmarks/compare.py
 
-The results go to docs/benchmark/comparison_<library>.csv, which the pages in docs/comparisons/
-show. Each table ranks the PySAD detectors with the detectors of one library. With the same library
-versions, a rerun gives the same AUROC and AUPR. Only the times per point change.
+The results go to benchmarks/results/comparison_<library>.csv. Each table ranks the PySAD
+detectors with the detectors of one library. With the same library versions, a rerun gives
+the same AUROC and AUPR. Only the times per point change.
 """
 
 import argparse

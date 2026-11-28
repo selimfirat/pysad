@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import ast
-import importlib.util
 import json
 from pathlib import Path
 from urllib.parse import urlparse
@@ -193,34 +192,41 @@ def test_generated_pipeline_code_runs_end_to_end():
     assert isinstance(ns["alerts"], list)
 
 
-def test_gradio_ui_builds_and_evaluates_if_installed():
-    """When Gradio is available locally, build_demo() and evaluate_ui() execute without error."""
-    if importlib.util.find_spec("gradio") is None or importlib.util.find_spec("plotly") is None:
-        pytest.skip("gradio/plotly are only required in the Space runtime")
+def test_auto_discovered_detectors_and_calibrators_run_end_to_end():
+    """Non-featured auto-discovered detectors and calibrators run and emit valid code."""
+    import pysad.models
 
-    from spaces.playground import app
+    discovered = {d["name"] for d in engine.discover_detectors()}
+    expected = {
+        name
+        for name in pysad.models.__all__
+        if getattr(getattr(pysad.models, name), "_is_detector", True)
+        and getattr(pysad.models, name)._effective_input_kind() != "edge"
+        and name != "ZeroShotEmbeddingDetector"
+    }
+    assert expected <= discovered
 
-    demo = app.build_demo()
-    assert demo is not None
-    out = app.evaluate_ui(
+    res = engine.run_playground(
         stream_name=engine.STREAM_SYNTHETIC,
-        csv_file=None,
-        num_points=300,
-        detectors=engine.DEFAULT_DETECTORS,
-        calibrator_name=engine.CALIBRATOR_CONFORMAL,
+        detectors=["SDOstream", "EXPoSE", "HTM"],
+        calibrator_name="GaussianTailProbabilityCalibrator",
         threshold=0.985,
-        calibrator_window=120,
-        primary_feature="sensor_1",
-        injected=[],
-        inspect_step=None,
+        max_points=250,
     )
-    status_note, rows, stream_fig, explain_fig, explain_note, code, *_ = out
-    assert "4 synthetic sensors" in status_note
-    assert len(rows) == 3
-    assert len(stream_fig.data) >= 4
-    assert len(explain_fig.data) == 1
-    assert "LODA.explain_partial()" in explain_note
-    ast.parse(code)
+    assert len(res.traces) == 3
+    for tr in res.traces:
+        assert np.all(np.isfinite(tr.calibrated_scores))
+    ast.parse(res.pipeline_code)
+
+    manifest = json.loads(
+        engine.build_manifest_json(
+            "pysad-0.0.0-py3-none-any.whl",
+            Path(__file__).resolve().parents[1] / "benchmarks" / "results",
+        )
+    )
+    assert manifest["wheel"] == "pysad-0.0.0-py3-none-any.whl"
+    assert len(manifest["detectors"]) == len(discovered)
+    assert "ConformalProbabilityCalibrator" in manifest["calibrators"]
 
 
 def test_arrhythmia_stream_and_json_bridge():
@@ -262,6 +268,17 @@ def test_static_space_bundle_metadata():
     assert "unpackArchive" in worker_js
     for default_detector in ("LocalOutlierProbability", "RSHash", "LODA"):
         assert f'value="{default_detector}" checked' in index_html
+    assert "./notebooks/lab/index.html?path=nyc_taxi_alerts.ipynb" in index_html
+    assert "selimfirat/pysad-benchmark" in index_html
+    assert "selimfirat-pysad-benchmark.static.hf.space/?tab=selector" in index_html
+    assert "selimfirat-pysad-benchmark.static.hf.space/?tab=datasets" in index_html
+    assert ">Choosing Anomaly Detector<" in index_html
+    assert "https://pysad.readthedocs.io/en/latest/guides/live_dashboard.html" in index_html
+    assert "https://pysad.readthedocs.io/en/latest/guides/mcp.html" in index_html
+    assert 'id="pipelineCopyBox"' in index_html
+    sw_js = (space_dir / "sw.js").read_text(encoding="utf-8")
+    assert 'url.pathname.includes("/lab/")' in sw_js
+    assert 'url.pathname.includes("/notebooks/")' in sw_js
 
 
 def test_service_worker_caches_essential_assets():
@@ -303,7 +320,7 @@ def test_playground_files_have_no_em_or_en_dashes():
     """Playground assets avoid em dashes and en dashes in prose, titles, and placeholders."""
     space_dir = Path(__file__).resolve().parents[1] / "spaces" / "playground"
     forbidden = ("\u2014", "&mdash;", "\u2013", "&ndash;")
-    for filename in ("index.html", "engine.py", "app.py", "README.md"):
+    for filename in ("index.html", "engine.py", "README.md"):
         content = (space_dir / filename).read_text(encoding="utf-8")
         for token in forbidden:
             assert token not in content, f"Found {token!r} in {filename}"

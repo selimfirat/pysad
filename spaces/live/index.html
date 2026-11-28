@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PySAD Live Streaming Dashboard</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -4 72 72'%3E%3Crect y='-4' width='72' height='72' rx='14' fill='%23fcfcf9'/%3E%3Cg fill='%2300757a'%3E%3Ccircle cx='66.0' cy='36.0' r='3.6'/%3E%3Ccircle cx='61.6' cy='27.6' r='3.6'/%3E%3Ccircle cx='43.3' cy='29.4' r='3.6'/%3E%3Ccircle cx='36.0' cy='36.0' r='3.6'/%3E%3Ccircle cx='28.7' cy='42.6' r='3.6'/%3E%3Ccircle cx='19.8' cy='46.4' r='3.6'/%3E%3Ccircle cx='10.4' cy='44.4' r='3.6'/%3E%3Ccircle cx='6.0' cy='36.0' r='3.6'/%3E%3Ccircle cx='10.4' cy='27.6' r='3.6'/%3E%3Ccircle cx='19.8' cy='25.6' r='3.6'/%3E%3Ccircle cx='28.7' cy='29.4' r='3.6'/%3E%3Ccircle cx='43.3' cy='42.6' r='3.6'/%3E%3Ccircle cx='52.2' cy='46.4' r='3.6'/%3E%3Ccircle cx='61.6' cy='44.4' r='3.6'/%3E%3C/g%3E%3Ccircle cx='54.1' cy='16.6' r='3.6' fill='%23e63946'/%3E%3C/svg%3E" />
+  <style>
+    :root {
+      --bg: #f2f4f2;
+      --surface: #fcfcf9;
+      --surface-code: #f4f7f6;
+      --border: #dce3e2;
+      --border-strong: #b8c7c7;
+      --ink: #0d1b22;
+      --muted: #5b6f78;
+      --accent: #00757a;
+      --danger: #e63946;
+      --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+      --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+    }
+    * { box-sizing: border-box; border-radius: 0; }
+    body { margin: 0; font-family: var(--font-sans); background: var(--bg); color: var(--ink); font-size: 0.875rem; }
+    a { color: var(--accent); text-underline-offset: 3px; }
+    .container { max-width: 1440px; margin: 0 auto; padding: 0 20px 32px; }
+    .topbar {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 14px;
+      padding: 18px 0 14px; border-bottom: 1px solid var(--border-strong); margin-bottom: 16px;
+    }
+    h1 { margin: 0; font-size: 1.4rem; }
+    .subtitle { margin: 4px 0 0; color: var(--muted); }
+    .nav-links { display: flex; flex-wrap: wrap; gap: 12px; font-size: 0.82rem; font-weight: 600; }
+    .layout { display: grid; grid-template-columns: 310px 1fr; gap: 16px; align-items: start; }
+    @media (max-width: 960px) { .layout { grid-template-columns: 1fr; } }
+    .panel { background: var(--surface); border: 1px solid var(--border); padding: 14px 16px; margin-bottom: 14px; }
+    label { display: block; font-weight: 600; font-size: 0.8rem; margin: 10px 0 4px; }
+    select, input[type="range"], input[type="file"] { width: 100%; border: 1px solid var(--border-strong); background: var(--surface); color: var(--ink); padding: 6px 8px; }
+    .btn-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    button { border: 1px solid var(--border-strong); background: var(--surface); color: var(--ink); padding: 7px 12px; font-weight: 600; cursor: pointer; }
+    .btn-primary { background: var(--accent); border-color: var(--accent); color: #ffffff; }
+    .btn-danger { background: var(--danger); border-color: var(--danger); color: #ffffff; }
+    .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-bottom: 14px; }
+    .stat { background: var(--surface); border: 1px solid var(--border); padding: 10px 12px; }
+    .stat-k { font-size: 0.72rem; text-transform: uppercase; color: var(--muted); }
+    .stat-v { font-size: 1.15rem; font-weight: 700; font-family: var(--font-mono); margin-top: 2px; }
+    canvas { width: 100%; height: 320px; border: 1px solid var(--border); display: block; background: var(--surface); }
+    pre { margin: 0; padding: 10px 12px; background: var(--surface-code); border: 1px solid var(--border); font-family: var(--font-mono); font-size: 0.78rem; overflow-x: auto; }
+    .alerts-box { max-height: 180px; overflow-y: auto; font-family: var(--font-mono); font-size: 0.78rem; }
+    .hidden { display: none; }
+    .site-footer { margin-top: 20px; padding-top: 12px; border-top: 1px solid var(--border); display: flex; flex-wrap: wrap; justify-content: space-between; font-size: 0.8rem; color: var(--muted); }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg: #0b1519; --surface: #0f1f26; --surface-code: #070f12; --border: #1b2f37; --border-strong: #27424d; --ink: #edf5f6; --muted: #99b0b6; --accent: #2dd4bf; --danger: #f45b69; }
+      .btn-primary { color: #0b1519; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="topbar">
+      <div>
+        <h1>PySAD Live Streaming Dashboard</h1>
+        <p class="subtitle">Server-Sent Events (SSE) endpoint running PySAD detectors with online probability calibration and live spike injection.</p>
+      </div>
+      <nav class="nav-links" aria-label="PySAD Ecosystem">
+        <a href="https://github.com/selimfirat/pysad" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://pysad.readthedocs.io/en/latest/guides/live_dashboard.html" target="_blank" rel="noopener">Live Dashboard Docs</a>
+        <a href="https://huggingface.co/spaces/selimfirat/pysad-benchmark" target="_blank" rel="noopener">Benchmarks &amp; Selector</a>
+        <a href="https://huggingface.co/spaces/selimfirat/pysad-playground" target="_blank" rel="noopener">Playground + Notebooks</a>
+        <a href="https://huggingface.co/spaces/selimfirat/pysad-studio" target="_blank" rel="noopener">Full Lab</a>
+        <a href="https://huggingface.co/spaces/selimfirat/pysad-mcp" target="_blank" rel="noopener">MCP Server</a>
+      </nav>
+    </header>
+
+    <div class="layout">
+      <aside class="panel">
+        <label for="sourceSelect">Data source</label>
+        <select id="sourceSelect">
+          <option value="synthetic" selected>Synthetic Drift + Spikes (4 sensors)</option>
+          <option value="nyc_taxi">NYC Taxi Demand (NAB, univariate)</option>
+          <option value="arrhythmia">Arrhythmia (ODDS, 274 features)</option>
+          <option value="creditcard">ULB Credit Card Fraud (30 features)</option>
+          <option value="csv">Upload CSV</option>
+        </select>
+
+        <div id="csvWrap" class="hidden">
+          <label for="csvInput">CSV file (max 2 MB)</label>
+          <input id="csvInput" type="file" accept=".csv" />
+        </div>
+
+        <label for="detectorSelect">Detector (auto-discovered)</label>
+        <select id="detectorSelect"></select>
+
+        <label for="calibratorSelect">Probability Calibrator</label>
+        <select id="calibratorSelect"></select>
+
+        <label for="thresholdRange">Alert threshold: <span id="thresholdVal">0.985</span></label>
+        <input id="thresholdRange" type="range" min="0.900" max="0.999" step="0.001" value="0.985" />
+
+        <label for="rateRange">Stream rate: <span id="rateVal">20</span> pts/s</label>
+        <input id="rateRange" type="range" min="2" max="60" step="2" value="20" />
+
+        <div class="btn-row">
+          <button id="startBtn" type="button" class="btn-primary">Start stream</button>
+          <button id="stopBtn" type="button">Stop</button>
+        </div>
+        <div class="btn-row">
+          <button id="injectBtn" type="button" class="btn-danger" disabled>Inject live +6 sigma spike</button>
+        </div>
+        <p id="statusMsg" style="color:var(--muted);font-size:0.8rem;margin-top:10px;">Ready to connect to /api/stream.</p>
+      </aside>
+
+      <main>
+        <div class="stats-grid">
+          <div class="stat"><div class="stat-k">Step</div><div class="stat-v" id="stStep">0</div></div>
+          <div class="stat"><div class="stat-k">Calibrated Score</div><div class="stat-v" id="stCal">0.000</div></div>
+          <div class="stat"><div class="stat-k">Alerts</div><div class="stat-v" id="stAlerts">0</div></div>
+          <div class="stat"><div class="stat-k">Latency</div><div class="stat-v" id="stLat">0 us/pt</div></div>
+          <div class="stat"><div class="stat-k">Post-warmup AUROC</div><div class="stat-v" id="stAuroc">n/a</div></div>
+        </div>
+
+        <div class="panel">
+          <canvas id="streamCanvas" aria-label="Live sensor and calibrated score stream"></canvas>
+        </div>
+
+        <div class="panel">
+          <strong>Recent alerts</strong>
+          <div id="alertsBox" class="alerts-box" style="margin-top:6px;">No alerts yet.</div>
+        </div>
+
+        <div class="panel">
+          <strong>Equivalent local CLI command</strong>
+          <pre style="margin-top:6px;"><code id="cliPreview">pysad-live --source synthetic --detector LODA --calibrator ConformalProbabilityCalibrator --web</code></pre>
+        </div>
+      </main>
+    </div>
+
+    <footer class="site-footer">
+      <span>Powered by native Python PySAD + FastAPI SSE.</span>
+      <span>
+        <a href="https://pysad.readthedocs.io/en/stable/" target="_blank" rel="noopener">Documentation</a> ·
+        <a href="https://huggingface.co/spaces/selimfirat/pysad-benchmark?tab=selector" target="_blank" rel="noopener">Choosing Anomaly Detector</a> ·
+        <a href="https://huggingface.co/spaces/selimfirat/pysad-playground" target="_blank" rel="noopener">Playground + Notebooks</a>
+      </span>
+    </footer>
+  </div>
+
+  <script>
+    let eventSource = null;
+    let sessionId = null;
+    let uploadId = null;
+    let history = [];
+    let alertCount = 0;
+
+    const $ = (id) => document.getElementById(id);
+
+    function updateCliPreview() {
+      const src = $("sourceSelect").value;
+      const det = $("detectorSelect").value || "LODA";
+      const cal = $("calibratorSelect").value || "ConformalProbabilityCalibrator";
+      const thresh = Number($("thresholdRange").value).toFixed(3);
+      $("cliPreview").textContent = `pysad-live --source ${src} --detector ${det} --calibrator ${cal} --threshold ${thresh} --web`;
+    }
+
+    function drawCanvas() {
+      const canvas = $("streamCanvas");
+      const w = canvas.clientWidth || 700;
+      const h = canvas.clientHeight || 320;
+      const dpr = window.devicePixelRatio || 1;
+      if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+        canvas.width = Math.round(w * dpr);
+        canvas.height = Math.round(h * dpr);
+      }
+      const ctx = canvas.getContext("2d");
+      const dark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+      const accent = dark ? "#2dd4bf" : "#00757a";
+      const danger = dark ? "#f45b69" : "#e63946";
+      const ink = dark ? "#edf5f6" : "#0d1b22";
+      const muted = dark ? "#99b0b6" : "#5b6f78";
+
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.fillStyle = dark ? "#0f1f26" : "#fcfcf9";
+      ctx.fillRect(0, 0, w, h);
+
+      ctx.font = "12px sans-serif";
+      ctx.fillStyle = muted;
+      ctx.fillText("Feature 1 (top) and Calibrated Score + Alert Threshold (bottom)", 10, 18);
+
+      if (history.length < 2) return;
+      const pts = history.slice(-300);
+      const vals = pts.map((p) => p.features[0] ?? 0);
+      const lo = Math.min(...vals);
+      const hi = Math.max(...vals);
+      const span = hi - lo || 1;
+      const xAt = (i) => 12 + ((w - 24) * i) / (pts.length - 1);
+      const yFeat = (v) => 145 - (105 * (v - lo)) / span;
+      const yScore = (s) => h - 18 - 120 * Math.max(0, Math.min(1, s));
+
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      pts.forEach((p, i) => {
+        const x = xAt(i), y = yFeat(p.features[0] ?? 0);
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+
+      const thresh = Number($("thresholdRange").value);
+      ctx.strokeStyle = muted;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(12, yScore(thresh));
+      ctx.lineTo(w - 12, yScore(thresh));
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      pts.forEach((p, i) => {
+        const x = xAt(i), y = yScore(p.calibrated_score);
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+
+      ctx.fillStyle = danger;
+      pts.forEach((p, i) => {
+        if (!p.alert) return;
+        ctx.beginPath();
+        ctx.arc(xAt(i), yScore(p.calibrated_score), 3.5, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    }
+
+    function stopStream() {
+      if (eventSource) {
+        eventSource.close();
+        eventSource = null;
+      }
+      sessionId = null;
+      $("injectBtn").disabled = true;
+      $("statusMsg").textContent = "Stream stopped.";
+    }
+
+    function startStream() {
+      stopStream();
+      history = [];
+      alertCount = 0;
+      $("alertsBox").textContent = "Streaming...";
+      const params = new URLSearchParams({
+        source: $("sourceSelect").value,
+        detector: $("detectorSelect").value,
+        calibrator: $("calibratorSelect").value,
+        threshold: $("thresholdRange").value,
+        rate: $("rateRange").value,
+      });
+      if (uploadId && $("sourceSelect").value === "csv") params.set("upload_id", uploadId);
+
+      eventSource = new EventSource(`/api/stream?${params.toString()}`);
+      $("statusMsg").textContent = "Connecting...";
+      eventSource.onmessage = (evt) => {
+        const msg = JSON.parse(evt.data);
+        if (msg.type === "meta") {
+          sessionId = msg.session_id;
+          $("injectBtn").disabled = false;
+          $("statusMsg").textContent = `Streaming ${msg.detector} + ${msg.calibrator} (${msg.total_points} pts).`;
+          return;
+        }
+        if (msg.type === "done") {
+          stopStream();
+          $("statusMsg").textContent = "Stream completed.";
+          return;
+        }
+        if (msg.type === "point") {
+          history.push(msg);
+          if (history.length > 300) history.shift();
+          $("stStep").textContent = String(msg.step + 1);
+          $("stCal").textContent = msg.calibrated_score.toFixed(3);
+          $("stLat").textContent = `${msg.us_per_point} us/pt`;
+          $("stAuroc").textContent = msg.auroc !== null ? msg.auroc.toFixed(3) : "n/a";
+          if (msg.alert) {
+            alertCount += 1;
+            $("stAlerts").textContent = String(alertCount);
+            const row = document.createElement("div");
+            row.textContent = `step=${msg.step} cal=${msg.calibrated_score.toFixed(3)} raw=${msg.score.toFixed(3)}${msg.injected ? " [INJECTED]" : ""}`;
+            if ($("alertsBox").textContent === "Streaming...") $("alertsBox").textContent = "";
+            $("alertsBox").prepend(row);
+          }
+          drawCanvas();
+        }
+      };
+      eventSource.onerror = () => {
+        stopStream();
+        $("statusMsg").textContent = "Stream disconnected.";
+      };
+    }
+
+    async function init() {
+      const res = await fetch("/api/catalog");
+      const cat = await res.json();
+      $("detectorSelect").innerHTML = cat.detectors
+        .map((d) => `<option value="${d.name}" ${d.name === "LODA" ? "selected" : ""}>${d.name} (${d.input_kind})</option>`)
+        .join("");
+      $("calibratorSelect").innerHTML = cat.calibrators
+        .map((c) => `<option value="${c}" ${c === "ConformalProbabilityCalibrator" ? "selected" : ""}>${c}</option>`)
+        .join("");
+      updateCliPreview();
+      drawCanvas();
+    }
+
+    $("sourceSelect").addEventListener("change", () => {
+      $("csvWrap").classList.toggle("hidden", $("sourceSelect").value !== "csv");
+      updateCliPreview();
+    });
+    $("detectorSelect").addEventListener("change", updateCliPreview);
+    $("calibratorSelect").addEventListener("change", updateCliPreview);
+    $("thresholdRange").addEventListener("input", () => {
+      $("thresholdVal").textContent = Number($("thresholdRange").value).toFixed(3);
+      updateCliPreview();
+    });
+    $("rateRange").addEventListener("input", () => { $("rateVal").textContent = $("rateRange").value; });
+    $("csvInput").addEventListener("change", async (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      const fd = new FormData();
+      fd.append("file", f);
+      const r = await fetch("/api/upload", { method: "POST", body: fd });
+      const data = await r.json();
+      uploadId = data.upload_id;
+      $("statusMsg").textContent = `Uploaded CSV (${data.num_points} rows).`;
+    });
+    $("startBtn").addEventListener("click", startStream);
+    $("stopBtn").addEventListener("click", stopStream);
+    $("injectBtn").addEventListener("click", async () => {
+      if (!sessionId) return;
+      await fetch(`/api/sessions/${sessionId}/inject`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ feature_idx: 0, magnitude_sigma: 6.0 }),
+      });
+    });
+
+    init();
+  </script>
+</body>
+</html>

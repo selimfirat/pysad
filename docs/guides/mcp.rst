@@ -57,7 +57,23 @@ training from earlier calls.
 Running the Server
 ------------------
 
-Start the MCP server via the console script:
+Remote Streamable HTTP Deployment
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The ``spaces/mcp/`` Docker bundle in the `PySAD repository <https://github.com/selimfirat/pysad>`_ packages ``pysad-mcp`` as a Starlette Streamable HTTP container (deployable locally via Docker or to Hugging Face PRO Spaces via ``python scripts/sync_hf_spaces.py --spaces mcp --deploy``) and configures remote MCP clients as:
+
+.. code-block:: json
+
+   {
+     "mcpServers": {
+       "pysad": {
+         "type": "http",
+         "url": "https://<your-host>/mcp"
+       }
+     }
+   }
+
+Start the local MCP server via the console script:
 
 .. code-block:: console
 
@@ -69,8 +85,7 @@ Or run the module directly:
 
    $ python -m pysad.mcp.server
 
-The server communicates over stdio transport, which is the standard MCP transport
-for local LLM clients like Claude Desktop, Cursor, or VS Code with MCP extensions.
+The server communicates over ``stdio`` by default, or accepts ``--transport streamable-http --host 0.0.0.0 --port 8000`` for remote HTTP deployments.
 
 Configuring MCP Clients
 -----------------------

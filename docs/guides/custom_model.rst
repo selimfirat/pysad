@@ -105,7 +105,7 @@ The ``EWMAZScore`` detector defined earlier in this guide works with the runner.
 
 A multivariate model runs on the ODDS datasets and the streams with drift. A univariate model runs on the NAB and UCR series. Custom models are not stored in the result cache, so each run scores them again.
 
-Pass ``--latex`` together with ``--custom`` to also write ``docs/benchmark/summary.tex``:
+Pass ``--latex`` together with ``--custom`` to also write ``benchmarks/results/summary.tex``:
 
 .. code-block:: console
 

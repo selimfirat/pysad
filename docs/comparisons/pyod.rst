@@ -54,17 +54,6 @@ Both libraries have LODA, an isolation forest, a local outlier factor and the me
 Results
 -------
 
-The table compares the multivariate detectors of PySAD with batch detectors of PyOD. Each detector runs once on each of the |num_datasets| ODDS datasets of the :doc:`benchmark <../benchmark>`, with the same points and seed 0.
+All detectors run on the |num_datasets| shuffled ODDS datasets of the :doc:`benchmark <../benchmark>` with seed 0, scoring each point before fitting and excluding the first 256 warm-up points. PyOD detectors run inside :class:`~pysad.integrations.ReferenceWindowModel` (initial fit on warm-up points, then refit on the latest 1,000 points every 100 steps), so reported timings include refit overhead. View the sortable table and scatter plot on the `PySAD vs PyOD tab <https://selimfirat-pysad-benchmark.static.hf.space/?tab=compare&suite=pyod>`_; the underlying CSV is ``benchmarks/results/comparison_pyod.csv``.
 
-Each detector scores each point before it learns from the point, as :doc:`../benchmarks/methodology` describes. The metrics leave out the scores of the warm-up points, the first 256 points of a stream. The PySAD detectors use the settings of the benchmark. The PyOD detectors run in :class:`~pysad.integrations.ReferenceWindowModel` with their default parameters. Each detector first trains on the warm-up points. Then, after each 100 points, it trains a new detector on the last 1,000 points.
-
-The table has one row for each detector, from the best mean rank to the worst. The ranks compare only the detectors in this table. The columns are the ones of the summary of :doc:`../benchmarks/multivariate`, plus a Mean AUPR column, and the best value of each column is in bold. The names of the PySAD detectors link to their documentation, and the names of the other detectors start with their module. The last column gives the version of the library that gave the results. For PySAD, the version also gives the commit of the run, because the run uses the code of the repository.
-
-.. csv-table::
-   :file: ../benchmark/comparison_pyod.csv
-   :header-rows: 1
-   :class: benchmark-table best-columns
-
-All the runs used one computer, so compare the times only with each other. The time of a PyOD detector includes its training runs. A point that starts a training run takes much longer than the other points.
-
-To run the comparison, follow the steps at the end of :doc:`river`. The same script writes both tables.
+To regenerate the table locally, follow the steps at the end of :doc:`river`.

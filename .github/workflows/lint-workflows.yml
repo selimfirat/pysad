@@ -46,9 +46,12 @@ jobs:
           key: pre-commit-actionlint-${{ runner.os }}-${{ hashFiles('.pre-commit-config.yaml') }}
       - name: Run actionlint
         # The runner comes with shellcheck, which actionlint uses for the run: scripts.
-        # The lint dependency group in pyproject.toml pins the pre-commit version. --only-group
-        # installs just that group into a venv, without the project or its dependencies.
-        run: uv run --only-group lint pre-commit run actionlint --all-files
+        # The lint dependency group in pyproject.toml pins the pre-commit version. Installing
+        # just that group into a venv avoids resolving optional extras such as pysad[kernels].
+        run: |
+          uv venv .venv
+          uv pip install --python .venv/bin/python --group lint
+          .venv/bin/pre-commit run actionlint --all-files
 
   zizmor:
     runs-on: ubuntu-latest
@@ -73,4 +76,7 @@ jobs:
           # Turns on zizmor's online audits, such as impostor commits, version comments
           # that don't match the pinned SHA, and actions with known vulnerabilities.
           GH_TOKEN: ${{ github.token }}
-        run: uv run --only-group lint pre-commit run zizmor --all-files
+        run: |
+          uv venv .venv
+          uv pip install --python .venv/bin/python --group lint
+          .venv/bin/pre-commit run zizmor --all-files

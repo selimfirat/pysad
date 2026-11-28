@@ -1,0 +1,27 @@
+[files]
+extend-exclude = [
+  "examples/data/**",
+  "docs/refs.bib",
+  "docs/_build/**",
+  "rust/Cargo.lock",
+]
+
+[default]
+extend-ignore-re = [
+  "\\be7ded17\\b",
+]
+
+[default.extend-words]
+ACI = "ACI"
+Aceleration = "Aceleration"
+CHARI = "CHARI"
+LOD = "LOD"
+anc = "anc"
+arange = "arange"
+ba = "ba"
+caf = "caf"
+nd = "nd"
+numer = "numer"
+thr = "thr"
+ue = "ue"
+writeable = "writeable"

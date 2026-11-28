@@ -101,8 +101,8 @@ class LocalPolynomialDetector(BaseModel):
             return x
         result = 0.0
         for c in reversed(self._coeffs):
-            result = result * x + c
-        return result
+            result = result * x + float(c)
+        return float(result)
 
     def fit_partial(self, X: NDArray[np.float64], y: int | None = None) -> LocalPolynomialDetector:
         """Updates the window with the next value and re-fits the polynomial.

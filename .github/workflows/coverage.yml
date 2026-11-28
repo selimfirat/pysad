@@ -23,12 +23,15 @@ on:
       - ".github/workflows/lint-workflows.yml"
       - ".github/workflows/pr-labels.yml"
       - ".github/workflows/publish.yml"
+      - ".github/workflows/quality.yml"
       - ".github/workflows/scorecard.yml"
       - ".github/workflows/stale.yml"
       - ".github/workflows/weekly.yml"
       - ".clusterfuzzlite/**"
       - ".github/workflows/cflite.yml"
       - "fuzz/**"
+      - "_typos.toml"
+      - "lychee.toml"
   pull_request:
     paths-ignore:
       - "docs/**"
@@ -50,12 +53,15 @@ on:
       - ".github/workflows/lint-workflows.yml"
       - ".github/workflows/pr-labels.yml"
       - ".github/workflows/publish.yml"
+      - ".github/workflows/quality.yml"
       - ".github/workflows/scorecard.yml"
       - ".github/workflows/stale.yml"
       - ".github/workflows/weekly.yml"
       - ".clusterfuzzlite/**"
       - ".github/workflows/cflite.yml"
       - "fuzz/**"
+      - "_typos.toml"
+      - "lychee.toml"
 
 permissions:
   contents: read

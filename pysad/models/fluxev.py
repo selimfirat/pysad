@@ -150,6 +150,29 @@ class FluxEV(BaseModel):
             excess = scale * math.expm1(-shape * log_ratio) / shape
         self.threshold_ += max(excess, 0.0)
 
+    def _fit_threshold(self, score: float) -> None:
+        """Calibrates the threshold, then learns from scores at or below it."""
+        if self._count < self._warmup:
+            return
+        if self._num_normal == 0:
+            self._calibration.append(score)
+            if len(self._calibration) < self.calibration_size:
+                return
+            self._initial_threshold = float(np.quantile(self._calibration, 0.98))
+            self._num_normal = self.calibration_size
+            for value in self._calibration:
+                if value > self._initial_threshold:
+                    self._add_peak(value - self._initial_threshold)
+            self._calibration.clear()
+            self._update_threshold()
+            return
+        if score > self.threshold_:
+            return
+        self._num_normal += 1
+        if score > self._initial_threshold:
+            self._add_peak(score - self._initial_threshold)
+            self._update_threshold()
+
     def fit_partial(self, X: NDArray[np.float64], y: int | None = None) -> FluxEV:
         """Updates the windows and threshold with one value.
 
@@ -163,22 +186,7 @@ class FluxEV(BaseModel):
         x = check_univariate(X, "FluxEV")
         error, fluctuation, score = self._features(x)
         alarm = score > self.threshold_
-        if self._count >= self._warmup:
-            if self._num_normal == 0:
-                self._calibration.append(score)
-                if len(self._calibration) == self.calibration_size:
-                    self._initial_threshold = float(np.quantile(self._calibration, 0.98))
-                    self._num_normal = self.calibration_size
-                    for value in self._calibration:
-                        if value > self._initial_threshold:
-                            self._add_peak(value - self._initial_threshold)
-                    self._calibration.clear()
-                    self._update_threshold()
-            elif not alarm:
-                self._num_normal += 1
-                if score > self._initial_threshold:
-                    self._add_peak(score - self._initial_threshold)
-                    self._update_threshold()
+        self._fit_threshold(score)
         self._values.append(x)
         if self._count >= self.window_size:
             self._errors.append(error)

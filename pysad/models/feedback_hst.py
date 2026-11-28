@@ -269,7 +269,6 @@ class FeedbackHST(BaseModel):
         self,
         feature_mins: NDArray[Any] | list[float] | tuple[float, ...],
         feature_maxes: NDArray[Any] | list[float] | tuple[float, ...],
-        *,
         window_size: int = 250,
         num_trees: int = 25,
         max_depth: int = 15,

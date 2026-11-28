@@ -39,7 +39,7 @@ import tracemalloc
 from collections.abc import Callable
 from pathlib import Path
 from statistics import median
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 
@@ -87,7 +87,7 @@ def _accepts_rust(name: str) -> bool:
     return "use_rust" in inspect.signature(cls.__init__).parameters
 
 
-def _required_kwargs(cls: type, points: int, use_rust: bool) -> dict[str, Any]:
+def _required_kwargs(cls: type[Any], points: int, use_rust: bool) -> dict[str, Any]:
     """Build the constructor keyword arguments for one detector.
 
     Required parameters get sensible defaults so that every detector in
@@ -205,13 +205,19 @@ def _variants(
     accepts_rust = _accepts_rust(name)
     if accepts_rust:
         # LODA and StreamKMPlusPlus: run both the NumPy path and the optional PyO3 path.
-        factories.append(("numpy", lambda n=name, p=points: _build(n, p, False)))
+        factories.append(
+            ("numpy", cast(Callable[[], Any], lambda n=name, p=points: _build(n, p, False)))
+        )
         if not numpy_only and rust_available:
-            factories.append(("pyO3", lambda n=name, p=points: _build(n, p, True)))
+            factories.append(
+                ("pyO3", cast(Callable[[], Any], lambda n=name, p=points: _build(n, p, True)))
+            )
     else:
         # HalfSpaceTrees and RobustRandomCutForest use the kernel automatically when available.
         label = "pyO3" if rust_available else "numpy"
-        factories.append((label, lambda n=name, p=points: _build(n, p, rust_available)))
+        factories.append(
+            (label, cast(Callable[[], Any], lambda n=name, p=points: _build(n, p, rust_available)))
+        )
     return factories
 
 
@@ -273,14 +279,14 @@ def run_detector(
     for step in range(1, WARMUP_POINTS + 1):
         detector.fit_score_partial(_point(rng, kind, step))
 
-    scores: list[float] = [] if collect_scores else None  # type: ignore[assignment]
+    scores: list[float] | None = [] if collect_scores else None
     tracemalloc.start()
     try:
         first_kb = second_kb = last_kb = 0.0
         start = time.perf_counter()
         for i in range(1, points + 1):
             point = _point(rng, kind, WARMUP_POINTS + i)
-            if collect_scores:
+            if collect_scores and scores is not None:
                 scores.append(float(detector.score_partial(point)))
             detector.fit_partial(point)
             if i % checkpoint == 0:
@@ -304,8 +310,8 @@ def run_detector(
         "growth_kb": float(growth),
         "bounded": bool(growth <= max_growth_kb),
     }
-    if collect_scores:
-        result["scores"] = scores  # type: ignore[index]
+    if collect_scores and scores is not None:
+        result["scores"] = scores
     return result
 
 
@@ -402,11 +408,11 @@ def main(argv: list[str] | None = None) -> int:
                     args.max_growth_kb,
                     collect_scores=True,
                 )
-                timings.append(float(result["ms_per_point"]))
-                peaks.append(float(result["peak_kb"]))
-                growths.append(float(result["growth_kb"]))
-                boundeds.append(bool(result["bounded"]))
-                scores_list.append(result["scores"])  # type: ignore[arg-type]
+                timings.append(cast(float, result["ms_per_point"]))
+                peaks.append(cast(float, result["peak_kb"]))
+                growths.append(cast(float, result["growth_kb"]))
+                boundeds.append(cast(bool, result["bounded"]))
+                scores_list.append(cast(list[float], result["scores"]))
             path_entries.append(
                 {
                     "label": label,
@@ -414,8 +420,8 @@ def main(argv: list[str] | None = None) -> int:
                     "peak_kb": float(median(peaks)),
                     "growth_kb": float(median(growths)),
                     "bounded": bool(all(boundeds)),
-                    "first_kb": float(result["first_kb"]),
-                    "last_kb": float(result["last_kb"]),
+                    "first_kb": cast(float, result["first_kb"]),
+                    "last_kb": cast(float, result["last_kb"]),
                     "scores": scores_list[0],
                 }
             )

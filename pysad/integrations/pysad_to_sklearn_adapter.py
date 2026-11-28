@@ -10,7 +10,7 @@ from sklearn.utils.validation import check_array
 from pysad.core.base_model import BaseModel
 
 
-class PySADToScikitLearnAdapter(OutlierMixin, BaseEstimator):  # type: ignore[misc]
+class PySADToScikitLearnAdapter(OutlierMixin, BaseEstimator):
     """Expose a fitted PySAD model through the scikit-learn outlier interface.
 
     Fit the PySAD model before wrapping it. This adapter keeps the same model.

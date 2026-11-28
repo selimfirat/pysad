@@ -25,7 +25,7 @@ import time
 import tracemalloc
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 
@@ -48,12 +48,14 @@ def _available_factories(points: int) -> dict[str, Callable[[], Any]]:
             continue
         kind = _model_input_kind(name)
         if kind == "multivariate" and name in DETECTORS:
-            factories[name] = lambda f=DETECTORS[name]: f(sample_X, 0)  # type: ignore[misc]
+            factories[name] = cast(Callable[[], Any], lambda f=DETECTORS[name]: f(sample_X, 0))
         elif kind in ("univariate", "timestamped") and name in UNIVARIATE:
-            factories[name] = lambda f=UNIVARIATE[name]: f(points, DEFAULT_PERIOD)  # type: ignore[misc]
+            factories[name] = cast(
+                Callable[[], Any], lambda f=UNIVARIATE[name]: f(points, DEFAULT_PERIOD)
+            )
         elif kind == "edge":
             cls = getattr(models, name)
-            factories[name] = lambda c=cls: c(random_state=0)  # type: ignore[misc]
+            factories[name] = cast(Callable[[], Any], lambda c=cls: c(random_state=0))
     return factories
 
 

@@ -13,7 +13,7 @@ try:
     MCP_AVAILABLE = True
 except ImportError:  # pragma: no cover - mcp is an optional dependency
     MCP_AVAILABLE = False
-    MCPServer = None  # type: ignore[assignment,misc]
+    MCPServer: Any = None
 
 try:
     from pysad.mcp.tools import (
@@ -24,11 +24,11 @@ try:
         register_stream_tool,
     )
 except ImportError:  # pragma: no cover - mcp is an optional dependency
-    register_all_tools = None  # type: ignore[assignment,misc]
-    register_detector_tools = None  # type: ignore[assignment,misc]
-    register_explainability_tools = None  # type: ignore[assignment,misc]
-    register_statistic_tools = None  # type: ignore[assignment,misc]
-    register_stream_tool = None  # type: ignore[assignment,misc]
+    register_all_tools: Any = None
+    register_detector_tools: Any = None
+    register_explainability_tools: Any = None
+    register_statistic_tools: Any = None
+    register_stream_tool: Any = None
 
 pytestmark = [
     pytest.mark.anyio,

@@ -10,5 +10,3 @@ This module holds adversarial stream generators that wrap a normal stream to ben
    :template: class.rst
    :toctree: ../generated
 
-   SlowPoisonStream
-   StealthBurstStream

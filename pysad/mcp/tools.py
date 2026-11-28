@@ -18,154 +18,10 @@ from mcp.server.mcpserver import MCPServer
 from pysad.models import __all__ as MODEL_NAMES
 from pysad.statistics import __all__ as STAT_NAMES
 
-# Model parameter defaults for common detectors.
-# These provide sensible defaults when users don't specify all parameters.
-DETECTOR_DEFAULTS: dict[str, dict[str, Any]] = {
-    "ABSAD": {"window_size": 100, "n_components": 2, "random_state": 42},
-    "ADeMS": {"window_size": 100, "n_components": 10, "random_state": 42},
-    "AnyOut": {"window_size": 100, "n_projections": 10, "random_state": 42},
-    "ApproxStorm": {"window_size": 100, "n_components": 2, "random_state": 42},
-    "ChangeFinder": {"order": 1, "discount": 0.01, "window_size": 5, "change_point": True},
-    "CostSensitiveStreamModel": {"window_size": 100, "cost_ratio": 10.0, "random_state": 42},
-    "CPOD": {"window_size": 100, "n_components": 2, "random_state": 42},
-    "D3": {"window_size": 100, "n_components": 2, "random_state": 42},
-    "DAMP": {"window_size": 100, "order": 2, "threshold": 3.0},
-    "DILOF": {"num_neighbors": 8, "window_size": 400, "threshold": 1.5},
-    "DriftAdaptiveDetector": {
-        "window_size": 100,
-        "base_detector": "HalfSpaceTrees",
-        "random_state": 42,
-    },
-    "ExactStorm": {"window_size": 100, "n_components": 2, "random_state": 42},
-    "EXPoSE": {"num_random_features": 2000, "gamma": 1.0, "random_state": 42},
-    "FeedbackHST": {"num_trees": 25, "max_depth": 7, "window_size": 250, "random_state": 42},
-    "FluxEV": {"window_size": 100, "n_projections": 10, "random_state": 42},
-    "FRAHST": {"alpha": 0.96, "energy_low": 0.96, "energy_high": 0.98, "random_state": 42},
-    "GNGA": {"max_nodes": 100, "learning_rate": 0.01, "random_state": 42},
-    "HalfSpaceTrees": {"num_trees": 25, "max_depth": 7, "window_size": 250, "random_state": 42},
-    "HoltWinters": {"alpha": 0.3, "beta": 0.1, "gamma": 0.1, "seasonal_period": 7},
-    "HTM": {"num_columns": 2048, "input_size": 10, "random_state": 42},
-    "IDKS": {"window_size": 100, "num_kernels": 10, "random_state": 42},
-    "IForestASD": {"num_trees": 100, "max_samples": 256, "random_state": 42},
-    "IncrementalLOF": {"window_size": 100, "n_neighbors": 20, "random_state": 42},
-    "Inqmad": {"window_size": 100, "num_projections": 10, "random_state": 42},
-    "KELOS": {"window_size": 100, "n_components": 10, "random_state": 42},
-    "KitNet": {"window_size": 100, "max_autoencoder_size": 10, "random_state": 42},
-    "KNNCAD": {"window_size": 100, "n_neighbors": 5, "random_state": 42},
-    "LocalOutlierProbability": {
-        "window_size": 100,
-        "n_neighbors": 20,
-        "extent": 3.0,
-        "random_state": 42,
-    },
-    "LocalPolynomialDetector": {"window_size": 100, "degree": 2, "random_state": 42},
-    "LODA": {"num_bins": 10, "num_random_cuts": 100, "random_state": 42},
-    "MatrixProfile": {"window_size": 100, "subsequence_length": 10, "random_state": 42},
-    "MCOD": {"window_size": 100, "n_neighbors": 5, "random_state": 42},
-    "MedianAbsoluteDeviation": {"window_size": 100, "threshold": 3.0},
-    "MemStream": {
-        "window_size": 64,
-        "beta": 0.1,
-        "num_neighbors": 1,
-        "gamma": 0.0,
-        "learning_rate": 0.01,
-        "num_epochs": 5000,
-        "random_state": 42,
-    },
-    "MIDAS": {"num_buckets": 1000, "factor": 0.5, "random_state": 42},
-    "MiLOF": {"window_size": 100, "n_neighbors": 20, "random_state": 42},
-    "MStream": {"window_size": 100, "num_grids": 10, "random_state": 42},
-    "NETS": {
-        "window_size": 10000,
-        "max_radius": None,
-        "calibration_size": 256,
-        "outlier_fraction": 0.05,
-    },
-    "NullModel": {},
-    "OeSNNUAD": {"window_size": 100, "similarity_threshold": 0.7, "random_state": 42},
-    "OnlineIsolationForest": {
-        "num_trees": 100,
-        "max_leaf_samples": 32,
-        "window_size": 2048,
-        "random_state": 42,
-    },
-    "OnlineOneClassSVM": {"window_size": 100, "nu": 0.05, "random_state": 42},
-    "PCBIsolationForest": {"num_trees": 100, "max_samples": 256, "random_state": 42},
-    "PEWMA": {"alpha": 0.2, "threshold": 3.0},
-    "PerfectModel": {},
-    "RandomModel": {"random_state": 42},
-    "RelativeEntropy": {"window_size": 100, "n_bins": 10, "random_state": 42},
-    "RobustRandomCutForest": {"num_trees": 50, "tree_size": 256, "random_state": 42},
-    "RSForest": {"num_trees": 50, "tree_size": 256, "random_state": 42},
-    "RSHash": {"num_components": 32, "r": 1.0, "window_size": 1000, "random_state": 42},
-    "SAND": {"window_size": 100, "n_projections": 10, "random_state": 42},
-    "SDOstream": {"window_size": 100, "num_clusters": 5, "random_state": 42},
-    "SeasonalESD": {"period": None, "window_size": 100, "max_anomalies": 0.1, "alpha": 0.05},
-    "SeasonalHybridESD": {"seasonality": 7, "hybrid": True, "random_state": 42},
-    "SmartSifter": {
-        "num_components": 10,
-        "learning_rate": 0.01,
-        "forgetting_factor": 0.99,
-        "random_state": 42,
-    },
-    "SpectralResidual": {"window_size": 100, "saliency_window": 3, "threshold": 3.0},
-    "StandardAbsoluteDeviation": {"window_size": 100, "threshold": 3.0},
-    "StreamKMPlusPlus": {"num_clusters": 5, "window_size": 1000, "random_state": 42},
-    "StreamingAutoregressiveDetector": {"window_size": 100, "order": 5, "random_state": 42},
-    "TEDA": {"threshold": 3.0},
-    "ThreshLEAP": {"window_size": 100, "threshold": 3.0, "random_state": 42},
-    "xStream": {"num_components": 10, "window_size": 100, "random_state": 42},
-    "ZeroShotEmbeddingDetector": {
-        "model_name": "all-MiniLM-L6-v2",
-        "window_size": 100,
-        "random_state": 42,
-    },
-    "DenStream": {
-        "decaying_factor": 0.05,
-        "epsilon": 1.5,
-        "beta": 0.5,
-        "mu": 3.0,
-        "init_samples": 50,
-        "stream_speed": 1,
-    },
-}
 
-# Drift meter parameter defaults
-DRIFT_DEFAULTS: dict[str, dict[str, Any]] = {
-    "ADWINMeter": {"delta": 0.002, "max_buckets": 5},
-    "DDMMeter": {"warning_level": 2.0, "drift_level": 3.0, "min_num_items": 30},
-    "EDDMMeter": {"warning_threshold": 0.95, "drift_threshold": 0.9, "min_num_errors": 30},
-    "FHDDMMeter": {"window_size": 100, "delta": 1e-6},
-    "FHDDMSMeter": {"short_window_size": 25, "long_window_size": 100, "delta": 1e-7},
-    "FHDDMSAddMeter": {"short_window_size": 25, "stack_size": 4, "delta": 1e-7},
-    "HDDMAMeter": {"drift_confidence": 0.001, "warning_confidence": 0.005, "two_sided": False},
-    "HDDMWMeter": {
-        "drift_confidence": 0.001,
-        "warning_confidence": 0.005,
-        "alpha": 0.05,
-        "two_sided": False,
-    },
-    "KSWINMeter": {"alpha": 0.0001, "window_size": 300, "stat_size": 30, "random_state": 42},
-    "PageHinkleyMeter": {"delta": 0.0, "threshold": 50.0, "min_instances": 30},
-    "CUSUMMeter": {"threshold": 5.0, "drift": 0.0},
-    "ExponentialMovingAverageMeter": {"alpha": 0.1},
-    "ExponentialMovingVarianceMeter": {"alpha": 0.1},
-    "KLLMeter": {"k": 256, "random_state": 42},
-    "OnlinePeriodicityMeter": {"max_period": 100, "min_period": 2, "threshold": 0.5},
-    "DDSketchMeter": {"alpha": 0.01, "max_bins": 1024},
-    "MedianMeter": {"alpha": 0.01, "max_bins": 1024},
-    "QuantileMeter": {"quantile": 0.5, "alpha": 0.01, "max_bins": 1024},
-    "RelativeErrorQuantileMeter": {"quantile": 0.5, "epsilon": 0.01},
-    "RunningStatistic": {},
-    "AbsStatistic": {},
-    "AverageMeter": {},
-    "CountMeter": {},
-    "MaxMeter": {},
-    "MinMeter": {},
-    "SumMeter": {},
-    "SumSquaresMeter": {},
-    "VarianceMeter": {},
-}
+def _default_kwargs(cls: type) -> dict[str, Any]:
+    """Defaults for a tool: a fixed seed when the class takes one, else the class defaults."""
+    return {"random_state": 42} if "random_state" in inspect.signature(cls).parameters else {}
 
 
 def _get_model_class(name: str) -> type:
@@ -415,8 +271,7 @@ def register_detector_tools(mcp: MCPServer) -> None:
             continue
         with contextlib.suppress(Exception):
             model_class = _get_model_class(name)
-            defaults = DETECTOR_DEFAULTS.get(name, {})
-            _create_detector_tool(mcp, name, model_class, defaults)
+            _create_detector_tool(mcp, name, model_class, _default_kwargs(model_class))
 
 
 def register_statistic_tools(mcp: MCPServer) -> None:
@@ -426,8 +281,7 @@ def register_statistic_tools(mcp: MCPServer) -> None:
             continue
         with contextlib.suppress(Exception):
             stat_class = _get_stat_class(name)
-            defaults = DRIFT_DEFAULTS.get(name, {})
-            _create_stat_tool(mcp, name, stat_class, defaults)
+            _create_stat_tool(mcp, name, stat_class, _default_kwargs(stat_class))
 
 
 def register_explainability_tools(mcp: MCPServer) -> None:
@@ -450,7 +304,7 @@ def register_explainability_tools(mcp: MCPServer) -> None:
         """
         try:
             model_class = _get_model_class(detector_name)
-            defaults = DETECTOR_DEFAULTS.get(detector_name, {})
+            defaults = _default_kwargs(model_class)
             kwargs = detector_kwargs or {}
             detector = _instantiate_with_defaults(model_class, kwargs, defaults)
 
@@ -511,7 +365,7 @@ def register_stream_tool(mcp: MCPServer) -> None:
         """
         try:
             model_class = _get_model_class(detector_name)
-            det_defaults = DETECTOR_DEFAULTS.get(detector_name, {})
+            det_defaults = _default_kwargs(model_class)
             detector = _instantiate_with_defaults(model_class, detector_kwargs or {}, det_defaults)
 
             X = np.array(data, dtype=np.float64)
@@ -520,25 +374,10 @@ def register_stream_tool(mcp: MCPServer) -> None:
 
             calibrator = None
             if calibrator_name:
-                from pysad.transform.probability_calibration import (
-                    AnomalyLikelihoodProbabilityCalibrator,
-                    ConformalProbabilityCalibrator,
-                    ConformalTSFMCalibrator,
-                    GaussianTailProbabilityCalibrator,
-                    GroupConditionalConformalCalibrator,
-                    SPOTProbabilityCalibrator,
-                )
+                import pysad.transform.probability_calibration as calibration
 
-                calibrators = {
-                    "ConformalProbabilityCalibrator": ConformalProbabilityCalibrator,
-                    "SPOTProbabilityCalibrator": SPOTProbabilityCalibrator,
-                    "ConformalTSFMCalibrator": ConformalTSFMCalibrator,
-                    "GaussianTailProbabilityCalibrator": GaussianTailProbabilityCalibrator,
-                    "AnomalyLikelihoodProbabilityCalibrator": AnomalyLikelihoodProbabilityCalibrator,
-                    "GroupConditionalConformalCalibrator": GroupConditionalConformalCalibrator,
-                }
-                if calibrator_name in calibrators:
-                    calibrator = calibrators[calibrator_name](**(calibrator_kwargs or {}))
+                if calibrator_name in calibration.__all__:
+                    calibrator = getattr(calibration, calibrator_name)(**(calibrator_kwargs or {}))
 
             results = []
             for x in X:

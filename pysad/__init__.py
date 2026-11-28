@@ -3,36 +3,16 @@ An open-source python framework for anomaly detection on streaming multivariate 
 """
 
 import importlib
+import pkgutil
 from typing import Any
 
 from .version import __version__
 
-_SUBPACKAGES = frozenset(
-    {
-        "agent",
-        "core",
-        "evaluation",
-        "explainability",
-        "models",
-        "mcp",
-        "statistics",
-        "transform",
-        "utils",
-    }
-)
+# Every subpackage is discovered on disk and imported on first access.
+_SUBPACKAGES = frozenset(m.name for m in pkgutil.iter_modules(__path__) if m.ispkg)
 
-__all__ = [
-    "__version__",
-    "agent",
-    "core",
-    "evaluation",
-    "explainability",
-    "models",
-    "mcp",
-    "statistics",
-    "transform",
-    "utils",
-]
+__all__ = ["__version__"]
+__all__.extend(sorted(_SUBPACKAGES))
 
 
 def __getattr__(name: str) -> Any:

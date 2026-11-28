@@ -11,9 +11,11 @@ from typing import Any
 from .terminal import (
     TerminalConfig,
     TerminalDashboard,
+    calibrator_window_kwargs,
     compute_conformal_bounds,
     compute_feature_bounds,
     create_data_stream,
+    detector_needs_bounds,
     get_calibrator,
     get_detector,
 )
@@ -230,16 +232,6 @@ Examples:
     return parser
 
 
-# Calibrators that support window_size parameter
-_CALIBRATORS_WITH_WINDOW = {
-    "conformal",
-    "conformal_tsfm",
-    "gaussian_tail",
-    "anomaly_likelihood",
-    "group_conditional_conformal",
-}
-
-
 def run_terminal_dashboard(args: argparse.Namespace) -> int:
     """Run the terminal dashboard."""
     import json
@@ -253,9 +245,9 @@ def run_terminal_dashboard(args: argparse.Namespace) -> int:
         detector_kwargs["random_state"] = args.detector_seed
 
     # Add window_size to calibrator kwargs if supported and not provided
-    calibrator_name = args.calibrator.lower().replace("-", "_")
-    if calibrator_name in _CALIBRATORS_WITH_WINDOW and "window_size" not in calibrator_kwargs:
-        calibrator_kwargs["window_size"] = args.calibrator_window
+    calibrator_kwargs = calibrator_window_kwargs(
+        args.calibrator, args.calibrator_window, calibrator_kwargs
+    )
 
     # Prepare CSV kwargs
     csv_kwargs = {}
@@ -269,7 +261,7 @@ def run_terminal_dashboard(args: argparse.Namespace) -> int:
     # Compute feature bounds for detectors that need them
     feature_mins = None
     feature_maxes = None
-    if args.detector.lower().replace("-", "_") in ("half_space_trees", "rs_hash"):
+    if detector_needs_bounds(args.detector):
         feature_mins, feature_maxes = compute_feature_bounds(
             args.source,
             max_points=args.max_points,
@@ -399,9 +391,9 @@ def run_json_output(args: argparse.Namespace) -> int:
     if "random_state" not in detector_kwargs:
         detector_kwargs["random_state"] = args.detector_seed
 
-    calibrator_name = args.calibrator.lower().replace("-", "_")
-    if calibrator_name in _CALIBRATORS_WITH_WINDOW and "window_size" not in calibrator_kwargs:
-        calibrator_kwargs["window_size"] = args.calibrator_window
+    calibrator_kwargs = calibrator_window_kwargs(
+        args.calibrator, args.calibrator_window, calibrator_kwargs
+    )
 
     # Prepare CSV kwargs
     csv_kwargs = {}
@@ -415,7 +407,7 @@ def run_json_output(args: argparse.Namespace) -> int:
     # Compute feature bounds for detectors that need them
     feature_mins = None
     feature_maxes = None
-    if args.detector.lower().replace("-", "_") in ("half_space_trees", "rs_hash"):
+    if detector_needs_bounds(args.detector):
         feature_mins, feature_maxes = compute_feature_bounds(
             args.source,
             max_points=args.max_points,

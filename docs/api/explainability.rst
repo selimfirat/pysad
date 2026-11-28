@@ -10,5 +10,3 @@ including TreeSHAP for tree ensembles.
    :nosignatures:
    :toctree: ../generated
 
-   treeshap_ensemble
-   treeshap_ensemble_weighted

@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import importlib
+import inspect
 import json
 import os
 from dataclasses import dataclass, field
@@ -31,6 +32,7 @@ from numpy.typing import NDArray
 from pysad.mcp.tools import register_all_tools
 from pysad.models import __all__ as MODEL_NAMES
 from pysad.utils import ArrayStreamer, CSVStreamer, Data, generate_stream
+from pysad.utils._naming import calibrator_alias, snake_case
 
 _CALIBRATION_MODULE = "pysad.transform.probability_calibration"
 _BUNDLED_STREAM_SOURCES: dict[str, tuple[str, bool]] = {
@@ -41,94 +43,8 @@ _BUNDLED_STREAM_SOURCES: dict[str, tuple[str, bool]] = {
 
 
 def _class_name_to_key(name: str) -> str:
-    """Convert a class name to a user-facing snake_case key.
-
-    Handles common acronyms (LODA, RS, KNN, etc.) as single words.
-    """
-    # Known acronyms that should stay together
-    acronyms = {
-        "LODA": "loda",
-        "RS": "rs",
-        "KNN": "knn",
-        "CAD": "cad",
-        "ESD": "esd",
-        "HTM": "htm",
-        "IDKS": "idks",
-        "KELOS": "kelos",
-        "MCOD": "mcod",
-        "MIDAS": "midas",
-        "NETS": "nets",
-        "OESNN": "oesnn",
-        "UAD": "uad",
-        "PCB": "pcb",
-        "PEWMA": "pewma",
-        "TEDA": "teda",
-        "SAND": "sand",
-        "SDO": "sdo",
-        "DILOF": "dilof",
-        "DAMP": "damp",
-        "CPOD": "cpod",
-        "D3": "d3",
-        "ABSAD": "absad",
-        "ADeMS": "adems",
-        "AnyOut": "anyout",
-        "EXPoSE": "expose",
-        "FluxEV": "fluxev",
-        "FRAHST": "frahst",
-        "GNGA": "gnga",
-        "IForestASD": "iforestasd",
-        "IncrementalLOF": "incrementallof",
-        "Inqmad": "inqmad",
-        "KitNet": "kitnet",
-        "MiLOF": "milof",
-        "MStream": "mstream",
-        "MemStream": "memstream",
-        "NullModel": "nullmodel",
-        "PerfectModel": "perfectmodel",
-        "RandomModel": "randommodel",
-        "ZeroShotEmbeddingDetector": "zeroshotembeddingdetector",
-        "StreamingAutoregressiveDetector": "streamingautoregressivedetector",
-        "StreamKMPlusPlus": "streamkmplusplus",
-        "StandardAbsoluteDeviation": "standardabsolutedeviation",
-        "MedianAbsoluteDeviation": "medianabsolutedeviation",
-        "LocalOutlierProbability": "localoutlierprobability",
-        "RobustRandomCutForest": "robustrandomcutforest",
-        "OnlineIsolationForest": "onlineisolationforest",
-        "OnlineOneClassSVM": "onlineoneclasssvm",
-        "HalfSpaceTrees": "halfspacetrees",
-        "SmartSifter": "smartsifter",
-        "SeasonalHybridESD": "seasonalhybrid_esd",
-        "xStream": "xstream",
-        "RSForest": "rsforest",
-        "RSHash": "rshash",
-        "RelativeEntropy": "relativeentropy",
-        "LocalPolynomialDetector": "localpolynomialdetector",
-        "MatrixProfile": "matrixprofile",
-        "ChangeFinder": "changefinder",
-        "CostSensitiveStreamModel": "costsensitivestreammodel",
-        "ApproxStorm": "approxstorm",
-        "ExactStorm": "exactstorm",
-        "DriftAdaptiveDetector": "driftadaptivedetector",
-        "FeedbackHST": "feedbackhst",
-        "HoltWinters": "holtwinters",
-        "SpectralResidual": "spectralresidual",
-        "ThreshLEAP": "threshleap",
-        "DenStream": "denstream",
-    }
-    if name in acronyms:
-        return acronyms[name]
-
-    # Default conversion: insert underscore before uppercase letters
-    # but handle consecutive uppercase as a single word
-    result = []
-    for i, c in enumerate(name):
-        if c.isupper():
-            if i > 0 and (name[i - 1].islower() or (i + 1 < len(name) and name[i + 1].islower())):
-                result.append("_")
-            result.append(c.lower())
-        else:
-            result.append(c)
-    return "".join(result)
+    """Convert a class name to its user-facing key, the lowercased class name."""
+    return name.lower()
 
 
 @dataclass
@@ -355,20 +271,10 @@ async def initialize_calibrator(
     await _log(ctx, f"Initializing calibrator: {calibrator_name}")
 
     cal_mod = importlib.import_module(_CALIBRATION_MODULE)
-    calibrators: dict[str, tuple[str, str]] = {
-        "conformal": (_CALIBRATION_MODULE, "ConformalProbabilityCalibrator"),
-        "spot": (_CALIBRATION_MODULE, "SPOTProbabilityCalibrator"),
-        "conformal_tsfm": (_CALIBRATION_MODULE, "ConformalTSFMCalibrator"),
-        "gaussian_tail": (_CALIBRATION_MODULE, "GaussianTailProbabilityCalibrator"),
-        "anomaly_likelihood": (_CALIBRATION_MODULE, "AnomalyLikelihoodProbabilityCalibrator"),
-        "group_conditional_conformal": (
-            _CALIBRATION_MODULE,
-            "GroupConditionalConformalCalibrator",
-        ),
-    }
+    calibrators: dict[str, tuple[str, str]] = {}
     for cls_name in getattr(cal_mod, "__all__", ()):
-        calibrators.setdefault(cls_name.lower(), (_CALIBRATION_MODULE, cls_name))
-        calibrators.setdefault(_class_name_to_key(cls_name), (_CALIBRATION_MODULE, cls_name))
+        for key in (calibrator_alias(cls_name), cls_name.lower(), snake_case(cls_name)):
+            calibrators.setdefault(key, (_CALIBRATION_MODULE, cls_name))
 
     name_lower = calibrator_name.lower().replace("-", "_")
     if name_lower not in calibrators:
@@ -379,19 +285,14 @@ async def initialize_calibrator(
 
     try:
         kwargs = json.loads(calibrator_kwargs)
-        calibrators_with_window = {
-            "conformal",
-            "conformal_tsfm",
-            "gaussian_tail",
-            "anomaly_likelihood",
-            "group_conditional_conformal",
-        }
-        if name_lower in calibrators_with_window and "window_size" not in kwargs:
-            kwargs["window_size"] = window_size
-
         module_name, class_name = calibrators[name_lower]
         module = __import__(module_name, fromlist=[class_name])
         calibrator_class = getattr(module, class_name)
+        if (
+            "window_size" in inspect.signature(calibrator_class).parameters
+            and "window_size" not in kwargs
+        ):
+            kwargs["window_size"] = window_size
 
         state.calibrator = calibrator_class(**kwargs)
         state.calibrator_name = class_name
@@ -734,28 +635,12 @@ async def list_calibrators(ctx: Context[Any, Any] | None = None) -> dict[str, An
         Dictionary with list of available calibrators and their descriptions.
     """
     cal_mod = importlib.import_module(_CALIBRATION_MODULE)
-    calibrators = {
-        "conformal": "Conformal prediction calibrator (Vovk et al., 2005)",
-        "spot": "SPOT extreme value theory calibrator (Ren et al., 2019)",
-        "conformal_tsfm": "Conformal time series forecasting calibrator",
-        "gaussian_tail": "Gaussian tail probability calibrator",
-        "anomaly_likelihood": "Anomaly likelihood calibrator (Numenta)",
-        "group_conditional_conformal": "Group-conditional conformal calibrator",
-    }
-    known_classes = {
-        "ConformalProbabilityCalibrator",
-        "SPOTProbabilityCalibrator",
-        "ConformalTSFMCalibrator",
-        "GaussianTailProbabilityCalibrator",
-        "AnomalyLikelihoodProbabilityCalibrator",
-        "GroupConditionalConformalCalibrator",
-    }
+    calibrators: dict[str, str] = {}
     for cls_name in getattr(cal_mod, "__all__", ()):
-        if cls_name in known_classes:
-            continue
-        cls = getattr(cal_mod, cls_name, None)
-        doc = (getattr(cls, "__doc__", None) or "").strip().splitlines()
-        calibrators[_class_name_to_key(cls_name)] = (
+        doc = (
+            (getattr(getattr(cal_mod, cls_name, None), "__doc__", None) or "").strip().splitlines()
+        )
+        calibrators[calibrator_alias(cls_name)] = (
             doc[0] if doc else f"{cls_name} probability calibrator"
         )
 

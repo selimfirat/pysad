@@ -12,9 +12,11 @@ from typing import Any
 from urllib.parse import urlparse
 
 from .terminal import (
+    calibrator_window_kwargs,
     compute_conformal_bounds,
     compute_feature_bounds,
     create_data_stream,
+    detector_needs_bounds,
     get_calibrator,
     get_detector,
 )
@@ -667,15 +669,6 @@ def broadcast(data: dict[str, Any]) -> None:
             pass
 
 
-_CALIBRATORS_WITH_WINDOW = {
-    "conformal",
-    "conformal_tsfm",
-    "gaussian_tail",
-    "anomaly_likelihood",
-    "group_conditional_conformal",
-}
-
-
 def stream_worker(args: Any) -> None:
     """Background worker that streams data and broadcasts updates."""
     import json
@@ -686,9 +679,9 @@ def stream_worker(args: Any) -> None:
     if "random_state" not in detector_kwargs:
         detector_kwargs["random_state"] = args.detector_seed
 
-    calibrator_name = args.calibrator.lower().replace("-", "_")
-    if calibrator_name in _CALIBRATORS_WITH_WINDOW and "window_size" not in calibrator_kwargs:
-        calibrator_kwargs["window_size"] = args.calibrator_window
+    calibrator_kwargs = calibrator_window_kwargs(
+        args.calibrator, args.calibrator_window, calibrator_kwargs
+    )
 
     # Prepare CSV kwargs
     csv_kwargs = {}
@@ -702,7 +695,7 @@ def stream_worker(args: Any) -> None:
     # Compute feature bounds for detectors that need them
     feature_mins = None
     feature_maxes = None
-    if args.detector.lower().replace("-", "_") in ("half_space_trees", "rs_hash"):
+    if detector_needs_bounds(args.detector):
         feature_mins, feature_maxes = compute_feature_bounds(
             args.source,
             max_points=args.max_points,

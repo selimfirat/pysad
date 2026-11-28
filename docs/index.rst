@@ -37,7 +37,7 @@ PySAD
          :alt: Median throughput
 
       .. image:: https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fselimfirat%2Fpysad%2Fmaster%2Fdocs%2F_static%2Fmemory.json&style=flat-square&labelColor=0d1b22
-         :target: benchmarks/multivariate.html#memory-stability
+         :target: https://selimfirat-pysad-benchmark.static.hf.space/?tab=compare
          :alt: Maximum traced memory growth in three measured detectors
 
       .. image:: https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fselimfirat%2Fpysad%2Fmaster%2Fdocs%2F_static%2Funivariate_detectors.json&style=flat-square&labelColor=0d1b22
@@ -53,13 +53,17 @@ PySAD
 
    .. container:: actions
 
-      .. image:: https://img.shields.io/badge/Hugging%20Face-Open%20in%20Spaces-00757a?style=flat-square&logo=huggingface&logoColor=white&labelColor=0d1b22
+      .. image:: https://img.shields.io/badge/Hugging%20Face-Playground-00757a?style=flat-square&logo=huggingface&logoColor=white&labelColor=0d1b22
          :target: https://huggingface.co/spaces/selimfirat/pysad-playground
-         :alt: Open in Hugging Face Spaces
+         :alt: Open Playground in Hugging Face Spaces
 
-      .. image:: https://img.shields.io/badge/JupyterLite-Live%20Demo-00757a?style=flat-square&logo=jupyter&logoColor=white&labelColor=0d1b22
-         :target: https://selimfirat.github.io/pysad/lab/index.html?path=nyc_taxi_alerts.ipynb
-         :alt: Open in JupyterLite
+      .. image:: https://img.shields.io/badge/Hugging%20Face-Benchmarks%20%26%20Selector-00757a?style=flat-square&logo=huggingface&logoColor=white&labelColor=0d1b22
+         :target: https://huggingface.co/spaces/selimfirat/pysad-benchmark
+         :alt: Open Benchmarks and Detector Selector Space
+
+      .. image:: https://img.shields.io/badge/JupyterLite-Notebooks-00757a?style=flat-square&logo=jupyter&logoColor=white&labelColor=0d1b22
+         :target: https://selimfirat-pysad-playground.static.hf.space/notebooks/lab/index.html?path=nyc_taxi_alerts.ipynb
+         :alt: Open Notebooks in JupyterLite
 
       .. image:: https://img.shields.io/badge/Colab-Open%20Notebook-00757a?style=flat-square&logo=googlecolab&logoColor=white&labelColor=0d1b22
          :target: https://colab.research.google.com/github/selimfirat/pysad/blob/master/examples/quickstart.ipynb
@@ -194,7 +198,7 @@ Streaming detectors update as points arrive. They can process an ongoing stream 
 
       :doc:`Benchmarks <benchmark>`
 
-      Mean AUROC and time per point for all multivariate detectors across |num_datasets| labeled datasets.
+      Links to interactive prequential tables across |num_datasets| ODDS datasets, drift streams, NAB, UCR, and cross-library baselines, plus the evaluation methodology and runner docs.
 
    .. container:: card
 

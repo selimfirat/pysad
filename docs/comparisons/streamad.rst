@@ -61,26 +61,13 @@ Both libraries have Half-Space Trees, LODA, RS-Hash, the robust random cut fores
 Results
 -------
 
-The table compares the multivariate detectors of PySAD with the multivariate detectors of StreamAD. Each detector runs once on each of the |num_datasets| ODDS datasets of the :doc:`benchmark <../benchmark>`, with the same points and seed 0.
+All detectors run on the |num_datasets| shuffled ODDS datasets of the :doc:`benchmark <../benchmark>` with global NumPy seed 0, scoring each point before fitting (where ``score_first=True`` is supported; ``OCSVMDetector`` and ``RrcfDetector`` learn first and return 0 during the 50-point warm-up) and excluding the first 256 points from metrics. StreamAD's ``HSTreeDetector``, ``RShashDetector``, and ``xStreamDetector`` return mass or counts (higher for normal points), producing AUROC below 0.5 under higher-is-anomalous evaluation. View the sortable table and scatter plot on the `PySAD vs StreamAD tab <https://selimfirat-pysad-benchmark.static.hf.space/?tab=compare&suite=streamad>`_; the underlying CSV is ``benchmarks/results/comparison_streamad.csv``.
 
-Each detector scores each point before it learns from the point, as :doc:`../benchmarks/methodology` describes. The metrics leave out the scores of the warm-up points, the first 256 points of a stream. The PySAD detectors use the settings of the benchmark. The StreamAD detectors use their default parameters, with ``score_first=True``. ``OCSVMDetector`` and ``RrcfDetector`` fail with ``score_first=True``, so they use the default, which learns from each point before it scores the point. The StreamAD detectors take no seed. They draw from NumPy's global random state, which the comparison seeds with 0. A StreamAD detector gives no score until its first window of 50 points is full. The comparison uses the score 0 for these points.
-
-The table has one row for each detector, from the best mean rank to the worst. The ranks compare only the detectors in this table. The columns are the ones of the summary of :doc:`../benchmarks/multivariate`, plus a Mean AUPR column, and the best value of each column is in bold. The names of the PySAD detectors link to their documentation, and the names of the other detectors start with their module. The last column gives the version of the library that gave the results. For PySAD, the version also gives the commit of the run, because the run uses the code of the repository.
-
-.. csv-table::
-   :file: ../benchmark/comparison_streamad.csv
-   :header-rows: 1
-   :class: benchmark-table best-columns
-
-All the runs used one computer, so compare the times only with each other.
-
-StreamAD's ``HSTreeDetector`` returns the mass of a point, as in the paper of Half-Space Trees, and ``RShashDetector`` and ``xStreamDetector`` return counts or frequencies. All three are higher for normal points, so these detectors get an AUROC below 0.5.
-
-To run this comparison, install the ``compare-numpy1`` dependency group, which needs Python 3.11 or older. The ``accumulation-tree`` package, which StreamAD needs, has no wheels, so you also need a C compiler. Then run the script from the root of the repository:
+To regenerate the tables locally (Python 3.11 or older, C compiler required for ``accumulation-tree``):
 
 .. code-block:: console
 
    $ pip install -e . --group compare-numpy1
    $ python benchmarks/compare.py
 
-The script writes ``docs/benchmark/comparison_streamad.csv`` and ``docs/benchmark/comparison_alibi_detect.csv``.
+This writes ``benchmarks/results/comparison_streamad.csv`` and ``benchmarks/results/comparison_alibi_detect.csv``.

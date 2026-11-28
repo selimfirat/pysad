@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import inspect
 import io
 import json
 import time
@@ -14,6 +15,8 @@ from typing import Any
 
 import numpy as np
 
+import pysad.models
+import pysad.transform.probability_calibration as prob_cal
 from pysad.core.base_model import BaseModel
 from pysad.core.base_postprocessor import BasePostprocessor
 from pysad.evaluation import AUPRMetric, AUROCMetric, PrecisionMetric, RecallMetric
@@ -71,7 +74,48 @@ DETECTOR_CHOICES = [
     "KNNCAD",
     "SeasonalHybridESD",
 ]
-_SUPPORTED_DETECTORS = set(DETECTOR_CHOICES) | {"MedianAbsoluteDeviation", "xStream"}
+
+
+def discover_detectors() -> list[dict[str, Any]]:
+    """Auto-discover all streaming detectors compatible with tabular/series playground streams."""
+    items: list[dict[str, Any]] = []
+    for name in getattr(pysad.models, "__all__", ()):
+        cls = getattr(pysad.models, name, None)
+        if cls is None or not getattr(cls, "_is_detector", True):
+            continue
+        kind = cls._effective_input_kind()
+        if kind == "edge":
+            continue
+        req = set(cls._required_init_params()) if hasattr(cls, "_required_init_params") else set()
+        if "semantic_anchors" in req:
+            continue
+        doc = inspect.getdoc(cls) or f"{name} streaming anomaly detector"
+        items.append(
+            {
+                "name": name,
+                "input_kind": kind,
+                "has_explain": hasattr(cls, "explain_partial"),
+                "summary": doc.splitlines()[0].rstrip("."),
+            }
+        )
+    return items
+
+
+def discover_calibrators() -> list[str]:
+    """Auto-discover all probability calibrator classes exported by PySAD."""
+    return list(getattr(prob_cal, "__all__", ()))
+
+
+_DISCOVERED_DETECTORS = discover_detectors()
+ALL_DETECTOR_CHOICES = [item["name"] for item in _DISCOVERED_DETECTORS]
+_SUPPORTED_DETECTORS = (
+    set(DETECTOR_CHOICES)
+    | set(ALL_DETECTOR_CHOICES)
+    | {
+        "MedianAbsoluteDeviation",
+        "xStream",
+    }
+)
 DEFAULT_DETECTORS = ["LocalOutlierProbability", "RSHash", "LODA"]
 
 _LABEL_COLUMN_NAMES = {"label", "labels", "anomaly", "is_anomaly", "class", "target", "y"}
@@ -565,7 +609,56 @@ def _make_detector(
             "MedianAbsoluteDeviation",
             feat_idx,
         )
-    raise ValueError(f"Unsupported detector: {name!r}")
+
+    cls = getattr(pysad.models, name, None)
+    if cls is None or not getattr(cls, "_is_detector", True):
+        raise ValueError(f"Unsupported detector: {name!r}")
+
+    kind = cls._effective_input_kind()
+    req = set(cls._required_init_params()) if hasattr(cls, "_required_init_params") else set()
+    sig = inspect.signature(cls.__init__)
+    feat_idx: int | None = None
+    if kind in ("univariate", "timestamped"):
+        feat_idx = 0 if is_uni else primary_feature_idx
+
+    prefix = X[: max(10, warmup)]
+    prefix_1d = prefix[:, feat_idx : feat_idx + 1] if feat_idx is not None else prefix
+    mins, maxes = _safe_feature_bounds(prefix_1d)
+    kwargs: dict[str, Any] = {}
+    if "feature_mins" in req:
+        kwargs["feature_mins"] = mins
+    if "feature_maxes" in req:
+        kwargs["feature_maxes"] = maxes
+    if "min_val" in req:
+        kwargs["min_val"] = float(mins.min())
+    if "max_val" in req:
+        kwargs["max_val"] = float(maxes.max())
+    if "initial_X" in req:
+        init_len = min(len(X), max(15, min(60, warmup)))
+        kwargs["initial_X"] = X[:init_len]
+    if "input_shape" in req:
+        kwargs["input_shape"] = int(X.shape[1]) if feat_idx is None else 1
+    if "period" in req or "period" in sig.parameters:
+        kwargs["period"] = max(4, min(seasonal_period, max(4, len(X) // 6)))
+    if "probationary_period" in req:
+        kwargs["probationary_period"] = max(50, min(warmup, len(X) // 3))
+    if "window_length" in req:
+        kwargs["window_length"] = min(24, max(8, len(X) // 12))
+    if "subsequence_length" in req:
+        kwargs["subsequence_length"] = 10
+    if "window_size" in sig.parameters and name in ("SeasonalESD", "SeasonalHybridESD"):
+        period_val = kwargs["period"]
+        kwargs["window_size"] = min(len(X) - 1, max(2 * period_val + 2, 4 * period_val))
+    elif "window_size" in req:
+        kwargs["window_size"] = min(200, max(50, warmup))
+    if name == "SAND" and "batch_size" in sig.parameters:
+        kwargs["batch_size"] = min(256, max(32, warmup))
+    if name == "MStream" and "log_transform" in sig.parameters and float(X.min()) <= -1.0:
+        kwargs["log_transform"] = False
+    if "random_state" in sig.parameters:
+        kwargs["random_state"] = 0
+
+    return cls(**kwargs), name, feat_idx
 
 
 def _make_calibrator(
@@ -590,6 +683,17 @@ def _make_calibrator(
             depth=0,
             max_peaks=500,
         )
+    cal_cls = getattr(prob_cal, calibrator_name, None)
+    if cal_cls is not None and issubclass(cal_cls, BasePostprocessor):
+        if calibrator_name == "SPOTProbabilityCalibrator":
+            return _make_calibrator(
+                CALIBRATOR_SPOT, calibrator_window, threshold, warmup, num_points
+            )
+        sig = inspect.signature(cal_cls.__init__)
+        kw: dict[str, Any] = {}
+        if "window_size" in sig.parameters:
+            kw["window_size"] = int(max(20, calibrator_window))
+        return cal_cls(**kw)
     raise ValueError(f"Unsupported calibrator: {calibrator_name!r}")
 
 
@@ -696,13 +800,23 @@ def generate_pipeline_code(
     if calibrator_name == CALIBRATOR_CONFORMAL:
         cal_cls = "ConformalProbabilityCalibrator"
         cal_init = f"ConformalProbabilityCalibrator(window_size={int(calibrator_window)})"
-    else:
+    elif calibrator_name in (CALIBRATOR_SPOT, "SPOTProbabilityCalibrator"):
         cal_cls = "SPOTProbabilityCalibrator"
         level = min(0.95, max(0.80, threshold - 0.02))
         q = max(1e-4, min(1.0 - level - 1e-4, 1.0 - threshold))
         cal_init = (
             f"SPOTProbabilityCalibrator(q={q:.4g}, num_init={int(warmup)}, level={level:.2f})"
         )
+    else:
+        cal_cls = calibrator_name
+        cal_type = getattr(prob_cal, cal_cls, None)
+        if (
+            cal_type is not None
+            and "window_size" in inspect.signature(cal_type.__init__).parameters
+        ):
+            cal_init = f"{cal_cls}(window_size={int(calibrator_window)})"
+        else:
+            cal_init = f"{cal_cls}()"
     imports.append(f"from pysad.transform.probability_calibration import {cal_cls}")
     if stream_name in (STREAM_NYC_TAXI, STREAM_ARRHYTHMIA, STREAM_CREDITCARD):
         imports.append("from pysad.utils import ArrayStreamer, Data")
@@ -742,14 +856,56 @@ def generate_pipeline_code(
     elif primary == "KNNCAD":
         model_expr = f"KNNCAD(probationary_period={warmup})"
     else:
-        model_expr = f"{primary}(random_state=0)"
+        cls = getattr(pysad.models, primary, None)
+        req = (
+            set(cls._required_init_params())
+            if cls and hasattr(cls, "_required_init_params")
+            else set()
+        )
+        sig = inspect.signature(cls.__init__) if cls else None
+        args: list[str] = []
+        if "feature_mins" in req:
+            args.append(f"feature_mins=X[:{warmup}].min(axis=0)")
+        if "feature_maxes" in req:
+            args.append(f"feature_maxes=X[:{warmup}].max(axis=0)")
+        if "min_val" in req:
+            args.append(f"min_val=float(X[:{warmup}].min())")
+        if "max_val" in req:
+            args.append(f"max_val=float(X[:{warmup}].max())")
+        if "initial_X" in req:
+            args.append(f"initial_X=X[:{min(60, warmup)}]")
+        if "input_shape" in req:
+            args.append("input_shape=X.shape[1]")
+        if "period" in req or (sig is not None and "period" in sig.parameters):
+            args.append("period=24")
+        if "probationary_period" in req:
+            args.append(f"probationary_period={max(50, warmup)}")
+        if "window_length" in req:
+            args.append("window_length=24")
+        if "subsequence_length" in req:
+            args.append("subsequence_length=10")
+        if sig is not None and "random_state" in sig.parameters:
+            args.append("random_state=0")
+        model_expr = f"{primary}({', '.join(args)})"
 
     explain_block = ""
-    if primary == "LODA":
+    primary_cls = getattr(pysad.models, primary, None)
+    if primary == "LODA" or (primary_cls is not None and hasattr(primary_cls, "explain_partial")):
         explain_block = (
             "\n        # Rank features contributing to this alert\n"
             "        top = pipeline.model.explain_partial(x).argsort()[::-1][:3]"
         )
+
+    is_timestamped = (
+        primary_cls is not None and primary_cls._effective_input_kind() == "timestamped"
+    )
+    is_uni = primary_cls is not None and primary_cls._effective_input_kind() == "univariate"
+    if is_timestamped:
+        loop_input = "np.array([float(t * 1800), float(x[0])])"
+    elif is_uni:
+        loop_input = "x[:1]"
+    else:
+        loop_input = "x"
 
     comparison_note = (
         [f"# Also compared in playground: {', '.join(detectors[1:])}"] if len(detectors) > 1 else []
@@ -763,7 +919,7 @@ def generate_pipeline_code(
         "alerts = []",
         "",
         "for t, x in enumerate(ArrayStreamer().iter(X)):",
-        "    score = pipeline.fit_score_partial(x)",
+        f"    score = pipeline.fit_score_partial({loop_input})",
         f"    if t >= {warmup} and score >= {threshold:.3f}:",
         f"        alerts.append(t){explain_block}",
     ]
@@ -842,7 +998,7 @@ class LiveSession:
             x = self.stream.X[self.step]
             scores = []
             for model, calibrator, feature_idx in self.models:
-                sample = x if feature_idx is None else x[feature_idx : feature_idx + 1]
+                sample = _format_detector_input(model, x, step=self.step, feature_idx=feature_idx)
                 raw = float(model.fit_score_partial(sample))
                 scores.append(float(calibrator.fit_transform_partial(raw)))
             points.append(
@@ -918,11 +1074,7 @@ def run_playground(
 
         total_model_sec = 0.0
         for t in range(n):
-            x_in = (
-                stream.X[t, uni_feat_idx : uni_feat_idx + 1]
-                if uni_feat_idx is not None
-                else stream.X[t]
-            )
+            x_in = _format_detector_input(model, stream.X[t], step=t, feature_idx=uni_feat_idx)
             if (
                 isinstance(model, LODA)
                 and target_inspect_step is not None
@@ -1110,6 +1262,40 @@ def run_playground_json(
         },
     }
     return json.dumps(payload)
+
+
+def _format_detector_input(
+    model: BaseModel, x: np.ndarray, *, step: int, feature_idx: int | None
+) -> np.ndarray:
+    """Adapt feature vector `x` for univariate or timestamped detectors when needed."""
+    if feature_idx is None:
+        return x
+    if model._effective_input_kind() == "timestamped":
+        return np.array([float(step * 1800), float(x[feature_idx])], dtype=np.float64)
+    return x[feature_idx : feature_idx + 1]
+
+
+def build_manifest_json(wheel_name: str, benchmark_dir: Path | None = None) -> str:
+    """Build manifest.json with wheel path and auto-discovered detectors/calibrators."""
+    summary_ranks: dict[str, int] = {}
+    if benchmark_dir is not None and (benchmark_dir / "summary.csv").is_file():
+        with (benchmark_dir / "summary.csv").open(encoding="utf-8", newline="") as f:
+            for rank_idx, row in enumerate(csv.DictReader(f), start=1):
+                raw_det = row.get("Detector", "")
+                if "~pysad.models." in raw_det:
+                    det_name = raw_det.split("~pysad.models.")[-1].rstrip("`").strip()
+                    summary_ranks[det_name] = rank_idx
+
+    detectors = sorted(
+        _DISCOVERED_DETECTORS,
+        key=lambda d: (summary_ranks.get(d["name"], 999), d["name"]),
+    )
+    payload = {
+        "wheel": wheel_name,
+        "detectors": detectors,
+        "calibrators": discover_calibrators(),
+    }
+    return json.dumps(payload, separators=(",", ":"))
 
 
 def build_initial_snapshot_json() -> str:

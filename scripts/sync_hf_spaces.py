@@ -1,0 +1,346 @@
+"""Stage and deploy all PySAD Hugging Face Spaces from a single source of truth."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+_STATIC_SPACES = ("benchmark", "playground")
+
+SPACE_REPOS: dict[str, dict[str, str]] = {
+    "benchmark": {
+        "repo_id": "selimfirat/pysad-benchmark",
+        "sdk": "static",
+    },
+    "playground": {
+        "repo_id": "selimfirat/pysad-playground",
+        "sdk": "static",
+    },
+    "studio": {
+        "repo_id": "selimfirat/pysad-studio",
+        "sdk": "gradio",
+    },
+    "live": {
+        "repo_id": "selimfirat/pysad-live",
+        "sdk": "docker",
+    },
+    "mcp": {
+        "repo_id": "selimfirat/pysad-mcp",
+        "sdk": "docker",
+    },
+}
+
+
+def _copy_shared_data(dest_data: Path) -> None:
+    """Copy bundled NAB and Arrhythmia datasets needed by offline/runtime demos."""
+    nab_dest = dest_data / "nab"
+    nab_dest.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(REPO_ROOT / "examples" / "data" / "nab", nab_dest, dirs_exist_ok=True)
+    shutil.copy2(REPO_ROOT / "examples" / "data" / "arrhythmia.mat", dest_data / "arrhythmia.mat")
+
+
+def _build_wheel(out_dir: Path) -> Path:
+    """Build the PySAD wheel once into `out_dir` and return its Path."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    uv_exe = shutil.which("uv")
+    if uv_exe:
+        subprocess.run(
+            [uv_exe, "build", "--wheel", "--out-dir", str(out_dir)],
+            cwd=REPO_ROOT,
+            check=True,
+        )
+    else:
+        subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "pip",
+                "wheel",
+                "--no-deps",
+                "--no-build-isolation",
+                "--wheel-dir",
+                str(out_dir),
+                str(REPO_ROOT),
+            ],
+            cwd=REPO_ROOT,
+            check=True,
+        )
+    wheels = sorted(out_dir.glob("pysad-*.whl"))
+    if not wheels:
+        raise RuntimeError(f"No pysad wheel generated in {out_dir}")
+    return wheels[-1]
+
+
+def stage_benchmark(stage_dir: Path) -> Path:
+    """Stage the static Benchmark, Detector Selector & Datasets Space."""
+    out = stage_dir / "benchmark"
+    out.mkdir(parents=True, exist_ok=True)
+    src = REPO_ROOT / "spaces" / "benchmark"
+    shutil.copy2(src / "index.html", out / "index.html")
+    shutil.copy2(src / "README.md", out / "README.md")
+    subprocess.run(
+        [sys.executable, str(src / "build_data.py"), "--out", str(out / "benchmark_data.json")],
+        cwd=REPO_ROOT,
+        check=True,
+    )
+    return out
+
+
+_LAB_REDIRECT_HTML = """<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Redirecting to PySAD JupyterLite Notebooks</title>
+  <script>
+    (function () {
+      var target = "../notebooks/lab/index.html" + window.location.search + window.location.hash;
+      window.location.replace(target);
+    })();
+  </script>
+  <noscript>
+    <meta http-equiv="refresh" content="0; url=../notebooks/lab/index.html?path=nyc_taxi_alerts.ipynb" />
+  </noscript>
+</head>
+<body>
+  <p>Redirecting to <a href="../notebooks/lab/index.html?path=nyc_taxi_alerts.ipynb">PySAD JupyterLite Notebooks</a>...</p>
+</body>
+</html>
+"""
+
+
+def stage_playground(stage_dir: Path, wheel_path: Path, *, skip_jupyterlite: bool = False) -> Path:
+    """Stage the static Playground + consolidated JupyterLite Space."""
+    out = stage_dir / "playground"
+    out.mkdir(parents=True, exist_ok=True)
+    src = REPO_ROOT / "spaces" / "playground"
+    for filename in ("index.html", "worker.js", "engine.py", "sw.js", "README.md"):
+        shutil.copy2(src / filename, out / filename)
+    _copy_shared_data(out / "data")
+    shutil.copy2(wheel_path, out / wheel_path.name)
+
+    sys_path_added = str(src) not in sys.path
+    if sys_path_added:
+        sys.path.insert(0, str(src))
+    if str(REPO_ROOT) not in sys.path:
+        sys.path.insert(0, str(REPO_ROOT))
+    import engine as pg_engine
+
+    (out / "manifest.json").write_text(
+        pg_engine.build_manifest_json(wheel_path.name, REPO_ROOT / "benchmarks" / "results"),
+        encoding="utf-8",
+    )
+    (out / "initial_snapshot.json").write_text(
+        pg_engine.build_initial_snapshot_json(),
+        encoding="utf-8",
+    )
+
+    lab_redirect = out / "lab"
+    lab_redirect.mkdir(parents=True, exist_ok=True)
+    (lab_redirect / "index.html").write_text(_LAB_REDIRECT_HTML, encoding="utf-8")
+
+    if not skip_jupyterlite:
+        notebooks_dir = out / "notebooks"
+        doit_db = REPO_ROOT / ".jupyterlite.doit.db"
+        try:
+            subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "jupyterlite_core",
+                    "build",
+                    "--contents",
+                    str(REPO_ROOT / "examples"),
+                    "--output-dir",
+                    str(notebooks_dir),
+                ],
+                cwd=REPO_ROOT,
+                check=True,
+            )
+        finally:
+            doit_db.unlink(missing_ok=True)
+    return out
+
+
+def stage_studio(stage_dir: Path, wheel_path: Path) -> Path:
+    """Stage the Gradio Full Lab Space with exact wheel pinning."""
+    out = stage_dir / "studio"
+    out.mkdir(parents=True, exist_ok=True)
+    src = REPO_ROOT / "spaces" / "studio"
+    for filename in ("app.py", "engine.py", "README.md"):
+        shutil.copy2(src / filename, out / filename)
+    _copy_shared_data(out / "data")
+    shutil.copy2(REPO_ROOT / "benchmarks" / "results" / "summary.csv", out / "data" / "summary.csv")
+    shutil.copy2(wheel_path, out / wheel_path.name)
+
+    req_lines = [
+        line
+        for line in (src / "requirements.txt").read_text(encoding="utf-8").splitlines()
+        if not line.strip().startswith(("pysad", "gradio"))
+    ]
+    req_lines.append(f"./{wheel_path.name}")
+    (out / "requirements.txt").write_text("\n".join(req_lines) + "\n", encoding="utf-8")
+    return out
+
+
+def _stage_docker_space(name: str, stage_dir: Path, wheel_path: Path) -> Path:
+    out = stage_dir / name
+    out.mkdir(parents=True, exist_ok=True)
+    src = REPO_ROOT / "spaces" / name
+    for filename in ("Dockerfile", "server.py", "index.html", "requirements.txt", "README.md"):
+        shutil.copy2(src / filename, out / filename)
+    _copy_shared_data(out / "data")
+    wheels_dir = out / "wheels"
+    wheels_dir.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(wheel_path, wheels_dir / wheel_path.name)
+    return out
+
+
+def stage_spaces(
+    selected: list[str],
+    stage_dir: Path,
+    *,
+    skip_jupyterlite: bool = False,
+) -> dict[str, Path]:
+    """Build wheel once and stage all requested Spaces into `stage_dir`."""
+    stage_dir.mkdir(parents=True, exist_ok=True)
+    need_wheel = any(s in {"playground", "studio", "live", "mcp"} for s in selected)
+    wheel_path = _build_wheel(stage_dir / "_wheel") if need_wheel else Path()
+
+    staged: dict[str, Path] = {}
+    if "benchmark" in selected:
+        staged["benchmark"] = stage_benchmark(stage_dir)
+    if "playground" in selected:
+        staged["playground"] = stage_playground(
+            stage_dir, wheel_path, skip_jupyterlite=skip_jupyterlite
+        )
+    if "studio" in selected:
+        staged["studio"] = stage_studio(stage_dir, wheel_path)
+    if "live" in selected:
+        staged["live"] = _stage_docker_space("live", stage_dir, wheel_path)
+    if "mcp" in selected:
+        staged["mcp"] = _stage_docker_space("mcp", stage_dir, wheel_path)
+    return staged
+
+
+def deploy_spaces(staged: dict[str, Path]) -> dict[str, Any]:
+    """Upload staged Space folders to Hugging Face Hub via HfApi."""
+    from huggingface_hub import HfApi
+
+    api = HfApi()
+    results: dict[str, Any] = {}
+    for name, folder in staged.items():
+        cfg = SPACE_REPOS[name]
+        repo_id = cfg["repo_id"]
+        sdk = cfg["sdk"]
+        api.create_repo(
+            repo_id=repo_id,
+            repo_type="space",
+            space_sdk=sdk,
+            exist_ok=True,
+        )
+        delete_patterns = ["pysad-*.whl", "wheels/pysad-*.whl", "**/__pycache__/*"]
+        if name == "playground":
+            delete_patterns.extend(
+                [
+                    "lab/lab/**",
+                    "lab/api/**",
+                    "lab/build/**",
+                    "lab/extensions/**",
+                    "lab/files/**",
+                    "lab/kernelspecs/**",
+                    "lab/repl/**",
+                    "lab/schemas/**",
+                    "lab/static/**",
+                    "lab/themes/**",
+                    "lab/tree/**",
+                    "lab/jupyter-lite.json",
+                    "lab/config-utils.js",
+                ]
+            )
+        commit = api.upload_folder(
+            repo_id=repo_id,
+            folder_path=str(folder),
+            repo_type="space",
+            commit_message=f"Sync PySAD {name} Space",
+            ignore_patterns=[
+                ".gitignore",
+                "**/__pycache__/*",
+                "__pycache__/*",
+                "*.pyc",
+                ".jupyterlite.doit.db",
+            ],
+            delete_patterns=delete_patterns,
+        )
+        results[name] = {"repo_id": repo_id, "sdk": sdk, "commit_url": str(commit)}
+        print(f"Deployed {name} -> https://huggingface.co/spaces/{repo_id}")
+    return results
+
+
+def _parse_spaces(raw: str) -> list[str]:
+    norm = raw.strip().lower()
+    if norm == "all":
+        return list(SPACE_REPOS.keys())
+    if norm == "static":
+        return list(_STATIC_SPACES)
+    items = [part.strip().lower() for part in raw.split(",") if part.strip()]
+    unknown = [item for item in items if item not in SPACE_REPOS]
+    if unknown:
+        raise ValueError(f"Unknown space(s): {unknown}. Choose from {list(SPACE_REPOS.keys())}.")
+    return items
+
+
+def main() -> None:
+    """CLI entry point for staging and deploying PySAD Hugging Face Spaces."""
+    parser = argparse.ArgumentParser(description="Stage and deploy PySAD Hugging Face Spaces.")
+    parser.add_argument(
+        "--spaces",
+        default="static",
+        help="Comma-separated space names (benchmark,playground,studio,live,mcp), 'static' (default), or 'all'.",
+    )
+    parser.add_argument(
+        "--stage-dir",
+        type=Path,
+        default=None,
+        help="Directory to write staged files into (defaults to a temporary directory).",
+    )
+    parser.add_argument(
+        "--stage-only",
+        action="store_true",
+        help="Stage files without uploading to Hugging Face.",
+    )
+    parser.add_argument(
+        "--deploy",
+        action="store_true",
+        help="Upload staged Spaces to Hugging Face Hub.",
+    )
+    parser.add_argument(
+        "--skip-jupyterlite",
+        action="store_true",
+        help="Skip building JupyterLite notebooks inside the playground Space.",
+    )
+    args = parser.parse_args()
+    selected = _parse_spaces(args.spaces)
+
+    if args.stage_dir is not None:
+        staged = stage_spaces(selected, args.stage_dir, skip_jupyterlite=args.skip_jupyterlite)
+        print(json.dumps({k: str(v) for k, v in staged.items()}, indent=2))
+        if args.deploy and not args.stage_only:
+            deploy_spaces(staged)
+        return
+
+    with tempfile.TemporaryDirectory(prefix="pysad-spaces-") as tmp:
+        staged = stage_spaces(selected, Path(tmp), skip_jupyterlite=args.skip_jupyterlite)
+        print(json.dumps({k: str(v) for k, v in staged.items()}, indent=2))
+        if args.deploy and not args.stage_only:
+            deploy_spaces(staged)
+
+
+if __name__ == "__main__":
+    main()

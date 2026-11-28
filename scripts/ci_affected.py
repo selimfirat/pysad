@@ -54,7 +54,7 @@ _EXTRA_DEPENDENCIES: dict[str, tuple[set[str], set[str]]] = {
     "tests/test_benchmark.py": (
         {"benchmarks/benchmark.py"},
         {
-            "docs/benchmark/",
+            "benchmarks/results/",
             "pysad/models/",
             "pysad/transform/probability_calibration/",
             "pysad/utils/",
@@ -86,14 +86,44 @@ _EXTRA_DEPENDENCIES: dict[str, tuple[set[str], set[str]]] = {
             "pysad/utils/",
         },
     ),
+    "tests/test_benchmark_space.py": (
+        set(),
+        {"spaces/benchmark/", "benchmarks/results/", "pysad/models/", "pysad/utils/"},
+    ),
+    "tests/test_studio_space.py": (
+        set(),
+        {
+            "spaces/studio/",
+            "pysad/models/",
+            "pysad/transform/probability_calibration/",
+            "pysad/statistics/",
+        },
+    ),
+    "tests/test_live_space.py": (
+        set(),
+        {
+            "spaces/live/",
+            "pysad/live/",
+            "pysad/models/",
+            "pysad/transform/probability_calibration/",
+        },
+    ),
+    "tests/test_mcp_space.py": (
+        set(),
+        {"spaces/mcp/", "pysad/mcp/", "pysad/models/", "pysad/statistics/"},
+    ),
+    "tests/test_sync_hf_spaces.py": (
+        {"scripts/sync_hf_spaces.py"},
+        {"spaces/"},
+    ),
     "tests/test_context7_config.py": ({"context7.json"}, set()),
     "tests/test_comparison_chart.py": (
         set(),
-        {"benchmarks/", "docs/benchmark/", "docs/images/", "scripts/"},
+        {"benchmarks/", "docs/images/", "scripts/"},
     ),
     "tests/test_performance_badges.py": (
         {"README.md"},
-        {"docs/", "scripts/", "pysad/models/"},
+        {"benchmarks/results/", "docs/", "scripts/", "pysad/models/"},
     ),
     "tests/utils/test_data.py": ({"README.md"}, {"pysad/utils/"}),
     "tests/models/test_online_isolation_forest.py": (

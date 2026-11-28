@@ -10,6 +10,7 @@ on:
       - "pysad/**"
       - "docs/**"
       - "examples/**"
+      - "benchmarks/results/**"
       - "benchmarks/benchmark.py"
       - "benchmarks/memory_stability.py"
       - "scripts/generate_performance_badges.py"

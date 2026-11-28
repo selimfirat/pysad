@@ -16,10 +16,13 @@ Or via the console script:
 
 from __future__ import annotations
 
+import argparse
 import contextlib
+import importlib
 import json
+import os
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal, cast
 
 import numpy as np
 from mcp.server.mcpserver import Context, MCPServer
@@ -201,8 +204,12 @@ def _calibrate(state: SessionState, score: float, thresh: float) -> dict[str, An
     }
 
 
-def create_mcp_server() -> MCPServer:
+def create_mcp_server(*, allow_local_csv: bool = True) -> MCPServer:
     """Create and configure the PySAD MCP server.
+
+    Args:
+        allow_local_csv: Whether ``initialize_stream`` may read local CSV files on disk.
+            Set ``False`` for publicly hosted remote deployments.
 
     Returns:
         Configured MCPServer instance with both session-based and
@@ -217,10 +224,37 @@ def create_mcp_server() -> MCPServer:
         ),
     )
 
+    async def initialize_stream_public(
+        source: str = "synthetic",
+        max_points: int | None = None,
+        feature_columns: str | None = None,
+        label_column: str | None = None,
+        ctx: Context[Any, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Initialize a built-in data stream (local CSV file paths are disabled)."""
+        if source.lower().endswith(".csv") or "/" in source or "\\" in source:
+            return {
+                "success": False,
+                "error": (
+                    "Local CSV file paths are disabled on the hosted MCP server. "
+                    "Use 'synthetic', 'nyc_taxi', 'arrhythmia', or 'creditcard', "
+                    "or pass feature vectors directly."
+                ),
+            }
+        return await initialize_stream(
+            source=source,
+            max_points=max_points,
+            feature_columns=feature_columns,
+            label_column=label_column,
+            ctx=ctx,
+        )
+
     # Register session-based tools (backward compatible)
     mcp.add_tool(initialize_detector)
     mcp.add_tool(initialize_calibrator)
-    mcp.add_tool(initialize_stream)
+    mcp.add_tool(
+        initialize_stream if allow_local_csv else initialize_stream_public, name="initialize_stream"
+    )
     mcp.add_tool(score_point)
     mcp.add_tool(score_batch)
     mcp.add_tool(get_status)
@@ -320,7 +354,8 @@ async def initialize_calibrator(
         state = SessionState()
     await _log(ctx, f"Initializing calibrator: {calibrator_name}")
 
-    calibrators = {
+    cal_mod = importlib.import_module(_CALIBRATION_MODULE)
+    calibrators: dict[str, tuple[str, str]] = {
         "conformal": (_CALIBRATION_MODULE, "ConformalProbabilityCalibrator"),
         "spot": (_CALIBRATION_MODULE, "SPOTProbabilityCalibrator"),
         "conformal_tsfm": (_CALIBRATION_MODULE, "ConformalTSFMCalibrator"),
@@ -331,6 +366,9 @@ async def initialize_calibrator(
             "GroupConditionalConformalCalibrator",
         ),
     }
+    for cls_name in getattr(cal_mod, "__all__", ()):
+        calibrators.setdefault(cls_name.lower(), (_CALIBRATION_MODULE, cls_name))
+        calibrators.setdefault(_class_name_to_key(cls_name), (_CALIBRATION_MODULE, cls_name))
 
     name_lower = calibrator_name.lower().replace("-", "_")
     if name_lower not in calibrators:
@@ -695,6 +733,7 @@ async def list_calibrators(ctx: Context[Any, Any] | None = None) -> dict[str, An
     Returns:
         Dictionary with list of available calibrators and their descriptions.
     """
+    cal_mod = importlib.import_module(_CALIBRATION_MODULE)
     calibrators = {
         "conformal": "Conformal prediction calibrator (Vovk et al., 2005)",
         "spot": "SPOT extreme value theory calibrator (Ren et al., 2019)",
@@ -703,6 +742,22 @@ async def list_calibrators(ctx: Context[Any, Any] | None = None) -> dict[str, An
         "anomaly_likelihood": "Anomaly likelihood calibrator (Numenta)",
         "group_conditional_conformal": "Group-conditional conformal calibrator",
     }
+    known_classes = {
+        "ConformalProbabilityCalibrator",
+        "SPOTProbabilityCalibrator",
+        "ConformalTSFMCalibrator",
+        "GaussianTailProbabilityCalibrator",
+        "AnomalyLikelihoodProbabilityCalibrator",
+        "GroupConditionalConformalCalibrator",
+    }
+    for cls_name in getattr(cal_mod, "__all__", ()):
+        if cls_name in known_classes:
+            continue
+        cls = getattr(cal_mod, cls_name, None)
+        doc = (getattr(cls, "__doc__", None) or "").strip().splitlines()
+        calibrators[_class_name_to_key(cls_name)] = (
+            doc[0] if doc else f"{cls_name} probability calibrator"
+        )
 
     return {
         "success": True,
@@ -739,7 +794,36 @@ mcp_server = create_mcp_server()
 
 def main() -> None:
     """Entry point for the pysad-mcp console script."""
-    mcp_server.run(transport="stdio")
+    parser = argparse.ArgumentParser(prog="pysad-mcp", description="PySAD MCP server.")
+    parser.add_argument(
+        "--transport",
+        choices=("stdio", "streamable-http", "sse"),
+        default=os.environ.get("PYSAD_MCP_TRANSPORT", "stdio"),
+        help="MCP transport protocol (default: stdio)",
+    )
+    parser.add_argument(
+        "--host",
+        default=os.environ.get("PYSAD_MCP_HOST", "127.0.0.1"),
+        help="Host to bind when running HTTP/SSE transport (default: 127.0.0.1)",
+    )
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=int(os.environ.get("PYSAD_MCP_PORT", "8000")),
+        help="Port to bind when running HTTP/SSE transport (default: 8000)",
+    )
+    args = parser.parse_args()
+    transport = cast(Literal["stdio", "streamable-http", "sse"], args.transport)
+    if transport == "stdio":
+        mcp_server.run(transport="stdio")
+        return
+
+    import uvicorn
+
+    app = (
+        mcp_server.streamable_http_app() if transport == "streamable-http" else mcp_server.sse_app()
+    )
+    uvicorn.run(app, host=args.host, port=args.port)
 
 
 if __name__ == "__main__":

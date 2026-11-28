@@ -37,7 +37,9 @@
   <a href="https://pysad.readthedocs.io/en/stable/detectors.html">检测器</a> ·
   <a href="https://pysad.readthedocs.io/en/stable/api.html">API</a> ·
   <a href="https://huggingface.co/spaces/selimfirat/pysad-playground">交互式演练场</a> ·
-  <a href="https://selimfirat.github.io/pysad/lab/index.html?path=nyc_taxi_alerts.ipynb">在线演示</a> ·
+  <a href="https://selimfirat-pysad-playground.static.hf.space/notebooks/lab/index.html?path=nyc_taxi_alerts.ipynb">在线演示</a> ·
+  <a href="https://huggingface.co/spaces/selimfirat/pysad-benchmark">基准与选型器</a> ·
+  <a href="https://selimfirat-pysad-benchmark.static.hf.space/?tab=datasets">数据集指南</a> ·
   <a href="https://colab.research.google.com/github/selimfirat/pysad/blob/master/examples/quickstart.ipynb">在 Colab 中试用</a>
 </p>
 
@@ -129,7 +131,8 @@ pip install git+https://github.com/selimfirat/pysad.git
 ## 快速开始
 
 [![Open in Spaces](https://img.shields.io/badge/Hugging%20Face-Open%20in%20Spaces-00757a?style=flat-square&logo=huggingface&logoColor=white&labelColor=0d1b22)](https://huggingface.co/spaces/selimfirat/pysad-playground)
-[![Open in JupyterLite](https://img.shields.io/badge/JupyterLite-Live%20Demo-00757a?style=flat-square&logo=jupyter&logoColor=white&labelColor=0d1b22)](https://selimfirat.github.io/pysad/lab/index.html?path=nyc_taxi_alerts.ipynb)
+[![Benchmarks & Selector](https://img.shields.io/badge/Benchmarks%20%26%20Selector-HF%20Space-00757a?style=flat-square&logo=huggingface&logoColor=white&labelColor=0d1b22)](https://huggingface.co/spaces/selimfirat/pysad-benchmark)
+[![Open in JupyterLite](https://img.shields.io/badge/JupyterLite-Notebooks-00757a?style=flat-square&logo=jupyter&logoColor=white&labelColor=0d1b22)](https://selimfirat-pysad-playground.static.hf.space/notebooks/lab/index.html?path=nyc_taxi_alerts.ipynb)
 [![Open in Colab](https://img.shields.io/badge/Colab-Open%20Notebook-00757a?style=flat-square&logo=googlecolab&logoColor=white&labelColor=0d1b22)](https://colab.research.google.com/github/selimfirat/pysad/blob/master/examples/quickstart.ipynb)
 
 逐点为数据流打分，并在运行过程中评估检测器：

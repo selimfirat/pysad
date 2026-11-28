@@ -1,7 +1,7 @@
 Evaluation methodology
 ======================
 
-This page explains the steps of a run, the metrics and the limits of the results. :doc:`datasets` describes the data, and :doc:`/benchmark` shows the results.
+This page explains the steps of a run, the metrics and the limits of the results. :doc:`/guides/dataset_inventory` and the `Datasets tab in the Benchmark Space <https://selimfirat-pysad-benchmark.static.hf.space/?tab=datasets>`_ describe the data sources, and :doc:`/benchmark` links to the interactive result tables.
 
 Steps of a run
 --------------
@@ -38,7 +38,7 @@ These detectors get more arguments in step 3:
 - :class:`~pysad.models.HTM` gets each point with its timestamp, the range from 0 to 1, the probationary period of NAB, and the seed 0. It does not run on the UCR series, which have no timestamps.
 - :class:`~pysad.models.KNNCAD` learns during the probationary period of NAB, as in NAB.
 - :class:`~pysad.models.RelativeEntropy` gets the range from 0 to 1.
-- :class:`~pysad.models.SAND` gets a fixed subsequence length of 10, a batch size of 256, and ``random_state=0`` on both NAB and UCR. See :doc:`univariate` for its initialization and scoring protocol.
+- :class:`~pysad.models.SAND` gets a fixed subsequence length of 10, a batch size of 256, and ``random_state=0`` on both NAB and UCR. It outputs 0 for the first 256 points, fits clusters after the batch completes, scores later points against the last completed batch, and keeps the standard evaluation cutoffs.
 - :class:`~pysad.models.SeasonalESD` and :class:`~pysad.models.SeasonalHybridESD` get the period of the series and a window of 3 periods and one point. The R package of their paper needs more than 2 periods. With an odd window, the detectors give the same anomalies as the R package.
 
 Metrics
@@ -71,7 +71,7 @@ Full-suite audit, 26 November 2026
 The audit compared 8,453 runs with 7,600 committed reference rows.
 It reused 4,690 matching cache entries and computed 3,763 entries.
 The suite added 853 runs. All 17 ODDS file checksums matched the previous metadata.
-The :download:`comparison CSV </benchmark/reproducibility.csv>` records the 400 rows with changed metrics.
+The :download:`comparison CSV <../../benchmarks/results/reproducibility.csv>` records the 400 rows with changed metrics.
 It includes AUROC, AUPR, false alert rate changes, seed 0, and each source commit.
 
 AUROC changed by more than 0.005 in 299 runs.
@@ -146,3 +146,36 @@ What the results do not show
 - Commit `fe8c658 <https://github.com/selimfirat/pysad/commit/fe8c6587c4b1991f0f9aba9938ac092af28758d2>`__ made the cluster features of :class:`~pysad.models.AnyOut` hold the sums of each instance minus the first fitted instance. Every distance and variance of the tree depends only on the differences between the instances, so a constant offset leaves the scores the same in exact arithmetic. The last bits of the sums differ, so points with equal or nearly equal scores change their order. On ``nab/realAWSCloudwatch/grok_asg_anomaly.csv`` without shingles, 4,365 points count in AUROC after the warm-up, and 465 of them are anomalies. This series repeats a few values, so most points sit at the mean of their cluster. After the change, 3,829 of the 4,365 points, 390 of them anomalies, get a score of at most 1e-8, and 3,174 of them get exactly 0.0. Before the change, 3,071 points, 305 of them anomalies, were at most 1e-8, and the stream had 1,176 unique scores against 412 unique scores after it. The AUROC of AnyOut on this series moved from 0.5293 to 0.4907, and its AUPR from 0.1433 to 0.1279. The shift keeps the sums on the scale of the spread around the first instance, so the density variance stays precise when the values are far from 0. The lower AUROC on this series reflects the intended precision. The mean AUROC of AnyOut on NAB moved from 0.5423 to 0.5417 without shingles and stayed at 0.5622 with shingles. The standard NAB score rose from 57.27 to 58.45.
 - :class:`~pysad.integrations.ReferenceWindowModel` runs a PyOD model, so its results depend on that model. :class:`~pysad.models.IForestASD` is one example of it.
 - The anomalies also enter the window of a calibrator. On a dataset with many anomalies, fewer normal points pass the threshold, so the false alert rate can be lower than expected. The window of :class:`~pysad.transform.probability_calibration.ConformalProbabilityCalibrator` holds 300 scores by default, so its highest value is 299/300, and a threshold of 0.999 never raises an alert.
+
+KitNet on lympho
+----------------
+
+Commit ``87f315b243`` removed temporary autoencoders from the feature mapping period.
+This follows the training phases in :cite:`mirsky2018kitsune` and
+`KitNET-py <https://github.com/ymirsky/KitNET-py/blob/master/KitNET.py>`_.
+During feature mapping, KitNet updates only feature correlations and returns zero scores.
+The earlier code trained temporary autoencoders during this period and rebuilt them when the number of points doubled.
+Those temporary models produced scores before the final feature map existed.
+
+With seed 0 and default parameters, the lympho AUROC fell from 0.8113 to 0.2783.
+The dataset contains 148 points. The benchmark excludes the first 37 scores as warm-up.
+KitNet uses 100 points for feature mapping and then starts training its autoencoders.
+Prequential scoring runs before fitting, so the first 101 scores are zero.
+All five evaluated anomalies occur at zero-based indices 70, 86, 90, 94 and 98.
+Each receives a zero score, while later normal points receive positive scores.
+This explains the AUROC below chance.
+
+The lower AUROC is an intended consequence of removing the temporary models.
+It does not indicate a reversed anomaly score.
+The benchmark uses default parameters for every detector and includes scores from unfinished training phases.
+If a stream is short, choose grace periods that leave enough points for evaluation after training.
+This changes the evaluation setup, so compare such results separately from the default benchmark.
+
+MedianAbsoluteDeviation on Twitter volume CRM
+---------------------------------------------
+
+Commit ``72b8ef3`` changed the denominator from ``b * MAD + 1e-10`` to ``b * MAD`` when MAD is positive. This follows the documented score formula. The fallback of ``1e-10`` remains when MAD is zero.
+
+On ``nab/realTweets/Twitter_volume_CRM.csv``, the published earlier AUROC is 0.5542. A full-stream comparison in one environment gave 0.5534 with the earlier denominator and 0.5396 with the current denominator. The earlier constant changed scores by different amounts as the window MAD changed. This separated some scores that the exact formula and benchmark rounding treat as ties, which changed their contribution to AUROC. The lower score is an intended consequence of the formula correction, not a reason to restore the constant.
+
+The short CI run uses only the first 2,000 points. These points do not contain both classes after warm-up, so their AUROC is undefined.

@@ -1,7 +1,7 @@
 Dataset inventory
 =================
 
-:class:`~pysad.utils.Data` downloads labeled datasets, checks every download against a SHA-256 checksum, and caches the files in ``~/.cache/pysad`` (or in ``PYSAD_DATA_DIR``). This page lists each loader, its source, its license, its checksum and its label format.
+:class:`~pysad.utils.Data` downloads labeled datasets, checks every download against a SHA-256 checksum, and caches the files in ``~/.cache/pysad`` (or in ``PYSAD_DATA_DIR``). This page lists each loader, its source, its license, its checksum and its label format. You can also search per-file checksums and legal acquisition steps in the `Datasets Space <https://selimfirat-pysad-benchmark.static.hf.space/?tab=datasets>`_.
 
 A loader is a collection returned by :meth:`~pysad.utils.Data.datasets`, for example ``"odds"`` or ``"nab"``. Call ``Data.datasets("odds")`` to list the file names of a loader. Call :meth:`~pysad.utils.Data.metadata` with one file name, for example ``Data.metadata("smap/P-1.npy")``, to get its source URL, license and SHA-256 checksum from the API.
 
@@ -25,7 +25,7 @@ A loader is a collection returned by :meth:`~pysad.utils.Data.datasets`, for exa
      - Per-file SHA-256 (58 series) plus ``combined_windows.json``. Every download is verified.
      - Label 1 marks the points inside an anomaly window from ``combined_windows.json``. All other points are 0.
    * - **ucr**
-     - 250 univariate UCR Time Series Anomaly Archive series
+     - 250 univariate UCR Time Series Anomaly Archive series :cite:`wu2021current`
      - Authors' site, UCR_TimeSeriesAnomalyDatasets2021.zip. No public redistribution license. The archive is downloaded from the authors' site and is not copied by PySAD.
      - Archive SHA-256 ac4b991c701e620ae9cc5ebd57ae45593a36cc9c0b6ed5e3c4b7e466cf4783d4. Verified on download.
      - Label 1 marks the anomaly range given by the last two numbers of the file name (counted from 1, inclusive). All other points are 0.
@@ -50,7 +50,7 @@ A loader is a collection returned by :meth:`~pysad.utils.Data.datasets`, for exa
      - Per-file SHA-256 (27 channels). Every download is verified.
      - Label 1 marks the points inside a Telemanom anomaly range. All other points are 0.
    * - **insects**
-     - 4 INSECTS streams (abrupt, incremental, incremental_gradual, incremental_reoccurring)
+     - 4 INSECTS streams (abrupt, incremental, incremental_gradual, incremental_reoccurring) :cite:`souza2020challenges,yoon2022arcus`
      - ARCUS paper on Google Drive. CC BY 4.0.
      - Per-file SHA-256 (4 streams). Every download is verified.
      - Label 1 marks the southern house mosquito, which is the anomaly class. All other points are 0.

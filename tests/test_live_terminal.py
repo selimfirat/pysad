@@ -218,3 +218,196 @@ def test_create_data_stream_resolves_target_and_timestamp_columns(tmp_path):
 
     with pytest.raises(ValueError, match="requires has_header=True"):
         create_data_stream(str(no_hdr), has_header=False, target_column="label")
+
+
+def test_dashboard_accepts_update_and_metadata_objects():
+    from pysad.live.terminal import DashboardMetadata, DashboardUpdate
+
+    buf = StringIO()
+    dash = TerminalDashboard(config=TerminalConfig(history_length=2, max_features=1), output=buf)
+    dash.set_metadata(DashboardMetadata("Detector", "Calibrator", 0.5, ["cpu", "mem"]))
+    for value in [0.25, 0.5, 0.75]:
+        dash.update(
+            DashboardUpdate(
+                feature_vector=np.array([value, -value]),
+                score=value * 2,
+                calibrated_score=value,
+                lower_bound=value,
+                upper_bound=value,
+                alert=value > 0.5,
+                label=int(value > 0.5),
+            )
+        )
+    rendered = _ANSI_RE.sub("", buf.getvalue())
+    assert "Detector + Calibrator" in rendered
+    assert "Threshold: 0.500" in rendered
+    assert "cpu" in rendered
+    assert "mem" not in rendered
+    assert dash.state.step == 3
+    assert dash.state.feature_values == [[0.5, -0.5], [0.75, -0.75]]
+    assert dash.state.scores == [1.0, 1.5]
+    assert dash.state.calibrated_scores == [0.5, 0.75]
+    assert dash.state.lower_bounds == [0.5, 0.75]
+    assert dash.state.upper_bounds == [0.5, 0.75]
+    assert dash.state.alerts == [False, True]
+    assert dash.state.labels == [0, 1]
+
+
+def test_dashboard_hides_optional_sections_and_restores_cursor():
+    from pysad.live.terminal import HIDE_CURSOR, SHOW_CURSOR
+
+    buf = StringIO()
+    dash = TerminalDashboard(
+        config=TerminalConfig(show_labels=False, show_ribbon=False), output=buf
+    )
+    dash.render()
+    empty = _ANSI_RE.sub("", buf.getvalue())
+    assert "Score:" not in empty
+    assert "⚪" not in empty
+    dash.set_metadata("Detector")
+    for _ in range(2):
+        dash.update(np.array([1.0]), lower_bound=0.0, upper_bound=1.0, label=1)
+    dash.cleanup()
+    rendered = _ANSI_RE.sub("", buf.getvalue())
+    assert "Score:" in rendered
+    assert "0.0000" in rendered
+    assert "Labels:" not in rendered
+    assert "Ribbon:" not in rendered
+    assert buf.getvalue().count(HIDE_CURSOR) == 1
+    assert buf.getvalue().endswith(SHOW_CURSOR + "\n")
+
+
+def test_dashboard_history_strip_uses_last_twenty_labels():
+    buf = StringIO()
+    dash = TerminalDashboard(output=buf)
+    for step in range(23):
+        dash.update(np.array([1.0]), label=int(step < 3), alert=step < 3)
+    rendered = _ANSI_RE.sub("", buf.getvalue())
+    alert_line = [
+        line for line in rendered.splitlines() if "Alerts:" in line and "Points:" not in line
+    ][-1]
+    label_line = [line for line in rendered.splitlines() if "Labels:" in line][-1]
+    assert "(0/20)" in alert_line
+    assert "(0/20)" in label_line
+    assert alert_line.count("⚪") == 20
+    assert label_line.count("⚪") == 20
+
+
+def test_synthetic_stream_matches_seeded_generator():
+    from pysad.utils import generate_stream
+
+    rows = list(create_data_stream("synthetic", max_points=240, num_features=3, random_state=4))
+    expected_X, expected_y = generate_stream(num_instances=240, num_features=3, random_state=4)
+    np.testing.assert_array_equal(np.array([x for x, _ in rows]), expected_X)
+    assert [label for _, label in rows] == expected_y.tolist()
+    assert all(type(label) is int for _, label in rows)
+
+
+@pytest.mark.parametrize("source", ["nyc_taxi", "arrhythmia", "creditcard"])
+@pytest.mark.parametrize("labeled", [True, False])
+@pytest.mark.parametrize("max_points", [None, 2])
+def test_named_streams_load_features_and_labels(monkeypatch, source, labeled, max_points):
+    from pysad.utils import Data
+
+    features = np.array([[10.0, 1.0, 2.0], [20.0, 3.0, 4.0], [30.0, 5.0, 6.0]])
+    labels = np.array([0, 1, 0]) if labeled else None
+    paths = {
+        "nyc_taxi": "nab/realKnownCause/nyc_taxi.csv",
+        "arrhythmia": "arrhythmia.mat",
+        "creditcard": "creditcard/creditcard.arff",
+    }
+
+    def load_data(self, name, download):
+        assert name == paths[source]
+        assert download is True
+        return features, labels
+
+    monkeypatch.setattr(Data, "get_data", load_data)
+    rows = list(create_data_stream(source, max_points=max_points))
+    expected = features[:, 1:] if source == "nyc_taxi" else features
+    np.testing.assert_array_equal(np.array([x for x, _ in rows]), expected[:max_points])
+    expected_labels = [0, 1, 0] if labeled else [None, None, None]
+    assert [label for _, label in rows] == expected_labels[:max_points]
+
+
+@pytest.mark.parametrize("column", [-1, 3, "3"])
+def test_csv_rejects_columns_outside_row(tmp_path, column):
+    path = tmp_path / "stream.csv"
+    path.write_text("time,value,label\n0,1,0\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="out of range"):
+        create_data_stream(str(path), target_column=column)
+
+
+def test_csv_explicit_columns_override_target_and_timestamp(tmp_path):
+    path = tmp_path / "stream.csv"
+    path.write_text("time,a,b,label\n100,2,3,1\n", encoding="utf-8")
+    rows = list(
+        create_data_stream(
+            str(path),
+            feature_columns=(2,),
+            label_column=3,
+            target_column="unused",
+            timestamp_column="time",
+        )
+    )
+    np.testing.assert_array_equal(rows[0][0], [3.0])
+    assert rows[0][1] == 1
+
+
+def test_empty_csv_with_column_options_yields_no_rows(tmp_path):
+    path = tmp_path / "empty.csv"
+    path.write_text("", encoding="utf-8")
+    assert list(create_data_stream(str(path), timestamp_column=0, target_column=1)) == []
+
+
+def test_feature_bounds_use_only_requested_sample(tmp_path):
+    path = tmp_path / "stream.csv"
+    path.write_text("a,b\n2,8\n4,6\n-100,100\n", encoding="utf-8")
+    low, high = compute_feature_bounds(str(path), sample_size=2)
+    np.testing.assert_array_equal(low, [2.0, 6.0])
+    np.testing.assert_array_equal(high, [4.0, 8.0])
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["HTM", "IDKS", "LocalOutlierProbability", "HoltWinters", "KNNCAD", "SAND"],
+)
+def test_detector_factory_supplies_required_defaults(name):
+    detector = get_detector(name, random_state=3)
+    features = np.array([0.0, 0.5]) if name == "HTM" else np.array([0.5])
+    score = detector.fit_score_partial(features)
+    assert type(score) is float
+    assert np.isfinite(score)
+
+
+@pytest.mark.parametrize("name", ["HalfSpaceTrees", "half-space-trees", " half_space_trees "])
+def test_detector_aliases_report_required_bounds(name):
+    from pysad.live.terminal import detector_needs_bounds
+    from pysad.models import HalfSpaceTrees
+
+    assert detector_needs_bounds(name) is True
+    assert isinstance(get_detector(name, random_state=3), HalfSpaceTrees)
+    assert detector_needs_bounds("LODA") is False
+    assert detector_needs_bounds("missing") is False
+
+
+@pytest.mark.parametrize(
+    "name", ["conformal", "ConformalProbabilityCalibrator", "conformal-probability-calibrator"]
+)
+def test_calibrator_aliases_and_window_override(name):
+    from pysad.live.terminal import calibrator_window_kwargs
+
+    kwargs = {"window_size": 7}
+    assert calibrator_window_kwargs(name, 20, {}) == {"window_size": 20}
+    assert calibrator_window_kwargs(name, 20, kwargs) == {"window_size": 7}
+    assert kwargs == {"window_size": 7}
+    assert isinstance(get_calibrator(name, **kwargs), ConformalProbabilityCalibrator)
+    assert calibrator_window_kwargs("spot", 20, {}) == {}
+
+
+@pytest.mark.parametrize("confidence, expected", [(0.5, (2.0, 7.0)), (1.0, (0.0, 9.0))])
+def test_conformal_bounds_use_window_quantiles(confidence, expected):
+    calibrator = ConformalProbabilityCalibrator(window_size=10)
+    for score in range(10):
+        calibrator.fit_partial(float(score))
+    assert compute_conformal_bounds(calibrator, 5.0, confidence=confidence) == expected

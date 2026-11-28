@@ -225,35 +225,23 @@ class xStream(BaseModel):
         projected = self.streamhash.fit_transform_partial(x).reshape(1, -1)[0]
 
         # Collect tree structures for all chains
-        trees_features: list[NDArray[np.intp]] = []
-        trees_thresholds: list[NDArray[np.float64]] = []
-        trees_left: list[NDArray[np.intp]] = []
-        trees_right: list[NDArray[np.intp]] = []
-        trees_values: list[NDArray[np.float64]] = []
+        trees = []
         trees_left_fractions: list[NDArray[np.float64]] = []
 
         for chain_id in range(self.hs_chains.nchains):
             feat, thresh, left, right, vals, left_fracs = self._collect_chain_structure(
                 chain_id, projected
             )
-            trees_features.append(feat)
-            trees_thresholds.append(thresh)
-            trees_left.append(left)
-            trees_right.append(right)
-            trees_values.append(vals)
+            trees.append((feat, thresh, left, right, vals))
             trees_left_fractions.append(left_fracs)
 
-        if not trees_features:
+        if not trees:
             return score, np.zeros(self.hs_chains.nchains, dtype=np.float64)
 
         shap_values = treeshap_ensemble(
-            projected,
-            trees_features,
-            trees_thresholds,
-            trees_left,
-            trees_right,
-            trees_values,
-            len(projected),
+            x=projected,
+            trees=trees,
+            num_features=len(projected),
             trees_left_fractions=trees_left_fractions,
         )
 

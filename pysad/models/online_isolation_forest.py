@@ -744,16 +744,9 @@ class OnlineIsolationForest(BaseModel):
 
         num_features = x.shape[0]
         extracted = [self._packed_tree_for_shap(t_idx) for t_idx in range(self.num_trees)]
-        trees_features, trees_thresholds, trees_left, trees_right, trees_values, trees_fracs = zip(
-            *extracted, strict=True
-        )
         return treeshap_ensemble(
-            x,
-            trees_features,
-            trees_thresholds,
-            trees_left,
-            trees_right,
-            trees_values,
-            num_features,
-            trees_left_fractions=trees_fracs,
+            x=x,
+            trees=[tree[:5] for tree in extracted],
+            num_features=num_features,
+            trees_left_fractions=[tree[5] for tree in extracted],
         )

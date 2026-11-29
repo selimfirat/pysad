@@ -57,7 +57,7 @@ Both libraries have Half-Space Trees, LODA, an incremental local outlier factor 
 Results
 -------
 
-All detectors run on the |num_datasets| shuffled ODDS datasets of the :doc:`benchmark <../benchmark>` with seed 0, scoring each point before fitting and excluding the first 256 warm-up points. River detectors use default parameters (timings exclude dictionary conversion). River's ``HalfSpaceTrees`` returns 0 for its first 250 points, and ``OneClassSVM`` runs unscaled without ``RBFSampler``. View the sortable table and scatter plot on the `PySAD vs River tab <https://selimfirat-pysad-benchmark.static.hf.space/?tab=compare&suite=river>`_; the underlying CSV is ``benchmarks/results/comparison_river.csv``.
+All detectors run on the |num_datasets| shuffled ODDS datasets of the :doc:`benchmark <../benchmark>` with seed 0, scoring each point before fitting and excluding the first 256 warm-up points. River detectors use default parameters (timings exclude dictionary conversion). River's ``HalfSpaceTrees`` returns 0 for its first 250 points, and ``OneClassSVM`` runs unscaled without ``RBFSampler``. View the sortable table and scatter plot on the `PySAD vs River tab <https://selimfirat-pysad-space.static.hf.space/?tab=compare&suite=river>`_; the underlying CSV is ``benchmarks/results/comparison_river.csv``.
 
 To regenerate the tables locally on Python 3.11 or newer:
 

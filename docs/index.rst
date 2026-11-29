@@ -37,7 +37,7 @@ PySAD
          :alt: Median throughput
 
       .. image:: https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fselimfirat%2Fpysad%2Fmaster%2Fdocs%2F_static%2Fmemory.json&style=flat-square&labelColor=0d1b22
-         :target: https://selimfirat-pysad-benchmark.static.hf.space/?tab=scaling
+         :target: https://selimfirat-pysad-space.static.hf.space/?tab=scaling
          :alt: Maximum traced memory growth in three measured detectors
 
       .. image:: https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fselimfirat%2Fpysad%2Fmaster%2Fdocs%2F_static%2Funivariate_detectors.json&style=flat-square&labelColor=0d1b22
@@ -53,16 +53,16 @@ PySAD
 
    .. container:: actions
 
-      .. image:: https://img.shields.io/badge/Hugging%20Face-Playground-00757a?style=flat-square&logo=huggingface&logoColor=white&labelColor=0d1b22
-         :target: https://huggingface.co/spaces/selimfirat/pysad-playground
-         :alt: Open Playground in Hugging Face Spaces
+      .. image:: https://img.shields.io/badge/Hugging%20Face-PySAD%20Space-00757a?style=flat-square&logo=huggingface&logoColor=white&labelColor=0d1b22
+         :target: https://huggingface.co/spaces/selimfirat/pysad-space
+         :alt: Open PySAD Space on Hugging Face
 
-      .. image:: https://img.shields.io/badge/Hugging%20Face-Benchmarks%20%26%20Selector-00757a?style=flat-square&logo=huggingface&logoColor=white&labelColor=0d1b22
-         :target: https://huggingface.co/spaces/selimfirat/pysad-benchmark
-         :alt: Open Benchmarks and Detector Selector Space
+      .. image:: https://img.shields.io/badge/Playground-WebAssembly-00757a?style=flat-square&logo=huggingface&logoColor=white&labelColor=0d1b22
+         :target: https://selimfirat-pysad-space.static.hf.space/?tab=playground
+         :alt: Open Playground in PySAD Space
 
       .. image:: https://img.shields.io/badge/JupyterLite-Notebooks-00757a?style=flat-square&logo=jupyter&logoColor=white&labelColor=0d1b22
-         :target: https://selimfirat-pysad-playground.static.hf.space/notebooks/lab/index.html?path=nyc_taxi_alerts.ipynb
+         :target: https://selimfirat-pysad-space.static.hf.space/?tab=notebooks&path=nyc_taxi_alerts.ipynb
          :alt: Open Notebooks in JupyterLite
 
       .. image:: https://img.shields.io/badge/Colab-Open%20Notebook-00757a?style=flat-square&logo=googlecolab&logoColor=white&labelColor=0d1b22

@@ -52,6 +52,6 @@ Both libraries have an isolation forest and the spectral residual. In PySAD, the
 Results
 -------
 
-All detectors run on the |num_datasets| shuffled ODDS datasets of the :doc:`benchmark <../benchmark>` with seed 0, scoring each point before fitting and excluding the first 256 warm-up points. ``Mahalanobis`` uses its default parameters online with batch size 1. View the sortable comparison table (mean rank, mean AUROC, mean AUPR, and latency per point) and Pareto scatter plot on the `PySAD vs Alibi Detect tab <https://selimfirat-pysad-benchmark.static.hf.space/?tab=compare&suite=alibi_detect>`_; the underlying CSV is ``benchmarks/results/comparison_alibi_detect.csv``.
+All detectors run on the |num_datasets| shuffled ODDS datasets of the :doc:`benchmark <../benchmark>` with seed 0, scoring each point before fitting and excluding the first 256 warm-up points. ``Mahalanobis`` uses its default parameters online with batch size 1. View the sortable comparison table (mean rank, mean AUROC, mean AUPR, and latency per point) and Pareto scatter plot on the `PySAD vs Alibi Detect tab <https://selimfirat-pysad-space.static.hf.space/?tab=compare&suite=alibi_detect>`_; the underlying CSV is ``benchmarks/results/comparison_alibi_detect.csv``.
 
 To regenerate the table locally, follow the steps at the end of :doc:`streamad`.

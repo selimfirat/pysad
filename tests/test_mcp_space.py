@@ -81,4 +81,13 @@ def test_mcp_space_docker_and_cross_links():
     assert "sdk: docker" in readme
     assert "https://selimfirat-pysad-mcp.hf.space/mcp" in html
     assert "https://github.com/selimfirat/pysad" in html
-    assert "selimfirat/pysad-benchmark" in html
+    assert "selimfirat/pysad-space" in html
+    assert "selimfirat/pysad-studio" in html
+    for text in (readme, html):
+        for stale in ("pysad-benchmark", "pysad-playground", "pysad-live"):
+            assert stale not in text
+    forbidden = ("\u2014", "&mdash;", "\u2013", "&ndash;")
+    for filename in ("README.md", "index.html", "server.py"):
+        content = (SPACE_DIR / filename).read_text(encoding="utf-8")
+        for tok in forbidden:
+            assert tok not in content, f"Found {tok!r} in {filename}"

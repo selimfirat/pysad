@@ -1,16 +1,17 @@
-/* Service Worker for PySAD Playground offline support.
+/* Service Worker for PySAD Space offline support.
  *
- * Caches static playground assets on install and serves them
+ * Caches static PySAD Space assets on install and serves them
  * cache-first so the page loads without a network connection.
  * Pyodide and third-party CDN responses are cached on first use
  * (stale-while-revalidate) so a prior online visit enables
- * fully offline operation in air-gapped environments.
+ * offline operation in air-gapped environments.
  */
 
-const CACHE_NAME = "pysad-playground-v3";
+const CACHE_NAME = "pysad-space-v1";
 
 const PRECACHE_URLs = [
   "./",
+  "./benchmark_data.json",
   "./worker.js",
   "./engine.py",
   "./manifest.json",

@@ -54,6 +54,6 @@ Both libraries have LODA, an isolation forest, a local outlier factor and the me
 Results
 -------
 
-All detectors run on the |num_datasets| shuffled ODDS datasets of the :doc:`benchmark <../benchmark>` with seed 0, scoring each point before fitting and excluding the first 256 warm-up points. PyOD detectors run inside :class:`~pysad.integrations.ReferenceWindowModel` (initial fit on warm-up points, then refit on the latest 1,000 points every 100 steps), so reported timings include refit overhead. View the sortable table and scatter plot on the `PySAD vs PyOD tab <https://selimfirat-pysad-benchmark.static.hf.space/?tab=compare&suite=pyod>`_; the underlying CSV is ``benchmarks/results/comparison_pyod.csv``.
+All detectors run on the |num_datasets| shuffled ODDS datasets of the :doc:`benchmark <../benchmark>` with seed 0, scoring each point before fitting and excluding the first 256 warm-up points. PyOD detectors run inside :class:`~pysad.integrations.ReferenceWindowModel` (initial fit on warm-up points, then refit on the latest 1,000 points every 100 steps), so reported timings include refit overhead. View the sortable table and scatter plot on the `PySAD vs PyOD tab <https://selimfirat-pysad-space.static.hf.space/?tab=compare&suite=pyod>`_; the underlying CSV is ``benchmarks/results/comparison_pyod.csv``.
 
 To regenerate the table locally, follow the steps at the end of :doc:`river`.

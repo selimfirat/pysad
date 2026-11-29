@@ -12,23 +12,15 @@ from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-_STATIC_SPACES = ("benchmark", "playground")
+_STATIC_SPACES = ("space",)
 
 SPACE_REPOS: dict[str, dict[str, str]] = {
-    "benchmark": {
-        "repo_id": "selimfirat/pysad-benchmark",
-        "sdk": "static",
-    },
-    "playground": {
-        "repo_id": "selimfirat/pysad-playground",
+    "space": {
+        "repo_id": "selimfirat/pysad-space",
         "sdk": "static",
     },
     "studio": {
         "repo_id": "selimfirat/pysad-studio",
-        "sdk": "gradio",
-    },
-    "live": {
-        "repo_id": "selimfirat/pysad-live",
         "sdk": "docker",
     },
     "mcp": {
@@ -78,21 +70,6 @@ def _build_wheel(out_dir: Path) -> Path:
     return wheels[-1]
 
 
-def stage_benchmark(stage_dir: Path) -> Path:
-    """Stage the static Benchmark, Detector Selector & Datasets Space."""
-    out = stage_dir / "benchmark"
-    out.mkdir(parents=True, exist_ok=True)
-    src = REPO_ROOT / "spaces" / "benchmark"
-    shutil.copy2(src / "index.html", out / "index.html")
-    shutil.copy2(src / "README.md", out / "README.md")
-    subprocess.run(
-        [sys.executable, str(src / "build_data.py"), "--out", str(out / "benchmark_data.json")],
-        cwd=REPO_ROOT,
-        check=True,
-    )
-    return out
-
-
 _LAB_REDIRECT_HTML = """<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -115,29 +92,32 @@ _LAB_REDIRECT_HTML = """<!DOCTYPE html>
 """
 
 
-def stage_playground(stage_dir: Path, wheel_path: Path, *, skip_jupyterlite: bool = False) -> Path:
-    """Stage the static Playground + consolidated JupyterLite Space."""
-    out = stage_dir / "playground"
+def stage_space(stage_dir: Path, wheel_path: Path, *, skip_jupyterlite: bool = False) -> Path:
+    """Stage the unified static Space (benchmarks, selector, playground, notebooks, datasets)."""
+    out = stage_dir / "space"
     out.mkdir(parents=True, exist_ok=True)
-    src = REPO_ROOT / "spaces" / "playground"
+    src = REPO_ROOT / "spaces" / "pysad_space"
     for filename in ("index.html", "worker.js", "engine.py", "sw.js", "README.md"):
         shutil.copy2(src / filename, out / filename)
     _copy_shared_data(out / "data")
     shutil.copy2(wheel_path, out / wheel_path.name)
 
-    sys_path_added = str(src) not in sys.path
-    if sys_path_added:
-        sys.path.insert(0, str(src))
+    subprocess.run(
+        [sys.executable, str(src / "build_data.py"), "--out", str(out / "benchmark_data.json")],
+        cwd=REPO_ROOT,
+        check=True,
+    )
+
     if str(REPO_ROOT) not in sys.path:
         sys.path.insert(0, str(REPO_ROOT))
-    import engine as pg_engine
+    from spaces.pysad_space import engine as space_engine
 
     (out / "manifest.json").write_text(
-        pg_engine.build_manifest_json(wheel_path.name, REPO_ROOT / "benchmarks" / "results"),
+        space_engine.build_manifest_json(wheel_path.name, REPO_ROOT / "benchmarks" / "results"),
         encoding="utf-8",
     )
     (out / "initial_snapshot.json").write_text(
-        pg_engine.build_initial_snapshot_json(),
+        space_engine.build_initial_snapshot_json(),
         encoding="utf-8",
     )
 
@@ -169,22 +149,23 @@ def stage_playground(stage_dir: Path, wheel_path: Path, *, skip_jupyterlite: boo
 
 
 def stage_studio(stage_dir: Path, wheel_path: Path) -> Path:
-    """Stage the Gradio Full Lab Space with exact wheel pinning."""
+    """Stage the unified Docker Studio + Live SSE Space with exact wheel pinning."""
     out = stage_dir / "studio"
     out.mkdir(parents=True, exist_ok=True)
     src = REPO_ROOT / "spaces" / "studio"
-    for filename in ("app.py", "engine.py", "README.md"):
+    for filename in ("Dockerfile", "server.py", "app.py", "engine.py", "live.html", "README.md"):
         shutil.copy2(src / filename, out / filename)
     _copy_shared_data(out / "data")
     shutil.copy2(REPO_ROOT / "benchmarks" / "results" / "summary.csv", out / "data" / "summary.csv")
-    shutil.copy2(wheel_path, out / wheel_path.name)
+    wheels_dir = out / "wheels"
+    wheels_dir.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(wheel_path, wheels_dir / wheel_path.name)
 
     req_lines = [
         line
         for line in (src / "requirements.txt").read_text(encoding="utf-8").splitlines()
-        if not line.strip().startswith(("pysad", "gradio"))
+        if not line.strip().startswith("pysad")
     ]
-    req_lines.append(f"./{wheel_path.name}")
     (out / "requirements.txt").write_text("\n".join(req_lines) + "\n", encoding="utf-8")
     return out
 
@@ -210,20 +191,13 @@ def stage_spaces(
 ) -> dict[str, Path]:
     """Build wheel once and stage all requested Spaces into `stage_dir`."""
     stage_dir.mkdir(parents=True, exist_ok=True)
-    need_wheel = any(s in {"playground", "studio", "live", "mcp"} for s in selected)
-    wheel_path = _build_wheel(stage_dir / "_wheel") if need_wheel else Path()
+    wheel_path = _build_wheel(stage_dir / "_wheel") if selected else Path()
 
     staged: dict[str, Path] = {}
-    if "benchmark" in selected:
-        staged["benchmark"] = stage_benchmark(stage_dir)
-    if "playground" in selected:
-        staged["playground"] = stage_playground(
-            stage_dir, wheel_path, skip_jupyterlite=skip_jupyterlite
-        )
+    if "space" in selected:
+        staged["space"] = stage_space(stage_dir, wheel_path, skip_jupyterlite=skip_jupyterlite)
     if "studio" in selected:
         staged["studio"] = stage_studio(stage_dir, wheel_path)
-    if "live" in selected:
-        staged["live"] = _stage_docker_space("live", stage_dir, wheel_path)
     if "mcp" in selected:
         staged["mcp"] = _stage_docker_space("mcp", stage_dir, wheel_path)
     return staged
@@ -246,7 +220,7 @@ def deploy_spaces(staged: dict[str, Path]) -> dict[str, Any]:
             exist_ok=True,
         )
         delete_patterns = ["pysad-*.whl", "wheels/pysad-*.whl", "**/__pycache__/*"]
-        if name == "playground":
+        if name == "space":
             delete_patterns.extend(
                 [
                     "lab/lab/**",
@@ -302,7 +276,7 @@ def main() -> None:
     parser.add_argument(
         "--spaces",
         default="static",
-        help="Comma-separated space names (benchmark,playground,studio,live,mcp), 'static' (default), or 'all'.",
+        help="Comma-separated space names (space,studio,mcp), 'static' (default), or 'all'.",
     )
     parser.add_argument(
         "--stage-dir",
@@ -323,7 +297,7 @@ def main() -> None:
     parser.add_argument(
         "--skip-jupyterlite",
         action="store_true",
-        help="Skip building JupyterLite notebooks inside the playground Space.",
+        help="Skip building JupyterLite notebooks inside the unified Space.",
     )
     args = parser.parse_args()
     selected = _parse_spaces(args.spaces)

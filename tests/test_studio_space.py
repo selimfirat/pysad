@@ -1,9 +1,10 @@
-"""Tests for the PySAD Full Gradio Lab Space (spaces/studio)."""
+"""Tests for the unified PySAD Studio & Live SSE Lab Space (spaces/studio)."""
 
 from __future__ import annotations
 
 import ast
 import importlib.util
+import json
 from pathlib import Path
 
 import numpy as np
@@ -61,13 +62,81 @@ def test_studio_comparison_explainability_and_drift_experiments():
         ast.parse(drift["code"])
 
 
-def test_studio_metadata_and_no_em_en_dashes():
-    """Studio Space README declares sdk: gradio and files avoid em/en dashes."""
+def test_studio_live_sse_health_catalog_and_stream():
+    """Unified Studio FastAPI server serves Gradio root, /live, health, catalog, upload, and SSE."""
+    pytest.importorskip("fastapi")
+    pytest.importorskip("gradio")
+    from fastapi.testclient import TestClient
+
+    from spaces.studio import server
+
+    client = TestClient(server.app)
+
+    root = client.get("/")
+    assert root.status_code == 200
+
+    live_page = client.get("/live")
+    assert live_page.status_code == 200
+    assert "PySAD Live Streaming Dashboard" in live_page.text
+
+    health = client.get("/health")
+    assert health.status_code == 200
+    h_json = health.json()
+    assert h_json["status"] == "ok"
+    assert h_json["detectors"] >= 50
+    assert h_json["calibrators"] >= 6
+
+    cat = client.get("/api/catalog").json()
+    det_names = {d["name"] for d in cat["detectors"]}
+    assert {"LODA", "SDOstream", "RSHash"}.issubset(det_names)
+
+    csv_body = b"cpu,mem,label\n" + b"0.1,0.2,0\n" * 105 + b"9.5,9.8,1\n" * 5
+    up = client.post("/api/upload", files={"file": ("sample.csv", csv_body, "text/csv")})
+    assert up.status_code == 200
+    upload_id = up.json()["upload_id"]
+
+    events = []
+    with client.stream(
+        "GET",
+        f"/api/stream?source=csv&upload_id={upload_id}&detector=LODA&max_points=105&rate=120",
+    ) as resp:
+        assert resp.status_code == 200
+        for line in resp.iter_lines():
+            if line.startswith("data: "):
+                events.append(json.loads(line[6:]))
+                if events[-1]["type"] == "done" or len(events) >= 12:
+                    break
+
+    assert events[0]["type"] == "meta"
+    point_events = [e for e in events if e["type"] == "point"]
+    assert len(point_events) >= 5
+    assert 0.0 <= point_events[0]["calibrated_score"] <= 1.0
+
+
+def test_studio_docker_metadata_cross_links_and_no_em_en_dashes():
+    """Studio Space Dockerfile, README, live.html, and Python files follow conventions."""
+    dockerfile = (SPACE_DIR / "Dockerfile").read_text(encoding="utf-8")
     readme = (SPACE_DIR / "README.md").read_text(encoding="utf-8")
-    assert "sdk: gradio" in readme
-    assert "app_file: app.py" in readme
+    app_py = (SPACE_DIR / "app.py").read_text(encoding="utf-8")
+    live_html = (SPACE_DIR / "live.html").read_text(encoding="utf-8")
+
+    assert "useradd -m -u 1000 user" in dockerfile
+    assert "7860" in dockerfile
+    assert "sdk: docker" in readme
+    assert "app_port: 7860" in readme
+
+    for text in (readme, app_py, live_html):
+        assert "selimfirat/pysad-space" in text
+        assert "selimfirat/pysad-mcp" in text
+        for stale in (
+            "pysad-benchmark",
+            "pysad-playground",
+            "huggingface.co/spaces/selimfirat/pysad-live",
+        ):
+            assert stale not in text
+
     forbidden = ("\u2014", "&mdash;", "\u2013", "&ndash;")
-    for filename in ("README.md", "engine.py", "app.py"):
+    for filename in ("README.md", "engine.py", "app.py", "server.py", "live.html"):
         text = (SPACE_DIR / filename).read_text(encoding="utf-8")
         for tok in forbidden:
             assert tok not in text, f"Found {tok!r} in {filename}"

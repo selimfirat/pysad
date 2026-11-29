@@ -13,44 +13,70 @@
       --border: #dce3e2;
       --border-strong: #b8c7c7;
       --ink: #0d1b22;
-      --muted: #5b6f78;
+      --ink-secondary: #3b4e57;
+      --muted: #51656e;
       --accent: #00757a;
+      --accent-hover: #00565a;
       --danger: #e63946;
-      --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+      --font-sans: "Source Sans 3", ui-sans-serif, system-ui, sans-serif;
       --font-mono: "IBM Plex Mono", ui-monospace, monospace;
     }
-    * { box-sizing: border-box; border-radius: 0; }
-    body { margin: 0; font-family: var(--font-sans); background: var(--bg); color: var(--ink); font-size: 0.875rem; }
+    * { box-sizing: border-box; }
+    ::selection { background: rgba(0, 117, 122, 0.16); color: var(--ink); }
+    html { scrollbar-color: var(--border-strong) transparent; scrollbar-width: thin; }
+    body { margin: 0; font-family: var(--font-sans); background: var(--bg); color: var(--ink); font-size: 0.875rem; line-height: 1.5; }
     a { color: var(--accent); text-underline-offset: 3px; }
+    a:hover { color: var(--accent-hover); }
+    a:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
     .container { max-width: 1440px; margin: 0 auto; padding: 0 20px 32px; }
     .topbar {
       display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 14px;
       padding: 18px 0 14px; border-bottom: 1px solid var(--border-strong); margin-bottom: 16px;
     }
-    h1 { margin: 0; font-size: 1.4rem; }
-    .subtitle { margin: 4px 0 0; color: var(--muted); }
+    h1 { margin: 0; font-size: 1.35rem; letter-spacing: -0.02em; }
+    .subtitle { margin: 4px 0 0; color: var(--ink-secondary); max-width: 68ch; }
     .nav-links { display: flex; flex-wrap: wrap; gap: 12px; font-size: 0.82rem; font-weight: 600; }
     .layout { display: grid; grid-template-columns: 310px 1fr; gap: 16px; align-items: start; }
     @media (max-width: 960px) { .layout { grid-template-columns: 1fr; } }
-    .panel { background: var(--surface); border: 1px solid var(--border); padding: 14px 16px; margin-bottom: 14px; }
-    label { display: block; font-weight: 600; font-size: 0.8rem; margin: 10px 0 4px; }
-    select, input[type="range"], input[type="file"] { width: 100%; border: 1px solid var(--border-strong); background: var(--surface); color: var(--ink); padding: 6px 8px; }
+    .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 14px 16px; margin-bottom: 14px; }
+    label { display: block; font-weight: 600; font-size: 0.8rem; margin: 10px 0 4px; color: var(--ink); }
+    select, input[type="range"], input[type="file"] {
+      width: 100%; border: 1px solid var(--border-strong); border-radius: 6px;
+      background: var(--surface); color: var(--ink); padding: 6px 8px; caret-color: var(--accent);
+    }
+    input[type="range"] { padding: 0; border: none; accent-color: var(--accent); }
     .btn-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-    button { border: 1px solid var(--border-strong); background: var(--surface); color: var(--ink); padding: 7px 12px; font-weight: 600; cursor: pointer; }
+    button {
+      border: 1px solid var(--border-strong); border-radius: 6px;
+      background: var(--surface); color: var(--ink); padding: 7px 12px; font-weight: 600; cursor: pointer;
+    }
+    button:disabled { opacity: 0.48; cursor: not-allowed; }
     .btn-primary { background: var(--accent); border-color: var(--accent); color: #ffffff; }
-    .btn-danger { background: var(--danger); border-color: var(--danger); color: #ffffff; }
+    .btn-danger { background: #c81e2d; border-color: #c81e2d; color: #ffffff; }
     .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-bottom: 14px; }
-    .stat { background: var(--surface); border: 1px solid var(--border); padding: 10px 12px; }
-    .stat-k { font-size: 0.72rem; text-transform: uppercase; color: var(--muted); }
-    .stat-v { font-size: 1.15rem; font-weight: 700; font-family: var(--font-mono); margin-top: 2px; }
-    canvas { width: 100%; height: 320px; border: 1px solid var(--border); display: block; background: var(--surface); }
-    pre { margin: 0; padding: 10px 12px; background: var(--surface-code); border: 1px solid var(--border); font-family: var(--font-mono); font-size: 0.78rem; overflow-x: auto; }
-    .alerts-box { max-height: 180px; overflow-y: auto; font-family: var(--font-mono); font-size: 0.78rem; }
+    .stat { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
+    .stat-k { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+    .stat-v { font-size: 1.15rem; font-weight: 700; font-family: var(--font-mono); font-variant-numeric: tabular-nums; margin-top: 2px; }
+    canvas { width: 100%; height: 320px; border: 1px solid var(--border); border-radius: 6px; display: block; background: var(--surface); }
+    pre {
+      margin: 0; padding: 10px 12px; background: var(--surface-code);
+      border: 1px solid var(--border); border-radius: 6px;
+      font-family: var(--font-mono); font-size: 0.78rem; overflow-x: auto;
+    }
+    .alerts-box { max-height: 180px; overflow-y: auto; font-family: var(--font-mono); font-size: 0.78rem; font-variant-numeric: tabular-nums; }
     .hidden { display: none; }
-    .site-footer { margin-top: 20px; padding-top: 12px; border-top: 1px solid var(--border); display: flex; flex-wrap: wrap; justify-content: space-between; font-size: 0.8rem; color: var(--muted); }
+    .site-footer {
+      margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--border);
+      display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px;
+      font-size: 0.8rem; color: var(--muted);
+    }
     @media (prefers-color-scheme: dark) {
-      :root { --bg: #0b1519; --surface: #0f1f26; --surface-code: #070f12; --border: #1b2f37; --border-strong: #27424d; --ink: #edf5f6; --muted: #99b0b6; --accent: #2dd4bf; --danger: #f45b69; }
-      .btn-primary { color: #0b1519; }
+      :root { --bg: #0b1519; --surface: #0f1f26; --surface-code: #081115; --border: #1b2f37; --border-strong: #27424d; --ink: #edf5f6; --ink-secondary: #b7c9ce; --muted: #93abb2; --accent: #2dd4bf; --accent-hover: #5eead4; --danger: #f45b69; }
+      .btn-primary, .btn-danger { color: #0b1519; background: var(--accent); border-color: var(--accent); }
+      .btn-danger { background: var(--danger); border-color: var(--danger); }
     }
   </style>
 </head>
@@ -59,15 +85,15 @@
     <header class="topbar">
       <div>
         <h1>PySAD Live Streaming Dashboard</h1>
-        <p class="subtitle">Server-Sent Events (SSE) endpoint running PySAD detectors with online probability calibration and live spike injection.</p>
+        <p class="subtitle">Server-Sent Events (SSE) endpoint executing PySAD detectors with online probability calibration and real-time spike injection.</p>
       </div>
       <nav class="nav-links" aria-label="PySAD Ecosystem">
-        <a href="https://github.com/selimfirat/pysad" target="_blank" rel="noopener">GitHub</a>
-        <a href="https://pysad.readthedocs.io/en/latest/guides/live_dashboard.html" target="_blank" rel="noopener">Live Dashboard Docs</a>
-        <a href="https://huggingface.co/spaces/selimfirat/pysad-benchmark" target="_blank" rel="noopener">Benchmarks &amp; Selector</a>
-        <a href="https://huggingface.co/spaces/selimfirat/pysad-playground" target="_blank" rel="noopener">Playground + Notebooks</a>
-        <a href="https://huggingface.co/spaces/selimfirat/pysad-studio" target="_blank" rel="noopener">Full Lab</a>
+        <a href="./">Gradio Lab</a>
+        <a href="https://huggingface.co/spaces/selimfirat/pysad-space" target="_blank" rel="noopener">PySAD Space</a>
+        <a href="https://selimfirat-pysad-space.static.hf.space/?tab=selector" target="_blank" rel="noopener">Choosing Anomaly Detector</a>
         <a href="https://huggingface.co/spaces/selimfirat/pysad-mcp" target="_blank" rel="noopener">MCP Server</a>
+        <a href="https://pysad.readthedocs.io/en/latest/guides/live_dashboard.html" target="_blank" rel="noopener">Live Dashboard Docs</a>
+        <a href="https://github.com/selimfirat/pysad" target="_blank" rel="noopener">GitHub</a>
       </nav>
     </header>
 
@@ -135,11 +161,12 @@
     </div>
 
     <footer class="site-footer">
-      <span>Powered by native Python PySAD + FastAPI SSE.</span>
+      <span>Native Python PySAD and FastAPI SSE inside PySAD Studio.</span>
       <span>
-        <a href="https://pysad.readthedocs.io/en/stable/" target="_blank" rel="noopener">Documentation</a> ·
-        <a href="https://huggingface.co/spaces/selimfirat/pysad-benchmark?tab=selector" target="_blank" rel="noopener">Choosing Anomaly Detector</a> ·
-        <a href="https://huggingface.co/spaces/selimfirat/pysad-playground" target="_blank" rel="noopener">Playground + Notebooks</a>
+        <a href="./">Gradio Lab</a> ·
+        <a href="https://huggingface.co/spaces/selimfirat/pysad-space" target="_blank" rel="noopener">PySAD Space</a> ·
+        <a href="https://selimfirat-pysad-space.static.hf.space/?tab=selector" target="_blank" rel="noopener">Choosing Anomaly Detector</a> ·
+        <a href="https://pysad.readthedocs.io/en/stable/" target="_blank" rel="noopener">Documentation</a>
       </span>
     </footer>
   </div>
@@ -175,7 +202,7 @@
       const accent = dark ? "#2dd4bf" : "#00757a";
       const danger = dark ? "#f45b69" : "#e63946";
       const ink = dark ? "#edf5f6" : "#0d1b22";
-      const muted = dark ? "#99b0b6" : "#5b6f78";
+      const muted = dark ? "#93abb2" : "#51656e";
 
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.fillStyle = dark ? "#0f1f26" : "#fcfcf9";

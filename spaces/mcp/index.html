@@ -15,29 +15,32 @@
       --ink: #0d1b22;
       --muted: #5b6f78;
       --accent: #00757a;
-      --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+      --font-sans: "Source Sans 3", ui-sans-serif, system-ui, sans-serif;
       --font-mono: "IBM Plex Mono", ui-monospace, monospace;
     }
-    * { box-sizing: border-box; border-radius: 0; }
-    body { margin: 0; font-family: var(--font-sans); background: var(--bg); color: var(--ink); font-size: 0.875rem; }
+    * { box-sizing: border-box; }
+    ::selection { background: rgba(0, 117, 122, 0.16); color: var(--ink); }
+    html { scrollbar-color: var(--border-strong) transparent; scrollbar-width: thin; }
+    body { margin: 0; font-family: var(--font-sans); background: var(--bg); color: var(--ink); font-size: 0.875rem; line-height: 1.5; }
     a { color: var(--accent); text-underline-offset: 3px; }
+    a:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     .container { max-width: 1320px; margin: 0 auto; padding: 0 20px 32px; }
     .topbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 14px; padding: 18px 0 14px; border-bottom: 1px solid var(--border-strong); margin-bottom: 16px; }
-    h1 { margin: 0; font-size: 1.4rem; }
-    .subtitle { margin: 4px 0 0; color: var(--muted); }
+    h1 { margin: 0; font-size: 1.35rem; letter-spacing: -0.02em; }
+    .subtitle { margin: 4px 0 0; color: var(--muted); max-width: 68ch; }
     .nav-links { display: flex; flex-wrap: wrap; gap: 12px; font-size: 0.82rem; font-weight: 600; }
     .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 14px; }
-    .panel { background: var(--surface); border: 1px solid var(--border); padding: 15px 17px; margin-bottom: 14px; }
-    pre, textarea { width: 100%; margin: 6px 0 0; padding: 10px 12px; background: var(--surface-code); border: 1px solid var(--border); font-family: var(--font-mono); font-size: 0.78rem; color: var(--ink); }
-    select, input[type="search"] { border: 1px solid var(--border-strong); background: var(--surface); color: var(--ink); padding: 6px 8px; font-size: 0.84rem; }
-    button { border: 1px solid var(--accent); background: var(--accent); color: #fff; padding: 7px 14px; font-weight: 600; cursor: pointer; }
-    .table-wrap { max-height: 380px; overflow-y: auto; border: 1px solid var(--border); margin-top: 8px; }
+    .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 15px 17px; margin-bottom: 14px; }
+    pre, textarea { width: 100%; margin: 6px 0 0; padding: 10px 12px; background: var(--surface-code); border: 1px solid var(--border); border-radius: 6px; font-family: var(--font-mono); font-size: 0.78rem; color: var(--ink); caret-color: var(--accent); }
+    select, input[type="search"] { border: 1px solid var(--border-strong); border-radius: 6px; background: var(--surface); color: var(--ink); caret-color: var(--accent); padding: 6px 8px; font-size: 0.84rem; }
+    button { border: 1px solid var(--accent); border-radius: 6px; background: var(--accent); color: #fff; padding: 7px 14px; font-weight: 600; cursor: pointer; }
+    .table-wrap { max-height: 380px; overflow-y: auto; padding: 8px; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; margin-top: 8px; }
     table { width: 100%; border-collapse: collapse; font-size: 0.81rem; }
     th, td { padding: 6px 9px; text-align: left; border-bottom: 1px solid var(--border); }
-    th { position: sticky; top: 0; background: var(--surface-code); }
-    .site-footer { margin-top: 20px; padding-top: 12px; border-top: 1px solid var(--border); display: flex; flex-wrap: wrap; justify-content: space-between; font-size: 0.8rem; color: var(--muted); }
+    th { position: sticky; top: -8px; background: var(--surface-code); }
+    .site-footer { margin-top: 20px; padding-top: 12px; border-top: 1px solid var(--border); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; font-size: 0.8rem; color: var(--muted); }
     @media (prefers-color-scheme: dark) {
-      :root { --bg: #0b1519; --surface: #0f1f26; --surface-code: #070f12; --border: #1b2f37; --border-strong: #27424d; --ink: #edf5f6; --muted: #99b0b6; --accent: #2dd4bf; }
+      :root { --bg: #0b1519; --surface: #0f1f26; --surface-code: #081115; --border: #1b2f37; --border-strong: #27424d; --ink: #edf5f6; --muted: #93abb2; --accent: #2dd4bf; }
       button { color: #0b1519; }
     }
   </style>
@@ -52,10 +55,9 @@
       <nav class="nav-links" aria-label="PySAD Ecosystem">
         <a href="https://github.com/selimfirat/pysad" target="_blank" rel="noopener">GitHub</a>
         <a href="https://pysad.readthedocs.io/en/latest/guides/mcp.html" target="_blank" rel="noopener">MCP Docs</a>
-        <a href="https://huggingface.co/spaces/selimfirat/pysad-benchmark" target="_blank" rel="noopener">Benchmarks &amp; Selector</a>
-        <a href="https://huggingface.co/spaces/selimfirat/pysad-playground" target="_blank" rel="noopener">Playground + Notebooks</a>
-        <a href="https://huggingface.co/spaces/selimfirat/pysad-studio" target="_blank" rel="noopener">Full Lab</a>
-        <a href="https://huggingface.co/spaces/selimfirat/pysad-live" target="_blank" rel="noopener">Live Dashboard</a>
+        <a href="https://huggingface.co/spaces/selimfirat/pysad-space" target="_blank" rel="noopener">PySAD Space</a>
+        <a href="https://selimfirat-pysad-space.static.hf.space/?tab=selector" target="_blank" rel="noopener">Choosing Anomaly Detector</a>
+        <a href="https://huggingface.co/spaces/selimfirat/pysad-studio" target="_blank" rel="noopener">Studio &amp; Live Lab</a>
       </nav>
     </header>
 
@@ -113,8 +115,9 @@ curl -s https://selimfirat-pysad-mcp.hf.space/health</code></pre>
       <span>Auto-discovered from pysad.models.__all__ and pysad.statistics.__all__.</span>
       <span>
         <a href="https://pysad.readthedocs.io/en/latest/guides/mcp.html" target="_blank" rel="noopener">MCP Guide</a> ·
-        <a href="https://huggingface.co/spaces/selimfirat/pysad-benchmark?tab=selector" target="_blank" rel="noopener">Choosing Anomaly Detector</a> ·
-        <a href="https://huggingface.co/spaces/selimfirat/pysad-playground" target="_blank" rel="noopener">Playground + Notebooks</a>
+        <a href="https://huggingface.co/spaces/selimfirat/pysad-space" target="_blank" rel="noopener">PySAD Space</a> ·
+        <a href="https://selimfirat-pysad-space.static.hf.space/?tab=selector" target="_blank" rel="noopener">Choosing Anomaly Detector</a> ·
+        <a href="https://huggingface.co/spaces/selimfirat/pysad-studio" target="_blank" rel="noopener">Studio &amp; Live Lab</a>
       </span>
     </footer>
   </div>

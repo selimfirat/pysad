@@ -109,6 +109,21 @@ def find_latest_checkpoint(checkpoint_dir: Path) -> Path | None:
     return max(files, key=lambda p: p.stat().st_mtime)
 
 
+def _format_auroc(metric: AUROCMetric, empty_label: str) -> str:
+    try:
+        return f"{metric.get():.3f}"
+    except ValueError:
+        return empty_label
+
+
+def _log_checkpoint(
+    msg_count: int, offset: int, score: float, label: int | None, metric: AUROCMetric
+) -> None:
+    auroc_str = _format_auroc(metric, "N/A (single class so far)")
+    label_part = f" label={label}" if label is not None else ""
+    print(f"  [{msg_count}] offset={offset} score={score:.4f}{label_part} AUROC={auroc_str}")
+
+
 def run_with_kafka(consumer: Any, model: LODA, start_offset: int, metric: AUROCMetric) -> None:
     """Run the worker consuming from Kafka."""
     msg_count = 0
@@ -145,26 +160,13 @@ def run_with_kafka(consumer: Any, model: LODA, start_offset: int, metric: AUROCM
         if msg_count % CHECKPOINT_INTERVAL == 0:
             save_checkpoint(model, msg.offset(), checkpoint_path)
             consumer.commit(asynchronous=False)
-            try:
-                auroc = metric.get()
-                auroc_str = f"{auroc:.3f}"
-            except ValueError:
-                auroc_str = "N/A (single class so far)"
-            if label is not None:
-                print(
-                    f"  [{msg_count}] offset={msg.offset()} score={score:.4f} label={label} AUROC={auroc_str}"
-                )
-            else:
-                print(f"  [{msg_count}] offset={msg.offset()} score={score:.4f} AUROC={auroc_str}")
+            _log_checkpoint(msg_count, msg.offset(), score, label, metric)
 
     # Final checkpoint on shutdown
     save_checkpoint(model, msg.offset() if msg_count else start_offset, checkpoint_path)
     consumer.commit(asynchronous=False)
     consumer.close()
-    try:
-        final_auroc = f"{metric.get():.3f}"
-    except ValueError:
-        final_auroc = "N/A (single class)"
+    final_auroc = _format_auroc(metric, "N/A (single class)")
     print(f"Stopped after {msg_count} messages. Final AUROC: {final_auroc}")
 
 

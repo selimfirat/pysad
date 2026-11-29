@@ -281,7 +281,7 @@ disallow_subclassing_any = false
 
 [tool.deptry]
 known_first_party = ["pysad"]
-exclude = [".venv", "tests", "examples", "benchmarks", "docs", "scripts", "fuzz", "rust", "spaces", "build", "dist", "loops"]
+exclude = [".venv", "tests", "examples", "benchmarks", "docs", "scripts", "rust", "spaces", "build", "dist", "loops"]
 ignore_notebooks = true
 
 [tool.deptry.package_module_name_map]

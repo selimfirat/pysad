@@ -504,45 +504,47 @@ def _format_input(cls_kind: str, x: np.ndarray, step: int, feat_idx: int | None)
     return x[feat_idx : feat_idx + 1]
 
 
+def _detector_init_args(cls: type, warmup: int) -> list[str]:
+    req = set(cls._required_init_params()) if hasattr(cls, "_required_init_params") else set()
+    sig = inspect.signature(cls.__init__)
+    param_templates = (
+        ("feature_mins", lambda: f"feature_mins=X[:{warmup}].min(axis=0)"),
+        ("feature_maxes", lambda: f"feature_maxes=X[:{warmup}].max(axis=0)"),
+        ("min_val", lambda: f"min_val=float(X[:{warmup}].min())"),
+        ("max_val", lambda: f"max_val=float(X[:{warmup}].max())"),
+        ("initial_X", lambda: f"initial_X=X[:{min(60, warmup)}]"),
+        ("input_shape", lambda: "input_shape=X.shape[1]"),
+        ("period", lambda: "period=24"),
+        ("probationary_period", lambda: f"probationary_period={max(50, warmup)}"),
+        ("window_length", lambda: "window_length=24"),
+        ("subsequence_length", lambda: "subsequence_length=10"),
+    )
+    args = [
+        render()
+        for name, render in param_templates
+        if name in req or (name == "period" and name in sig.parameters)
+    ]
+    if "random_state" in sig.parameters:
+        args.append("random_state=0")
+    return args
+
+
+def _calibrator_expr(calibrator_name: str, calibrator_window: int) -> str:
+    cal_cls = getattr(prob_cal, calibrator_name)
+    if calibrator_name == "SPOTProbabilityCalibrator":
+        return "SPOTProbabilityCalibrator(q=0.015, num_init=200, level=0.95)"
+    if "window_size" in inspect.signature(cal_cls.__init__).parameters:
+        return f"{calibrator_name}(window_size={int(calibrator_window)})"
+    return f"{calibrator_name}()"
+
+
 def generate_pipeline_code(
     detector_name: str, calibrator_name: str, threshold: float, calibrator_window: int, warmup: int
 ) -> str:
     """Generate reproducible Python `|` pipeline code for any PySAD detector and calibrator."""
     cls = getattr(pysad.models, detector_name)
-    req = set(cls._required_init_params()) if hasattr(cls, "_required_init_params") else set()
-    sig = inspect.signature(cls.__init__)
-    args: list[str] = []
-    if "feature_mins" in req:
-        args.append(f"feature_mins=X[:{warmup}].min(axis=0)")
-    if "feature_maxes" in req:
-        args.append(f"feature_maxes=X[:{warmup}].max(axis=0)")
-    if "min_val" in req:
-        args.append(f"min_val=float(X[:{warmup}].min())")
-    if "max_val" in req:
-        args.append(f"max_val=float(X[:{warmup}].max())")
-    if "initial_X" in req:
-        args.append(f"initial_X=X[:{min(60, warmup)}]")
-    if "input_shape" in req:
-        args.append("input_shape=X.shape[1]")
-    if "period" in req or "period" in sig.parameters:
-        args.append("period=24")
-    if "probationary_period" in req:
-        args.append(f"probationary_period={max(50, warmup)}")
-    if "window_length" in req:
-        args.append("window_length=24")
-    if "subsequence_length" in req:
-        args.append("subsequence_length=10")
-    if "random_state" in sig.parameters:
-        args.append("random_state=0")
-
-    cal_cls = getattr(prob_cal, calibrator_name)
-    if calibrator_name == "SPOTProbabilityCalibrator":
-        cal_expr = "SPOTProbabilityCalibrator(q=0.015, num_init=200, level=0.95)"
-    elif "window_size" in inspect.signature(cal_cls.__init__).parameters:
-        cal_expr = f"{calibrator_name}(window_size={int(calibrator_window)})"
-    else:
-        cal_expr = f"{calibrator_name}()"
-
+    args = _detector_init_args(cls, warmup)
+    cal_expr = _calibrator_expr(calibrator_name, calibrator_window)
     explain = (
         "\n        top = pipeline.model.explain_partial(x).argsort()[::-1][:3]"
         if hasattr(cls, "explain_partial")
@@ -567,20 +569,9 @@ def generate_pipeline_code(
     )
 
 
-def run_comparison(
-    stream_name: str,
-    detectors: list[str],
-    calibrator_name: str = "ConformalProbabilityCalibrator",
-    threshold: float = 0.985,
-    calibrator_window: int = 350,
-    max_points: int = 1200,
-    csv_data: bytes | str | None = None,
-    injected: list[dict[str, Any]] | None = None,
-    primary_feature_name: str | None = None,
-) -> StudioResult:
-    """Run 1 to 3 PySAD detectors side by side on the selected stream."""
-    selected = [d for d in detectors if d in ALL_DETECTORS][:3] or ["LocalOutlierProbability"]
-    base = load_stream(stream_name, max_points=max_points, csv_data=csv_data)
+def _inject_anomalies(
+    base: StreamData, injected: list[dict[str, Any]] | None
+) -> tuple[StreamData, np.ndarray]:
     X = base.X.copy()
     y = base.y.copy() if base.y is not None else np.zeros(len(X), dtype=int)
     has_labels = base.y is not None
@@ -606,6 +597,85 @@ def run_comparison(
         timestamps=base.timestamps,
         seasonal_period=base.seasonal_period,
     )
+    return stream, injected_mask
+
+
+def _run_studio_detector(
+    det_name: str,
+    stream: StreamData,
+    injected_mask: np.ndarray,
+    calibrator_name: str,
+    threshold: float,
+    calibrator_window: int,
+    warmup: int,
+    primary_idx: int,
+) -> DetectorTrace:
+    n = stream.num_points
+    model, display_name, uni_idx = _build_detector(
+        det_name, stream.X, warmup, stream.seasonal_period, primary_idx
+    )
+    calibrator = _build_calibrator(calibrator_name, calibrator_window, threshold, warmup, n)
+    kind = model._effective_input_kind()
+    if uni_idx is not None and stream.num_features > 1:
+        display_name = f"{display_name} ({stream.feature_names[uni_idx]})"
+
+    raw_scores = np.empty(n, dtype=np.float64)
+    cal_scores = np.empty(n, dtype=np.float64)
+    elapsed = 0.0
+    for t in range(n):
+        x_in = _format_input(kind, stream.X[t], t, uni_idx)
+        t0 = time.perf_counter()
+        raw = float(model.fit_score_partial(x_in))
+        elapsed += time.perf_counter() - t0
+        raw_scores[t] = raw
+        cal_scores[t] = float(calibrator.fit_transform_partial(raw))
+
+    alerts = (np.arange(n) >= warmup) & (cal_scores >= threshold)
+    inj_idx = np.flatnonzero(injected_mask)
+    inj_total = int(len(inj_idx))
+    inj_caught = int(alerts[inj_idx].sum()) if inj_total else 0
+
+    auroc = aupr = prec = rec = None
+    if stream.y is not None and warmup < n and len(np.unique(stream.y[warmup:])) >= 2:
+        m1, m2, m3, m4 = AUROCMetric(), AUPRMetric(), PrecisionMetric(), RecallMetric()
+        m1.update_batch(stream.y[warmup:], raw_scores[warmup:])
+        m2.update_batch(stream.y[warmup:], raw_scores[warmup:])
+        m3.update_batch(stream.y[warmup:], alerts[warmup:])
+        m4.update_batch(stream.y[warmup:], alerts[warmup:])
+        auroc, aupr, prec, rec = m1.get(), m2.get(), m3.get(), m4.get()
+
+    return DetectorTrace(
+        name=det_name,
+        display_name=display_name,
+        raw_scores=raw_scores,
+        calibrated_scores=cal_scores,
+        alerts=alerts,
+        us_per_point=(elapsed / max(1, n)) * 1e6,
+        points_per_second=n / max(elapsed, 1e-9),
+        auroc=auroc,
+        aupr=aupr,
+        precision=prec,
+        recall=rec,
+        injected_caught=inj_caught,
+        injected_total=inj_total,
+    )
+
+
+def run_comparison(
+    stream_name: str,
+    detectors: list[str],
+    calibrator_name: str = "ConformalProbabilityCalibrator",
+    threshold: float = 0.985,
+    calibrator_window: int = 350,
+    max_points: int = 1200,
+    csv_data: bytes | str | None = None,
+    injected: list[dict[str, Any]] | None = None,
+    primary_feature_name: str | None = None,
+) -> StudioResult:
+    """Run 1 to 3 PySAD detectors side by side on the selected stream."""
+    selected = [d for d in detectors if d in ALL_DETECTORS][:3] or ["LocalOutlierProbability"]
+    base = load_stream(stream_name, max_points=max_points, csv_data=csv_data)
+    stream, injected_mask = _inject_anomalies(base, injected)
 
     n = stream.num_points
     warmup = min(max(60, n // 6), max(60, n - 40))
@@ -614,59 +684,19 @@ def run_comparison(
         if primary_feature_name in stream.feature_names
         else 0
     )
-    traces: list[DetectorTrace] = []
-
-    for det_name in selected:
-        model, display_name, uni_idx = _build_detector(
-            det_name, stream.X, warmup, stream.seasonal_period, primary_idx
+    traces = [
+        _run_studio_detector(
+            det_name,
+            stream,
+            injected_mask,
+            calibrator_name,
+            threshold,
+            calibrator_window,
+            warmup,
+            primary_idx,
         )
-        calibrator = _build_calibrator(calibrator_name, calibrator_window, threshold, warmup, n)
-        kind = model._effective_input_kind()
-        if uni_idx is not None and stream.num_features > 1:
-            display_name = f"{display_name} ({stream.feature_names[uni_idx]})"
-
-        raw_scores = np.empty(n, dtype=np.float64)
-        cal_scores = np.empty(n, dtype=np.float64)
-        elapsed = 0.0
-        for t in range(n):
-            x_in = _format_input(kind, stream.X[t], t, uni_idx)
-            t0 = time.perf_counter()
-            raw = float(model.fit_score_partial(x_in))
-            elapsed += time.perf_counter() - t0
-            raw_scores[t] = raw
-            cal_scores[t] = float(calibrator.fit_transform_partial(raw))
-
-        alerts = (np.arange(n) >= warmup) & (cal_scores >= threshold)
-        inj_idx = np.flatnonzero(injected_mask)
-        inj_total = int(len(inj_idx))
-        inj_caught = int(alerts[inj_idx].sum()) if inj_total else 0
-
-        auroc = aupr = prec = rec = None
-        if stream.y is not None and warmup < n and len(np.unique(stream.y[warmup:])) >= 2:
-            m1, m2, m3, m4 = AUROCMetric(), AUPRMetric(), PrecisionMetric(), RecallMetric()
-            m1.update_batch(stream.y[warmup:], raw_scores[warmup:])
-            m2.update_batch(stream.y[warmup:], raw_scores[warmup:])
-            m3.update_batch(stream.y[warmup:], alerts[warmup:])
-            m4.update_batch(stream.y[warmup:], alerts[warmup:])
-            auroc, aupr, prec, rec = m1.get(), m2.get(), m3.get(), m4.get()
-
-        traces.append(
-            DetectorTrace(
-                name=det_name,
-                display_name=display_name,
-                raw_scores=raw_scores,
-                calibrated_scores=cal_scores,
-                alerts=alerts,
-                us_per_point=(elapsed / max(1, n)) * 1e6,
-                points_per_second=n / max(elapsed, 1e-9),
-                auroc=auroc,
-                aupr=aupr,
-                precision=prec,
-                recall=rec,
-                injected_caught=inj_caught,
-                injected_total=inj_total,
-            )
-        )
+        for det_name in selected
+    ]
 
     code = generate_pipeline_code(
         selected[0], calibrator_name, threshold, calibrator_window, warmup

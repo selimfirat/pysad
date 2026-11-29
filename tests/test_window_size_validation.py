@@ -48,26 +48,34 @@ REQUIRED_ARGS: dict[str, dict[str, Any]] = {
 }
 
 
+def _is_river_adapter_available() -> bool:
+    return importlib.util.find_spec("river") is not None and hasattr(
+        importlib.import_module("river.base"), "AnomalyDetector"
+    )
+
+
+def _package_windowed_params(pkg: str, seen: set[type]) -> list[Any]:
+    components: list[Any] = []
+    mod = importlib.import_module(pkg)
+    river_ok = _is_river_adapter_available()
+    for name in getattr(mod, "__all__", ()):
+        if name.startswith("_") or (name == "PySADToRiverAdapter" and not river_ok):
+            continue
+        obj = getattr(mod, name)
+        if not (inspect.isclass(obj) and not inspect.isabstract(obj)) or obj in seen:
+            continue
+        if "window_size" in inspect.signature(obj.__init__).parameters:
+            seen.add(obj)
+            factory = partial(obj, **REQUIRED_ARGS.get(name, {}))
+            components.append(pytest.param(factory, id=name))
+    return components
+
+
 def _discover_window_size_components() -> list[Any]:
     components: list[Any] = []
     seen: set[type] = set()
     for pkg in SUBPACKAGES:
-        mod = importlib.import_module(pkg)
-        for name in getattr(mod, "__all__", ()):
-            if name.startswith("_"):
-                continue
-            if name == "PySADToRiverAdapter" and (
-                importlib.util.find_spec("river") is None
-                or not hasattr(importlib.import_module("river.base"), "AnomalyDetector")
-            ):
-                continue
-            obj = getattr(mod, name)
-            if not (inspect.isclass(obj) and not inspect.isabstract(obj)) or obj in seen:
-                continue
-            if "window_size" in inspect.signature(obj.__init__).parameters:
-                seen.add(obj)
-                factory = partial(obj, **REQUIRED_ARGS.get(name, {}))
-                components.append(pytest.param(factory, id=name))
+        components.extend(_package_windowed_params(pkg, seen))
     return components
 
 

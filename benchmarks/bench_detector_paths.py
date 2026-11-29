@@ -45,6 +45,7 @@ import numpy as np
 
 _HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(_HERE.parent), str(_HERE)]
+from _common import deterministic_point  # noqa: E402
 from benchmark import _is_detector_model, _model_input_kind  # noqa: E402
 
 from pysad import (  # noqa: E402
@@ -59,26 +60,23 @@ WARMUP_POINTS = 64
 SHINGLE_SIZE = 10
 
 
-def _point(rng: np.random.RandomState, kind: str, step: int) -> np.ndarray:
-    """One deterministic instance of the input kind of a detector.
-
-    Args:
-        rng (np.random.RandomState): The random number generator of the stream.
-        kind (str): The input kind of the detector.
-        step (int): The position of the point in the stream.
-
-    Returns:
-        np.ndarray: One instance of the shape the detector expects.
-    """
-    if kind == "univariate":
-        return rng.rand(1)
-    if kind == "timestamped":
-        return np.array(
-            [float((step % 24) * 3600), 0.5 + 0.4 * np.sin(2.0 * np.pi * (step % 24) / 24.0)]
-        )
-    if kind == "edge":
-        return np.array([float(rng.randint(0, 20)), float(rng.randint(0, 20))])
-    return rng.rand(NUM_FEATURES)
+def _default_param_map(points: int, sample_X: np.ndarray, has_period: bool) -> dict[str, Any]:
+    return {
+        "random_state": 0,
+        "feature_mins": np.zeros(NUM_FEATURES, dtype=np.float64),
+        "feature_maxes": np.ones(NUM_FEATURES, dtype=np.float64),
+        "initial_X": sample_X[:WARMUP_POINTS],
+        "min_val": 0.0,
+        "max_val": 1.0,
+        "period": DEFAULT_PERIOD,
+        "window_length": SHINGLE_SIZE,
+        "subsequence_length": SHINGLE_SIZE,
+        "window_size": 3 * DEFAULT_PERIOD + 1 if has_period else WARMUP_POINTS,
+        "probationary_period": min(points * 15 // 100, 750),
+        "input_shape": NUM_FEATURES,
+        "semantic_anchors": np.random.RandomState(0).randn(10, NUM_FEATURES),
+        "batch_size": WARMUP_POINTS,
+    }
 
 
 def _accepts_rust(name: str) -> bool:
@@ -106,8 +104,10 @@ def _required_kwargs(cls: type[Any], points: int, use_rust: bool) -> dict[str, A
         TypeError: If a required parameter has no known default.
     """
     sig = inspect.signature(cls.__init__)
+    defaults = _default_param_map(
+        points, np.random.RandomState(SEED).rand(256, NUM_FEATURES), "period" in sig.parameters
+    )
     kwargs: dict[str, Any] = {}
-    sample_X = np.random.RandomState(SEED).rand(256, NUM_FEATURES)
     for pname, param in sig.parameters.items():
         if pname == "self" or param.kind in (
             inspect.Parameter.VAR_POSITIONAL,
@@ -116,38 +116,11 @@ def _required_kwargs(cls: type[Any], points: int, use_rust: bool) -> dict[str, A
             continue
         if pname == "use_rust":
             kwargs[pname] = use_rust
-            continue
-        if param.default is not inspect.Parameter.empty:
+        elif param.default is not inspect.Parameter.empty:
             if pname == "period":
                 kwargs[pname] = DEFAULT_PERIOD
-            continue
-        if pname == "random_state":
-            kwargs[pname] = 0
-        elif pname == "feature_mins":
-            kwargs[pname] = np.zeros(NUM_FEATURES, dtype=np.float64)
-        elif pname == "feature_maxes":
-            kwargs[pname] = np.ones(NUM_FEATURES, dtype=np.float64)
-        elif pname == "initial_X":
-            kwargs[pname] = sample_X[:WARMUP_POINTS]
-        elif pname == "min_val":
-            kwargs[pname] = 0.0
-        elif pname == "max_val":
-            kwargs[pname] = 1.0
-        elif pname == "period":
-            kwargs[pname] = DEFAULT_PERIOD
-        elif pname in ("window_length", "subsequence_length"):
-            kwargs[pname] = SHINGLE_SIZE
-        elif pname == "window_size":
-            has_period = "period" in sig.parameters
-            kwargs[pname] = 3 * DEFAULT_PERIOD + 1 if has_period else WARMUP_POINTS
-        elif pname == "probationary_period":
-            kwargs[pname] = min(points * 15 // 100, 750)
-        elif pname == "input_shape":
-            kwargs[pname] = NUM_FEATURES
-        elif pname == "semantic_anchors":
-            kwargs[pname] = np.random.RandomState(0).randn(10, NUM_FEATURES)
-        elif pname == "batch_size":
-            kwargs[pname] = WARMUP_POINTS
+        elif pname in defaults:
+            kwargs[pname] = defaults[pname]
         else:
             raise TypeError(f"{cls.__name__} requires {pname!r}; add it to _required_kwargs.")
     return kwargs
@@ -242,6 +215,38 @@ def _available_factories(
     return factories
 
 
+def _sample_checkpoints(
+    detector: Any,
+    points: int,
+    checkpoint: int,
+    kind: str,
+    collect_scores: bool,
+) -> tuple[float, float, float, float, float, list[float] | None]:
+    rng = np.random.RandomState(SEED)
+    for step in range(1, WARMUP_POINTS + 1):
+        detector.fit_score_partial(deterministic_point(rng, kind, step, NUM_FEATURES))
+
+    scores: list[float] | None = [] if collect_scores else None
+    tracemalloc.start()
+    try:
+        first_kb = second_kb = last_kb = 0.0
+        start = time.perf_counter()
+        for i in range(1, points + 1):
+            point = deterministic_point(rng, kind, WARMUP_POINTS + i, NUM_FEATURES)
+            if scores is not None:
+                scores.append(float(detector.score_partial(point)))
+            detector.fit_partial(point)
+            if i % checkpoint == 0:
+                last_kb = tracemalloc.get_traced_memory()[0] / 1024.0
+                first_kb = last_kb if i == checkpoint else first_kb
+                second_kb = last_kb if i == 2 * checkpoint else second_kb
+        seconds = time.perf_counter() - start
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    return seconds, float(peak / 1024.0), first_kb, second_kb, last_kb, scores
+
+
 def run_detector(
     name: str,
     detector: Any,
@@ -274,49 +279,25 @@ def run_detector(
         in KiB, the growth between the second and last checkpoints in KiB, whether the growth
         is within the allowed budget, and optionally the scores.
     """
-    rng = np.random.RandomState(SEED)
-
-    for step in range(1, WARMUP_POINTS + 1):
-        detector.fit_score_partial(_point(rng, kind, step))
-
-    scores: list[float] | None = [] if collect_scores else None
-    tracemalloc.start()
-    try:
-        first_kb = second_kb = last_kb = 0.0
-        start = time.perf_counter()
-        for i in range(1, points + 1):
-            point = _point(rng, kind, WARMUP_POINTS + i)
-            if collect_scores and scores is not None:
-                scores.append(float(detector.score_partial(point)))
-            detector.fit_partial(point)
-            if i % checkpoint == 0:
-                last_kb = tracemalloc.get_traced_memory()[0] / 1024.0
-                if i == checkpoint:
-                    first_kb = last_kb
-                if i == 2 * checkpoint:
-                    second_kb = last_kb
-        seconds = time.perf_counter() - start
-        _, peak = tracemalloc.get_traced_memory()
-    finally:
-        tracemalloc.stop()
-
+    seconds, peak_kb, first_kb, second_kb, last_kb, scores = _sample_checkpoints(
+        detector, points, checkpoint, kind, collect_scores
+    )
     growth = last_kb - second_kb
     result: dict[str, float | list[float]] = {
         "points": float(points),
         "ms_per_point": float(1000.0 * seconds / points),
-        "peak_kb": float(peak / 1024.0),
+        "peak_kb": peak_kb,
         "first_kb": float(first_kb),
         "last_kb": float(last_kb),
         "growth_kb": float(growth),
         "bounded": bool(growth <= max_growth_kb),
     }
-    if collect_scores and scores is not None:
+    if scores is not None:
         result["scores"] = scores
     return result
 
 
-def main(argv: list[str] | None = None) -> int:
-    """Run the bounded-memory and throughput benchmark and print the results."""
+def _parse_cli_args(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--detectors",
@@ -357,95 +338,103 @@ def main(argv: list[str] | None = None) -> int:
         help="Run only the pure-NumPy path, even when pysad_kernels is available.",
     )
     args = parser.parse_args(argv)
-
-    if args.points <= 0:
-        parser.error("--points must be positive.")
-    if args.repeats <= 0:
-        parser.error("--repeats must be positive.")
-    if args.checkpoint <= 0:
-        parser.error("--checkpoint must be positive.")
+    if args.points <= 0 or args.repeats <= 0 or args.checkpoint <= 0:
+        parser.error("--points, --repeats, and --checkpoint must be positive.")
     if args.points < 3 * args.checkpoint:
         parser.error("--points must be at least three times --checkpoint.")
+    return args
 
+
+def _measure_path_variants(
+    name: str, kind: str, factories: list[tuple[str, Callable[[], Any]]], args: argparse.Namespace
+) -> tuple[list[dict[str, Any]], str]:
+    path_entries: list[dict[str, Any]] = []
+    for label, factory in factories:
+        runs = [
+            run_detector(
+                name,
+                factory(),
+                args.points,
+                args.checkpoint,
+                kind,
+                args.max_growth_kb,
+                collect_scores=True,
+            )
+            for _ in range(args.repeats)
+        ]
+        last = runs[-1]
+        path_entries.append(
+            {
+                "label": label,
+                "ms_per_point": float(median(cast(float, r["ms_per_point"]) for r in runs)),
+                "peak_kb": float(median(cast(float, r["peak_kb"]) for r in runs)),
+                "growth_kb": float(median(cast(float, r["growth_kb"]) for r in runs)),
+                "bounded": bool(all(r["bounded"] for r in runs)),
+                "first_kb": cast(float, last["first_kb"]),
+                "last_kb": cast(float, last["last_kb"]),
+                "scores": cast(list[float], runs[0]["scores"]),
+            }
+        )
+    match = "n/a"
+    if len(path_entries) == 2:
+        match = (
+            "yes"
+            if np.allclose(
+                path_entries[0]["scores"], path_entries[1]["scores"], rtol=1e-9, atol=1e-12
+            )
+            else "no"
+        )
+    return path_entries, match
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Run the bounded-memory and throughput benchmark and print the results."""
+    args = _parse_cli_args(argv)
     rust_available = _rust_available(args.extension)
+    factories = _available_factories(args.points, rust_available, args.numpy_only)
     names = [name.strip() for name in args.detectors.split(",") if name.strip()]
     if not names:
-        parser.error("--detectors must name at least one detector.")
+        raise ValueError("--detectors must name at least one detector.")
     if "all" in names:
-        names = sorted(_available_factories(args.points, rust_available, args.numpy_only))
-    factories = _available_factories(args.points, rust_available, args.numpy_only)
+        names = sorted(factories)
     unknown = [name for name in names if name not in factories]
     if unknown:
         raise ValueError(
             f"Unknown detector(s): {unknown}. Choose from {sorted(factories)} or 'all'."
         )
 
-    kind_of = {name: _model_input_kind(name) for name in names}
-
-    header = (
+    print(
         f"{'detector':<30} {'path':<7} {'points':>8} {'repeats':>8} "
         f"{'ms/point':>10} {'peak KiB':>10} {'growth KiB':>10} {'bounded':>7} {'match':>6}"
     )
-    print(header)
     rows: list[dict[str, Any]] = []
+    fieldnames = [
+        "detector",
+        "path",
+        "points",
+        "repeats",
+        "ms_per_point",
+        "peak_kb",
+        "first_kb",
+        "last_kb",
+        "growth_kb",
+        "bounded",
+    ]
     for name in names:
-        kind = kind_of[name]
-        path_entries: list[dict[str, Any]] = []
-        for label, factory in factories[name]:
-            timings: list[float] = []
-            peaks: list[float] = []
-            growths: list[float] = []
-            boundeds: list[bool] = []
-            scores_list: list[list[float]] = []
-            for _ in range(args.repeats):
-                detector = factory()
-                result = run_detector(
-                    name,
-                    detector,
-                    args.points,
-                    args.checkpoint,
-                    kind,
-                    args.max_growth_kb,
-                    collect_scores=True,
-                )
-                timings.append(cast(float, result["ms_per_point"]))
-                peaks.append(cast(float, result["peak_kb"]))
-                growths.append(cast(float, result["growth_kb"]))
-                boundeds.append(cast(bool, result["bounded"]))
-                scores_list.append(cast(list[float], result["scores"]))
-            path_entries.append(
-                {
-                    "label": label,
-                    "ms_per_point": float(median(timings)),
-                    "peak_kb": float(median(peaks)),
-                    "growth_kb": float(median(growths)),
-                    "bounded": bool(all(boundeds)),
-                    "first_kb": cast(float, result["first_kb"]),
-                    "last_kb": cast(float, result["last_kb"]),
-                    "scores": scores_list[0],
-                }
-            )
-        # Compare the PyO3 scores with the NumPy scores when both paths ran.
-        match = "n/a"
-        if len(path_entries) == 2:
-            numpy_scores = path_entries[0]["scores"]
-            rust_scores = path_entries[1]["scores"]
-            match = "yes" if np.allclose(numpy_scores, rust_scores, rtol=1e-9, atol=1e-12) else "no"
+        path_entries, match = _measure_path_variants(
+            name, _model_input_kind(name), factories[name], args
+        )
         for entry in path_entries:
-            rows.append(
+            row = {k: entry[k] for k in fieldnames if k in entry}
+            row.update(
                 {
                     "detector": name,
                     "path": entry["label"],
                     "points": args.points,
                     "repeats": args.repeats,
-                    "ms_per_point": entry["ms_per_point"],
-                    "peak_kb": entry["peak_kb"],
-                    "first_kb": entry["first_kb"],
-                    "last_kb": entry["last_kb"],
-                    "growth_kb": entry["growth_kb"],
-                    "bounded": entry["bounded"],
                 }
             )
+            rows.append(row)
             print(
                 f"{name:<30} {entry['label']:<7} {int(args.points):>8} {args.repeats:>8} "
                 f"{entry['ms_per_point']:>10.3f} {entry['peak_kb']:>10.1f} "
@@ -455,22 +444,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.output is not None:
         with args.output.open("w", newline="") as handle:
-            writer = csv.DictWriter(
-                handle,
-                fieldnames=[
-                    "detector",
-                    "path",
-                    "points",
-                    "repeats",
-                    "ms_per_point",
-                    "peak_kb",
-                    "first_kb",
-                    "last_kb",
-                    "growth_kb",
-                    "bounded",
-                ],
-                extrasaction="ignore",
-            )
+            writer = csv.DictWriter(handle, fieldnames=fieldnames, extrasaction="ignore")
             writer.writeheader()
             writer.writerows(rows)
 

@@ -55,17 +55,16 @@ def _instantiate_with_defaults(
 
 def _serialize_numpy(obj: Any) -> Any:
     """Recursively convert numpy types to JSON-serializable Python types."""
+    result: Any = obj
     if isinstance(obj, np.ndarray):
-        return obj.tolist()
-    if isinstance(obj, (np.integer, np.floating)):
-        return obj.item()
-    if isinstance(obj, np.bool_):
-        return bool(obj)
-    if isinstance(obj, dict):
-        return {k: _serialize_numpy(v) for k, v in obj.items()}
-    if isinstance(obj, (list, tuple)):
-        return [_serialize_numpy(v) for v in obj]
-    return obj
+        result = obj.tolist()
+    elif isinstance(obj, (np.integer, np.floating, np.bool_)):
+        result = obj.item()
+    elif isinstance(obj, dict):
+        result = {k: _serialize_numpy(v) for k, v in obj.items()}
+    elif isinstance(obj, (list, tuple)):
+        result = [_serialize_numpy(v) for v in obj]
+    return result
 
 
 def _get_param_info(cls: type) -> dict[str, dict[str, Any]]:

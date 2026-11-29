@@ -181,6 +181,11 @@ def _calculate_local_outlier_score(
     return max(0.0, d_m_sq / d_sub)
 
 
+def _kde_cdf(t: float, los_history: NDArray[np.float64], bandwidth: float) -> float:
+    """Evaluate Gaussian KDE cumulative distribution function at ``t``."""
+    return float(np.mean(ndtr((t - los_history) / bandwidth)))
+
+
 def _calculate_control_limit(los_history: NDArray[np.float64], confidence: float) -> float:
     """Estimates the control limit using Gaussian Kernel Density Estimation (KDE).
 
@@ -203,32 +208,30 @@ def _calculate_control_limit(los_history: NDArray[np.float64], confidence: float
         # Constant or degenerate LOS distribution
         return float(np.max(los_history))
 
+    control_limit: float | None = None
     try:
         kde = gaussian_kde(los_history, bw_method="scott")
         h = float(kde.factor * std_los)
-        if h < 1e-12:
-            return float(np.quantile(los_history, confidence))
+        if h >= 1e-12:
+            low = float(np.min(los_history) - 5.0 * h)
+            high = float(np.max(los_history) + 10.0 * h)
+            cdf_low = _kde_cdf(low, los_history, h)
+            cdf_high = _kde_cdf(high, los_history, h)
 
-        def _cdf(t: float) -> float:
-            z = (t - los_history) / h
-            return float(np.mean(ndtr(z)))
+            while cdf_high < confidence and high < 1e6:
+                high += 10.0 * h
+                cdf_high = _kde_cdf(high, los_history, h)
 
-        low = float(np.min(los_history) - 5.0 * h)
-        high = float(np.max(los_history) + 10.0 * h)
-
-        cdf_low = _cdf(low)
-        cdf_high = _cdf(high)
-
-        while cdf_high < confidence and high < 1e6:
-            high += 10.0 * h
-            cdf_high = _cdf(high)
-
-        if cdf_low <= confidence <= cdf_high:
-            control_limit = float(brentq(lambda t: _cdf(t) - confidence, low, high, xtol=1e-5))
-            return max(0.0, control_limit)
-        return float(np.quantile(los_history, confidence))
+            if cdf_low <= confidence <= cdf_high:
+                solved = float(
+                    brentq(lambda t: _kde_cdf(t, los_history, h) - confidence, low, high, xtol=1e-5)
+                )
+                control_limit = max(0.0, solved)
     except Exception:
-        return float(np.quantile(los_history, confidence))
+        control_limit = None
+    if control_limit is not None:
+        return control_limit
+    return float(np.quantile(los_history, confidence))
 
 
 class ABSAD(BaseModel):

@@ -303,3 +303,44 @@ def test_dynamic_url_detector_is_supported_in_browser(page):
     options = page.evaluate("window.requests.find(r => r.method === 'evaluate').options")
     assert options["detectors"] == ["SDOstream"]
     assert page.locator('#detectorGroup input[value="SDOstream"]').is_checked()
+
+
+def test_combined_playground_split_buttons_sync_tray(page):
+    """Split Playground buttons toggle the shared selection bar across Benchmarks and Selector."""
+    page.goto("https://space.test/?tab=benchmarks")
+    page.wait_for_function("document.querySelectorAll('#oddsSummaryTable .pg-split').length > 0")
+
+    assert page.locator("#playgroundTrayBar").is_visible()
+    add_btn = page.locator("#oddsSummaryTable .pg-split-toggle[aria-pressed='false']").first
+    det_name = add_btn.get_attribute("data-tray-det")
+    assert det_name
+    assert add_btn.text_content() == "+"
+
+    add_btn.click()
+    toggled = page.locator(f"#oddsSummaryTable .pg-split-toggle[data-tray-det='{det_name}']")
+    assert toggled.get_attribute("aria-pressed") == "true"
+    assert toggled.text_content() == "\u2713"
+    assert det_name in (page.locator("#trayChips").text_content() or "")
+
+    # Removing the chip from the shared bar syncs the Benchmarks table button state.
+    page.locator(f"#trayChips [data-remove-det='{det_name}']").click()
+    assert toggled.get_attribute("aria-pressed") == "false"
+    assert toggled.text_content() == "+"
+
+    # Selector cards share the same bar and toggle cleanly between "+ Add" and "✓ Added".
+    page.locator(".nav-tab[data-tab='selector']").click()
+    page.wait_for_function("document.querySelectorAll('#selectorResults .pg-split').length > 0")
+    assert page.locator("#playgroundTrayBar").is_visible()
+    sel_add = page.locator("#selectorResults .pg-split-toggle[aria-pressed='false']").first
+    sel_det = sel_add.get_attribute("data-sel-compare")
+    assert sel_det
+    assert sel_add.text_content() == "+ Add"
+    sel_add.click()
+    sel_toggled = page.locator(f"#selectorResults .pg-split-toggle[data-sel-compare='{sel_det}']")
+    assert sel_toggled.get_attribute("aria-pressed") == "true"
+    assert sel_toggled.text_content() == "\u2713 Added"
+
+    # Opening Playground hides the external selection bar.
+    page.locator("#trayOpenPlaygroundBtn").click()
+    assert page.locator("#tab-playground").is_visible()
+    assert not page.locator("#playgroundTrayBar").is_visible()

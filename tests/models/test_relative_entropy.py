@@ -1,6 +1,37 @@
 import pytest
 
 
+def _ref_histogram(window, min_val, max_val, step_size, num_bins, math, np):
+    counts = [0] * num_bins
+    for u in window:
+        u = min(max(u, min_val), max_val)
+        # min_val is in the first bucket; round-off may put max_val one bucket too high.
+        bucket = min(max(math.ceil((u - min_val) / step_size), 1), num_bins)
+        counts[bucket - 1] += 1
+    return np.array(counts) / len(window)
+
+
+def _ref_relative_entropy(p, q, math):
+    total = 0.0
+    for p_k, q_k in zip(p, q, strict=True):
+        if p_k > 0:
+            if q_k == 0:
+                return float("inf")
+            total += p_k * math.log(p_k / q_k)
+    return total
+
+
+def _ref_agreement_hypothesis(p_hat, hypotheses, window_size, chi2_thresh, math):
+    index = -1
+    min_entropy = float("inf")
+    for i, hyp in enumerate(hypotheses):
+        entropy = 2 * window_size * _ref_relative_entropy(p_hat, hyp, math)
+        if entropy < chi2_thresh and entropy < min_entropy:
+            min_entropy = entropy
+            index = i
+    return index
+
+
 def _reference_fit_scores(
     x, min_val, max_val, num_bins=5, window_size=52, step=1, c_th=1, alpha=0.01
 ):
@@ -23,70 +54,37 @@ def _reference_fit_scores(
     import numpy as np
     from scipy import stats
 
-    N_bins = num_bins
-    W = window_size
-    T = stats.chi2.isf(alpha, N_bins - 1)
-    stepSize = (max_val - min_val) / N_bins
+    chi2_thresh = stats.chi2.isf(alpha, num_bins - 1)
+    step_size = (max_val - min_val) / num_bins
 
     util = []
-    P = []
-    c = []
-    m = 0
-    next_window_end = W
-
-    def histogram(window):
-        counts = [0] * N_bins
-        for u in window:
-            u = min(max(u, min_val), max_val)
-            # min_val is in the first bucket; round-off may put max_val one bucket too high.
-            B = min(max(math.ceil((u - min_val) / stepSize), 1), N_bins)
-            counts[B - 1] += 1
-        return np.array(counts) / len(window)
-
-    def relative_entropy(p, q):  # D(p || q) = sum_k p_k log(p_k / q_k)
-        total = 0.0
-        for p_k, q_k in zip(p, q, strict=True):
-            if p_k > 0:
-                if q_k == 0:
-                    return float("inf")
-                total += p_k * math.log(p_k / q_k)
-        return total
-
-    def get_agreement_hypothesis(P_hat):
-        index = -1
-        minEntropy = float("inf")
-        for i in range(m):
-            entropy = 2 * W * relative_entropy(P_hat, P[i])
-            if entropy < T and entropy < minEntropy:
-                minEntropy = entropy
-                index = i
-        return index
-
+    hypotheses = []
+    counts = []
+    next_window_end = window_size
     scores = []
     for value in x:
-        anomalyScore = 0.0
+        anomaly_score = 0.0
         util.append(value)
-        if stepSize != 0.0 and len(util) == next_window_end:
+        if step_size != 0.0 and len(util) == next_window_end:
             next_window_end += step
-            P_hat = histogram(util[-W:])
-            if m == 0:
-                P.append(P_hat)
-                c.append(1)
-                m = 1
+            p_hat = _ref_histogram(
+                util[-window_size:], min_val, max_val, step_size, num_bins, math, np
+            )
+            index = _ref_agreement_hypothesis(p_hat, hypotheses, window_size, chi2_thresh, math)
+            if not hypotheses:
+                hypotheses.append(p_hat)
+                counts.append(1)
+            elif index != -1:
+                counts[index] += 1
+                if counts[index] <= c_th:
+                    anomaly_score = 1.0
             else:
-                index = get_agreement_hypothesis(P_hat)
-                if index != -1:
-                    c[index] += 1
-                    if c[index] <= c_th:
-                        anomalyScore = 1.0
-                else:
-                    anomalyScore = 1.0
-                    P.append(P_hat)
-                    c.append(1)
-                    m += 1
-        scores.append(anomalyScore)
+                anomaly_score = 1.0
+                hypotheses.append(p_hat)
+                counts.append(1)
+        scores.append(anomaly_score)
 
-    return scores, c, P
+    return scores, counts, hypotheses
 
 
 @pytest.mark.parametrize(

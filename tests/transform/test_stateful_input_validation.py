@@ -287,30 +287,31 @@ class _PreprocessingValidationMachine(RuleBasedStateMachine):
             }
         return {"type": "stateless"}
 
+    @staticmethod
+    def _assert_sequence_equal(old_seq, new_seq) -> None:
+        for old_val, new_val in zip(old_seq, new_seq, strict=True):
+            assert old_val == new_val
+
     def _assert_state_unchanged(self, snapshot):
         """Assert that model state matches the snapshot."""
         current = self._snapshot_state()
-        if snapshot["type"] != current["type"]:
+        kind = snapshot["type"]
+        if kind != current["type"]:
             return  # Stateless or unknown type, skip check
-        if snapshot["type"] == "standard_scaler":
-            for s, c in zip(snapshot["means"], current["means"], strict=True):
-                assert s == c
-            for s, c in zip(snapshot["variances"], current["variances"], strict=True):
-                assert s == c
-        elif snapshot["type"] == "min_max_scaler":
-            for s, c in zip(snapshot["minimums"], current["minimums"], strict=True):
-                assert s == c
-            for s, c in zip(snapshot["maximums"], current["maximums"], strict=True):
-                assert s == c
-        elif snapshot["type"] == "shingle":
+        if kind == "standard_scaler":
+            self._assert_sequence_equal(snapshot["means"], current["means"])
+            self._assert_sequence_equal(snapshot["variances"], current["variances"])
+        elif kind == "min_max_scaler":
+            self._assert_sequence_equal(snapshot["minimums"], current["minimums"])
+            self._assert_sequence_equal(snapshot["maximums"], current["maximums"])
+        elif kind == "shingle":
             assert len(snapshot["recent"]) == len(current["recent"])
             for s, c in zip(snapshot["recent"], current["recent"], strict=True):
                 np.testing.assert_array_equal(s, c)
-        elif snapshot["type"] == "drain":
-            assert snapshot["next_id"] == current["next_id"]
-        elif snapshot["type"] == "stl":
-            assert snapshot["window_len"] == current["window_len"]
-        elif snapshot["type"] == "seasonal":
+        elif kind in ("drain", "stl"):
+            key = "next_id" if kind == "drain" else "window_len"
+            assert snapshot[key] == current[key]
+        elif kind == "seasonal":
             np.testing.assert_array_equal(snapshot["seasonal_sums"], current["seasonal_sums"])
             np.testing.assert_array_equal(snapshot["seasonal_counts"], current["seasonal_counts"])
             assert snapshot["num_seen"] == current["num_seen"]

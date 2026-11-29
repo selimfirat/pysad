@@ -12,69 +12,23 @@ Build the Rust extension before running this script:
 from __future__ import annotations
 
 import argparse
-import importlib.machinery
-import importlib.util
 import sys
-import time
-import tracemalloc
-from collections.abc import Callable
-from importlib import import_module
 from pathlib import Path
-from statistics import median
-from types import ModuleType
 
 import numpy as np
 
-from pysad.models import HalfSpaceTrees
+_HERE = str(Path(__file__).resolve().parent)
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
 
-_MODULE_NAME = "pysad_kernels"
-_ARTIFACT_NAMES = (
-    "libpysad_kernels.dylib",
-    "libpysad_kernels.so",
-    "pysad_kernels.dll",
+from _common import (  # noqa: E402
+    add_common_kernel_args,
+    load_rust_kernels,
+    measure_memory,
+    time_calls,
 )
 
-
-def _find_release_artifact() -> Path:
-    """Return the release artifact from the local Cargo build."""
-    release_dir = Path(__file__).resolve().parents[1] / "rust" / "target" / "release"
-    for name in _ARTIFACT_NAMES:
-        artifact = release_dir / name
-        if artifact.exists():
-            return artifact
-    return release_dir / _ARTIFACT_NAMES[0]
-
-
-def load_rust_kernels(extension: Path | None = None) -> ModuleType:
-    """Load the PyO3 module from an installed package or a Cargo artifact.
-
-    Args:
-        extension: Optional path to a compiled extension.
-
-    Returns:
-        The imported `pysad_kernels` module.
-
-    Raises:
-        FileNotFoundError: If the requested extension does not exist.
-        ImportError: If Python cannot load the extension.
-    """
-    if extension is None:
-        try:
-            return import_module(_MODULE_NAME)
-        except ImportError:
-            extension = _find_release_artifact()
-
-    if not extension.exists():
-        raise FileNotFoundError(f"Rust extension does not exist: {extension}")
-
-    loader = importlib.machinery.ExtensionFileLoader(_MODULE_NAME, str(extension))
-    spec = importlib.util.spec_from_file_location(_MODULE_NAME, extension, loader=loader)
-    if spec is None:
-        raise ImportError(f"Python cannot load the Rust extension: {extension}")
-
-    module = importlib.util.module_from_spec(spec)
-    loader.exec_module(module)
-    return module
+from pysad.models import HalfSpaceTrees  # noqa: E402
 
 
 def _create_model(
@@ -91,30 +45,6 @@ def _create_model(
         max_depth=max_depth,
         random_state=seed,
     )
-
-
-def _time_calls(call: Callable[[], None], repeats: int, num_points: int) -> float:
-    """Return the median time per point in milliseconds."""
-    durations = []
-    for _ in range(repeats):
-        start = time.perf_counter()
-        call()
-        durations.append(time.perf_counter() - start)
-    return median(durations) * 1000.0 / num_points
-
-
-def _measure_memory(call: Callable[[], None], repeats: int) -> tuple[float, float]:
-    """Return the median current and peak memory in MiB across repeats."""
-    current_samples = []
-    peak_samples = []
-    for _ in range(repeats):
-        tracemalloc.start()
-        call()
-        current, peak = tracemalloc.get_traced_memory()
-        tracemalloc.stop()
-        current_samples.append(current / (1024 * 1024))
-        peak_samples.append(peak / (1024 * 1024))
-    return median(current_samples), median(peak_samples)
 
 
 def run_benchmark(
@@ -173,11 +103,11 @@ def run_benchmark(
         model._path_numpy(point)
         rust_path(point, split_atts, split_values, max_depth)
 
-    numpy_ms = _time_calls(run_numpy, repeats, num_points)
-    rust_ms = _time_calls(run_rust, repeats, num_points)
+    numpy_ms = time_calls(run_numpy, repeats, num_points)
+    rust_ms = time_calls(run_rust, repeats, num_points)
 
-    numpy_current_mib, numpy_peak_mib = _measure_memory(run_numpy, repeats)
-    rust_current_mib, rust_peak_mib = _measure_memory(run_rust, repeats)
+    numpy_current_mib, numpy_peak_mib = measure_memory(run_numpy, repeats)
+    rust_current_mib, rust_peak_mib = measure_memory(run_rust, repeats)
 
     return {
         "numpy_ms_per_point": numpy_ms,
@@ -199,23 +129,8 @@ def run_benchmark(
 def _parse_args() -> argparse.Namespace:
     """Parse the command-line arguments."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--features", type=int, default=10, help="Number of features")
-    parser.add_argument("--trees", type=int, default=25, help="Number of trees")
+    add_common_kernel_args(parser, default_trees=25)
     parser.add_argument("--depth", type=int, default=15, help="Maximum tree depth")
-    parser.add_argument("--points", type=int, default=1000, help="Points per timing run")
-    parser.add_argument("--repeats", type=int, default=10, help="Number of timing runs")
-    parser.add_argument("--seed", type=int, default=42, help="Random seed")
-    parser.add_argument(
-        "--extension",
-        type=Path,
-        default=None,
-        help="Path to a compiled pysad_kernels extension",
-    )
-    parser.add_argument(
-        "--numpy-only",
-        action="store_true",
-        help="Run only the NumPy path (skip Rust extension check)",
-    )
     return parser.parse_args()
 
 
@@ -277,8 +192,8 @@ def _run_numpy_only(args: argparse.Namespace) -> int:
     for point in points[:10]:
         model._path_numpy(point)
 
-    numpy_ms = _time_calls(run_numpy, args.repeats, args.points)
-    numpy_current_mib, numpy_peak_mib = _measure_memory(run_numpy, args.repeats)
+    numpy_ms = time_calls(run_numpy, args.repeats, args.points)
+    numpy_current_mib, numpy_peak_mib = measure_memory(run_numpy, args.repeats)
 
     print(f"Features: {args.features}")
     print(f"Trees: {args.trees}")

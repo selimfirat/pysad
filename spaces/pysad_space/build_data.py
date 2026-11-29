@@ -61,228 +61,277 @@ _PYSAD_BIBTEX = """@article{yilmaz2020pysad,
   url={https://arxiv.org/abs/2009.02572}
 }"""
 
+_GUIDE_FIELDS = (
+    "title",
+    "kind",
+    "access_tier",
+    "access_label",
+    "can_redistribute",
+    "official_url",
+    "mirror_url",
+    "checksum_mode",
+    "label_format",
+    "legal_steps",
+    "snippet",
+)
+
+
+def _guide_entry(row: tuple[Any, ...], redistribution_label: str | None = None) -> dict[str, Any]:
+    """Build a normalized legal/provenance entry for a dataset collection."""
+    entry: dict[str, Any] = dict(zip(_GUIDE_FIELDS, row, strict=True))
+    if redistribution_label is not None:
+        entry["redistribution_label"] = redistribution_label
+    return entry
+
+
 # Detailed legal metadata per dataset collection in pysad.utils._datasets._SOURCES.
 _DATASET_GUIDE: dict[str, dict[str, Any]] = {
-    "odds": {
-        "title": "ODDS Multivariate Outlier Detection Datasets",
-        "kind": "Multivariate tabular (17 datasets)",
-        "access_tier": "open_auto",
-        "access_label": _ACCESS_OPEN_AUTO,
-        "can_redistribute": True,
-        "official_url": "http://odds.cs.stonybrook.edu/",
-        "mirror_url": "https://github.com/yzhao062/pyod/tree/bd110115c680d29561dd7e05d8f4b7af4f3512f7/notebooks/data",
-        "checksum_mode": "Per-file SHA-256 (17 .mat files)",
-        "label_format": "1 = anomaly class, 0 = normal (vertebral.mat labels are inverted by PySAD so unhealthy patients = 1).",
-        "legal_steps": [
-            "Download automatically via Data().get_data('cardio.mat') from the pinned PyOD mirror commit.",
-            "Verify per-file SHA-256 automatically on download (enforced by pysad.utils.Data).",
-            "Cite the Stony Brook ODDS repository (Rayana, 2016) and note original UCI/source attribution per dataset.",
-        ],
-        "snippet": 'from pysad.utils import Data\nX, y = Data().get_data("cardio.mat")',
-    },
-    "nab": {
-        "title": "Numenta Anomaly Benchmark (NAB)",
-        "kind": "Univariate time series (58 series)",
-        "access_tier": "open_auto",
-        "access_label": _ACCESS_OPEN_AUTO,
-        "can_redistribute": True,
-        "official_url": "https://github.com/numenta/NAB",
-        "mirror_url": "https://github.com/numenta/NAB/tree/ea702d75cc2258d9d7dd35ca8e5e2539d71f3140",
-        "checksum_mode": "Per-file SHA-256 (58 CSVs + combined_windows.json)",
-        "label_format": "1 inside official NAB anomaly windows from combined_windows.json, 0 elsewhere.",
-        "legal_steps": [
-            "Use commit ea702d75 or later of numenta/NAB, which is licensed under MIT (earlier commits were AGPL-3.0).",
-            "Download automatically via Data().get_data('nab/realKnownCause/nyc_taxi.csv').",
-            "Follow MIT attribution when redistributing series or derived subsets.",
-        ],
-        "snippet": 'from pysad.utils import Data\nX, y = Data().get_data("nab/realKnownCause/nyc_taxi.csv", timestamps=True)',
-    },
-    "nab-real-world": {
-        "title": "NAB Real-World Subset",
-        "kind": "Univariate time series (47 real series)",
-        "access_tier": "open_auto",
-        "access_label": _ACCESS_OPEN_AUTO,
-        "can_redistribute": True,
-        "official_url": "https://github.com/numenta/NAB",
-        "mirror_url": "https://github.com/numenta/NAB/tree/ea702d75cc2258d9d7dd35ca8e5e2539d71f3140",
-        "checksum_mode": "Per-file SHA-256 (47 real-world CSVs + combined_windows.json)",
-        "label_format": "1 inside official NAB anomaly windows, 0 elsewhere. Excludes the 11 artificial series.",
-        "legal_steps": [
-            "Same MIT-licensed numenta/NAB commit ea702d75 as the full NAB loader.",
-            "List series with Data.datasets('nab-real-world') to exclude synthetic files.",
-        ],
-        "snippet": 'from pysad.utils import Data\nseries = Data.datasets("nab-real-world")\nX, y = Data().get_data(series[0])',
-    },
-    "ucr": {
-        "title": "UCR Time Series Anomaly Archive (2021)",
-        "kind": "Univariate time series (250 series)",
-        "access_tier": "upstream_only",
-        "access_label": "Upstream Download Only (No Redistribution)",
-        "can_redistribute": False,
-        "official_url": "https://www.cs.ucr.edu/~eamonn/time_series_data_2018/",
-        "mirror_url": "https://www.cs.ucr.edu/~eamonn/time_series_data_2018/UCR_TimeSeriesAnomalyDatasets2021.zip",
-        "checksum_mode": "Archive SHA-256 (UCR_TimeSeriesAnomalyDatasets2021.zip)",
-        "label_format": "1 inside the inclusive 1-based [start, end] range encoded in each filename, 0 elsewhere.",
-        "legal_steps": [
-            "The UCR archive does not grant a public redistribution license; do NOT mirror or bundle it into third-party datasets or Spaces.",
-            "Obtain directly from the authors' UCR portal or via Data().get_data(...) which fetches from cs.ucr.edu and verifies the archive SHA-256.",
-            "Cite Wu and Keogh (TKDE 2021, Current Time Series Anomaly Detection Benchmarks are Flawed).",
-        ],
-        "snippet": 'from pysad.utils import Data\nname = Data.datasets("ucr")[24]\nX, y = Data().get_data(name)',
-    },
-    "kddcup99": {
-        "title": "KDD Cup 99 HTTP Intrusion Stream",
-        "kind": "Multivariate drift stream (3 log features, 58,724 points)",
-        "access_tier": "open_auto",
-        "access_label": _ACCESS_OPEN_AUTO,
-        "can_redistribute": True,
-        "official_url": "https://www.openml.org/d/1113",
-        "mirror_url": "https://openml.org/data/v1/download/53996/KDDCup99.arff",
-        "checksum_mode": "File SHA-256 (KDDCup99.arff)",
-        "label_format": "1 = attack connections, 0 = normal connections (filtered to logged-in HTTP traffic in arrival order).",
-        "legal_steps": [
-            "Hosted on OpenML as dataset 1113 (KDDCup99.arff); OpenML terms apply.",
-            "Download directly via Data().get_data('kddcup99/http.csv') with SHA-256 verification.",
-        ],
-        "snippet": 'from pysad.utils import Data\nX, y = Data().get_data("kddcup99/http.csv")',
-    },
-    "smd": {
-        "title": "Server Machine Dataset (SMD)",
-        "kind": "Multivariate telemetry (28 machines x 38 features)",
-        "access_tier": "open_auto",
-        "access_label": _ACCESS_OPEN_AUTO,
-        "can_redistribute": True,
-        "official_url": "https://github.com/NetManAIOps/OmniAnomaly",
-        "mirror_url": "https://github.com/NetManAIOps/OmniAnomaly/tree/7fb0e0ac192499aa3d209ca3eb50be0d99e2d255/ServerMachineDataset",
-        "checksum_mode": "Per-file SHA-256 (28 test files + 28 label files)",
-        "label_format": "1 = anomalous minute from matching test_label file, 0 = normal.",
-        "legal_steps": [
-            "Published by NetManAIOps/OmniAnomaly under the MIT license.",
-            "Download test halves automatically via Data().get_data('smd/machine-1-1.txt').",
-            "Cite Su et al. (KDD 2019, Robust Anomaly Detection for Multivariate Time Series through Stochastic Recurrent Neural Network).",
-        ],
-        "snippet": 'from pysad.utils import Data\nX, y = Data().get_data("smd/machine-1-1.txt")',
-    },
-    "smap": {
-        "title": "NASA SMAP Satellite Telemetry",
-        "kind": "Multivariate telemetry (54 channels x 25 features)",
-        "access_tier": "open_auto",
-        "access_label": _ACCESS_OPEN_AUTO,
-        "can_redistribute": True,
-        "official_url": "https://github.com/khundman/telemanom",
-        "mirror_url": "https://github.com/imperial-qore/TranAD/tree/7ffb98d0b819b5c650ff8177600f0bd6573b3a05/data/SMAP_MSL",
-        "checksum_mode": "Per-file SHA-256 (54 .npy channels + labeled_anomalies.csv)",
-        "label_format": "1 inside Telemanom anomaly index ranges, 0 elsewhere.",
-        "legal_steps": [
-            "Telemanom data is BSD-style (Caltech/NASA); channel arrays are fetched from TranAD (BSD-3-Clause) and labels from Telemanom.",
-            "Download automatically via Data().get_data('smap/P-1.npy').",
-            "Cite Hundman et al. (KDD 2018).",
-        ],
-        "snippet": 'from pysad.utils import Data\nX, y = Data().get_data("smap/P-1.npy")',
-    },
-    "msl": {
-        "title": "NASA MSL Curiosity Rover Telemetry",
-        "kind": "Multivariate telemetry (27 channels x 55 features)",
-        "access_tier": "open_auto",
-        "access_label": _ACCESS_OPEN_AUTO,
-        "can_redistribute": True,
-        "official_url": "https://github.com/khundman/telemanom",
-        "mirror_url": "https://github.com/imperial-qore/TranAD/tree/7ffb98d0b819b5c650ff8177600f0bd6573b3a05/data/SMAP_MSL",
-        "checksum_mode": "Per-file SHA-256 (27 .npy channels + labeled_anomalies.csv)",
-        "label_format": "1 inside Telemanom anomaly index ranges, 0 elsewhere.",
-        "legal_steps": [
-            "Same BSD-style Telemanom / BSD-3-Clause TranAD provenance as SMAP.",
-            "Download automatically via Data().get_data('msl/M-6.npy').",
-            "Cite Hundman et al. (KDD 2018).",
-        ],
-        "snippet": 'from pysad.utils import Data\nX, y = Data().get_data("msl/M-6.npy")',
-    },
-    "insects": {
-        "title": "INSECTS Optical Sensor Drift Streams",
-        "kind": "Multivariate drift stream (4 streams x 33 features)",
-        "access_tier": "open_auto",
-        "access_label": _ACCESS_OPEN_AUTO,
-        "can_redistribute": True,
-        "official_url": "https://github.com/yoonseok/ARCUS",
-        "mirror_url": "https://drive.google.com/drive/folders/1CLt68M6q2V8l3nX6H5b2X9N9S2v8d2qB",
-        "checksum_mode": "Per-file SHA-256 (4 CSV streams)",
-        "label_format": "1 = southern house mosquito (anomaly class, ~1.2%), 0 = other species.",
-        "legal_steps": [
-            "Licensed under CC BY 4.0 (Souza et al., 2020; ARCUS drift formulation by Yoon et al., 2022).",
-            "Download automatically via Data().get_data('insects/abrupt.csv').",
-            "Provide CC BY 4.0 attribution when reusing or sharing.",
-        ],
-        "snippet": 'from pysad.utils import Data\nX, y = Data().get_data("insects/abrupt.csv")',
-    },
-    "creditcard": {
-        "title": "ULB Credit Card Fraud Transactions",
-        "kind": "Multivariate tabular stream (284,807 points x 30 features)",
-        "access_tier": "open_auto",
-        "access_label": _ACCESS_OPEN_AUTO,
-        "can_redistribute": True,
-        "official_url": "https://www.openml.org/d/1597",
-        "mirror_url": "https://openml.org/data/v1/download/1673544/creditcard.arff",
-        "checksum_mode": "File SHA-256 (creditcard.arff)",
-        "label_format": "1 = fraudulent transaction (Class column), 0 = genuine transaction.",
-        "legal_steps": [
-            "OpenML dataset 1597 (v1): ODbL 1.0 for the database and DbCL 1.0 for its contents.",
-            "Download automatically via Data().get_data('creditcard/creditcard.arff').",
-            "Comply with ODbL 1.0 Share-Alike / attribution terms if redistributing the database.",
-        ],
-        "snippet": 'from pysad.utils import Data\nX, y = Data().get_data("creditcard/creditcard.arff")',
-    },
-    "tsb-drift": {
-        "title": "TSB-drift Distribution-Drift Benchmark",
-        "kind": "Multivariate drift stream (75 series)",
-        "access_tier": "upstream_only",
-        "access_label": "Upstream Download Only (Mixed Upstream Licenses)",
-        "can_redistribute": False,
-        "redistribution_label": "Check each upstream license before redistributing",
-        "official_url": "https://thedatum.org/tsb-ad/",
-        "mirror_url": "https://www.thedatum.org/datasets/TSB-AD-M.zip",
-        "checksum_mode": f"Archive SHA-256 {_TSB_DRIFT_ARCHIVE_CHECKSUM} (TSB-AD-M.zip)",
-        "label_format": "1 = anomaly, 0 = normal (last column of each extracted CSV).",
-        "legal_steps": [
-            "Cite Parrino et al. (KDD 2026) for the TSB-drift selection and the TSB-AD authors for the curation.",
-            "Series inside TSB-AD-M.zip keep the licenses of their source datasets (for example SWaT, SMD, and SMAP), so check each source's terms before you share extracted files.",
-            "Download the archive from thedatum.org with Data().get_data(name), where name comes from Data.datasets('tsb-drift'). Do not mirror it.",
-        ],
-        "snippet": 'from pysad.utils import Data\nname = Data.datasets("tsb-drift")[0]\nX, y = Data().get_data(name)',
-    },
-    "yahoo": {
-        "title": "Yahoo S5 Webscope A1Benchmark",
-        "kind": "Univariate production traffic (67 series)",
-        "access_tier": "agreement_required",
-        "access_label": "Signed Agreement Required (Academic / Non-Commercial)",
-        "can_redistribute": False,
-        "official_url": "https://webscope.sandbox.yahoo.com/catalog.php?datatype=s&did=70",
-        "mirror_url": "https://github.com/ayyzenn/Real-Time-Anomaly-Detection-in-Kubernetes-Cluster-using-Three-Way-Decisions/tree/79453c498fef5bc23310682355e1dea1fb191b97/yahoo_data",
-        "checksum_mode": "Per-file SHA-256 (67 CSV files)",
-        "label_format": "1 = anomaly point, 0 = normal point (single feature: value).",
-        "legal_steps": [
-            "Request access and sign the Yahoo Webscope Data Sharing Agreement at webscope.sandbox.yahoo.com (academic, non-commercial research only).",
-            "Do NOT redistribute Yahoo S5 data files in public repositories, Hugging Face datasets, or commercial products.",
-            "Once authorized, load with Data().get_data('yahoo/real_1.csv') or point PYSAD_DATA_DIR to your local Yahoo Webscope directory.",
-        ],
-        "snippet": 'from pysad.utils import Data\n# Requires signed Yahoo Webscope Data Sharing Agreement\nX, y = Data().get_data("yahoo/real_1.csv")',
-    },
-    "swat": {
-        "title": "SWaT (Secure Water Treatment, iTrust SUTD)",
-        "kind": "Multivariate industrial CPS (51 sensors/actuators)",
-        "access_tier": "agreement_required",
-        "access_label": "Request / Usage Terms Required (No Redistribution)",
-        "can_redistribute": False,
-        "official_url": "https://itrust.sutd.edu.sg/itrust-labs_datasets/",
-        "mirror_url": "https://paddlets.bj.bcebos.com/",
-        "checksum_mode": "Per-file SHA-256 (swat_train.csv, swat_test.csv)",
-        "label_format": "1 = attack, 0 = normal operation (51 sensor and actuator readings).",
-        "legal_steps": [
-            "Request official research access from iTrust, Singapore University of Technology and Design (SUTD).",
-            "Follow iTrust terms of usage: credit iTrust/SUTD in publications and do NOT redistribute raw files.",
-            "Load via Data().get_data('swat/swat_test.csv') or place authorized local files in PYSAD_DATA_DIR/swat/.",
-        ],
-        "snippet": 'from pysad.utils import Data\n# Free for research upon request from iTrust, SUTD (do not redistribute)\nX, y = Data().get_data("swat/swat_test.csv")',
-    },
+    "odds": _guide_entry(
+        (
+            "ODDS Multivariate Outlier Detection Datasets",
+            "Multivariate tabular (17 datasets)",
+            "open_auto",
+            _ACCESS_OPEN_AUTO,
+            True,
+            "http://odds.cs.stonybrook.edu/",
+            "https://github.com/yzhao062/pyod/tree/bd110115c680d29561dd7e05d8f4b7af4f3512f7/notebooks/data",
+            "Per-file SHA-256 (17 .mat files)",
+            "1 = anomaly class, 0 = normal (vertebral.mat labels are inverted by PySAD so unhealthy patients = 1).",
+            [
+                "Download automatically via Data().get_data('cardio.mat') from the pinned PyOD mirror commit.",
+                "Verify per-file SHA-256 automatically on download (enforced by pysad.utils.Data).",
+                "Cite the Stony Brook ODDS repository (Rayana, 2016) and note original UCI/source attribution per dataset.",
+            ],
+            'from pysad.utils import Data\nX, y = Data().get_data("cardio.mat")',
+        )
+    ),
+    "nab": _guide_entry(
+        (
+            "Numenta Anomaly Benchmark (NAB)",
+            "Univariate time series (58 series)",
+            "open_auto",
+            _ACCESS_OPEN_AUTO,
+            True,
+            "https://github.com/numenta/NAB",
+            "https://github.com/numenta/NAB/tree/ea702d75cc2258d9d7dd35ca8e5e2539d71f3140",
+            "Per-file SHA-256 (58 CSVs + combined_windows.json)",
+            "1 inside official NAB anomaly windows from combined_windows.json, 0 elsewhere.",
+            [
+                "Use commit ea702d75 or later of numenta/NAB, which is licensed under MIT (earlier commits were AGPL-3.0).",
+                "Download automatically via Data().get_data('nab/realKnownCause/nyc_taxi.csv').",
+                "Follow MIT attribution when redistributing series or derived subsets.",
+            ],
+            'from pysad.utils import Data\nX, y = Data().get_data("nab/realKnownCause/nyc_taxi.csv", timestamps=True)',
+        )
+    ),
+    "nab-real-world": _guide_entry(
+        (
+            "NAB Real-World Subset",
+            "Univariate time series (47 real series)",
+            "open_auto",
+            _ACCESS_OPEN_AUTO,
+            True,
+            "https://github.com/numenta/NAB",
+            "https://github.com/numenta/NAB/tree/ea702d75cc2258d9d7dd35ca8e5e2539d71f3140",
+            "Per-file SHA-256 (47 real-world CSVs + combined_windows.json)",
+            "1 inside official NAB anomaly windows, 0 elsewhere. Excludes the 11 artificial series.",
+            [
+                "Same MIT-licensed numenta/NAB commit ea702d75 as the full NAB loader.",
+                "List series with Data.datasets('nab-real-world') to exclude synthetic files.",
+            ],
+            'from pysad.utils import Data\nseries = Data.datasets("nab-real-world")\nX, y = Data().get_data(series[0])',
+        )
+    ),
+    "ucr": _guide_entry(
+        (
+            "UCR Time Series Anomaly Archive (2021)",
+            "Univariate time series (250 series)",
+            "upstream_only",
+            "Upstream Download Only (No Redistribution)",
+            False,
+            "https://www.cs.ucr.edu/~eamonn/time_series_data_2018/",
+            "https://www.cs.ucr.edu/~eamonn/time_series_data_2018/UCR_TimeSeriesAnomalyDatasets2021.zip",
+            "Archive SHA-256 (UCR_TimeSeriesAnomalyDatasets2021.zip)",
+            "1 inside the inclusive 1-based [start, end] range encoded in each filename, 0 elsewhere.",
+            [
+                "The UCR archive does not grant a public redistribution license; do NOT mirror or bundle it into third-party datasets or Spaces.",
+                "Obtain directly from the authors' UCR portal or via Data().get_data(...) which fetches from cs.ucr.edu and verifies the archive SHA-256.",
+                "Cite Wu and Keogh (TKDE 2021, Current Time Series Anomaly Detection Benchmarks are Flawed).",
+            ],
+            'from pysad.utils import Data\nname = Data.datasets("ucr")[24]\nX, y = Data().get_data(name)',
+        )
+    ),
+    "kddcup99": _guide_entry(
+        (
+            "KDD Cup 99 HTTP Intrusion Stream",
+            "Multivariate drift stream (3 log features, 58,724 points)",
+            "open_auto",
+            _ACCESS_OPEN_AUTO,
+            True,
+            "https://www.openml.org/d/1113",
+            "https://openml.org/data/v1/download/53996/KDDCup99.arff",
+            "File SHA-256 (KDDCup99.arff)",
+            "1 = attack connections, 0 = normal connections (filtered to logged-in HTTP traffic in arrival order).",
+            [
+                "Hosted on OpenML as dataset 1113 (KDDCup99.arff); OpenML terms apply.",
+                "Download directly via Data().get_data('kddcup99/http.csv') with SHA-256 verification.",
+            ],
+            'from pysad.utils import Data\nX, y = Data().get_data("kddcup99/http.csv")',
+        )
+    ),
+    "smd": _guide_entry(
+        (
+            "Server Machine Dataset (SMD)",
+            "Multivariate telemetry (28 machines x 38 features)",
+            "open_auto",
+            _ACCESS_OPEN_AUTO,
+            True,
+            "https://github.com/NetManAIOps/OmniAnomaly",
+            "https://github.com/NetManAIOps/OmniAnomaly/tree/7fb0e0ac192499aa3d209ca3eb50be0d99e2d255/ServerMachineDataset",
+            "Per-file SHA-256 (28 test files + 28 label files)",
+            "1 = anomalous minute from matching test_label file, 0 = normal.",
+            [
+                "Published by NetManAIOps/OmniAnomaly under the MIT license.",
+                "Download test halves automatically via Data().get_data('smd/machine-1-1.txt').",
+                "Cite Su et al. (KDD 2019, Robust Anomaly Detection for Multivariate Time Series through Stochastic Recurrent Neural Network).",
+            ],
+            'from pysad.utils import Data\nX, y = Data().get_data("smd/machine-1-1.txt")',
+        )
+    ),
+    "smap": _guide_entry(
+        (
+            "NASA SMAP Satellite Telemetry",
+            "Multivariate telemetry (54 channels x 25 features)",
+            "open_auto",
+            _ACCESS_OPEN_AUTO,
+            True,
+            "https://github.com/khundman/telemanom",
+            "https://github.com/imperial-qore/TranAD/tree/7ffb98d0b819b5c650ff8177600f0bd6573b3a05/data/SMAP_MSL",
+            "Per-file SHA-256 (54 .npy channels + labeled_anomalies.csv)",
+            "1 inside Telemanom anomaly index ranges, 0 elsewhere.",
+            [
+                "Telemanom data is BSD-style (Caltech/NASA); channel arrays are fetched from TranAD (BSD-3-Clause) and labels from Telemanom.",
+                "Download automatically via Data().get_data('smap/P-1.npy').",
+                "Cite Hundman et al. (KDD 2018).",
+            ],
+            'from pysad.utils import Data\nX, y = Data().get_data("smap/P-1.npy")',
+        )
+    ),
+    "msl": _guide_entry(
+        (
+            "NASA MSL Curiosity Rover Telemetry",
+            "Multivariate telemetry (27 channels x 55 features)",
+            "open_auto",
+            _ACCESS_OPEN_AUTO,
+            True,
+            "https://github.com/khundman/telemanom",
+            "https://github.com/imperial-qore/TranAD/tree/7ffb98d0b819b5c650ff8177600f0bd6573b3a05/data/SMAP_MSL",
+            "Per-file SHA-256 (27 .npy channels + labeled_anomalies.csv)",
+            "1 inside Telemanom anomaly index ranges, 0 elsewhere.",
+            [
+                "Same BSD-style Telemanom / BSD-3-Clause TranAD provenance as SMAP.",
+                "Download automatically via Data().get_data('msl/M-6.npy').",
+                "Cite Hundman et al. (KDD 2018).",
+            ],
+            'from pysad.utils import Data\nX, y = Data().get_data("msl/M-6.npy")',
+        )
+    ),
+    "insects": _guide_entry(
+        (
+            "INSECTS Optical Sensor Drift Streams",
+            "Multivariate drift stream (4 streams x 33 features)",
+            "open_auto",
+            _ACCESS_OPEN_AUTO,
+            True,
+            "https://github.com/yoonseok/ARCUS",
+            "https://drive.google.com/drive/folders/1CLt68M6q2V8l3nX6H5b2X9N9S2v8d2qB",
+            "Per-file SHA-256 (4 CSV streams)",
+            "1 = southern house mosquito (anomaly class, ~1.2%), 0 = other species.",
+            [
+                "Licensed under CC BY 4.0 (Souza et al., 2020; ARCUS drift formulation by Yoon et al., 2022).",
+                "Download automatically via Data().get_data('insects/abrupt.csv').",
+                "Provide CC BY 4.0 attribution when reusing or sharing.",
+            ],
+            'from pysad.utils import Data\nX, y = Data().get_data("insects/abrupt.csv")',
+        )
+    ),
+    "creditcard": _guide_entry(
+        (
+            "ULB Credit Card Fraud Transactions",
+            "Multivariate tabular stream (284,807 points x 30 features)",
+            "open_auto",
+            _ACCESS_OPEN_AUTO,
+            True,
+            "https://www.openml.org/d/1597",
+            "https://openml.org/data/v1/download/1673544/creditcard.arff",
+            "File SHA-256 (creditcard.arff)",
+            "1 = fraudulent transaction (Class column), 0 = genuine transaction.",
+            [
+                "OpenML dataset 1597 (v1): ODbL 1.0 for the database and DbCL 1.0 for its contents.",
+                "Download automatically via Data().get_data('creditcard/creditcard.arff').",
+                "Comply with ODbL 1.0 Share-Alike / attribution terms if redistributing the database.",
+            ],
+            'from pysad.utils import Data\nX, y = Data().get_data("creditcard/creditcard.arff")',
+        )
+    ),
+    "tsb-drift": _guide_entry(
+        (
+            "TSB-drift Distribution-Drift Benchmark",
+            "Multivariate drift stream (75 series)",
+            "upstream_only",
+            "Upstream Download Only (Mixed Upstream Licenses)",
+            False,
+            "https://thedatum.org/tsb-ad/",
+            "https://www.thedatum.org/datasets/TSB-AD-M.zip",
+            f"Archive SHA-256 {_TSB_DRIFT_ARCHIVE_CHECKSUM} (TSB-AD-M.zip)",
+            "1 = anomaly, 0 = normal (last column of each extracted CSV).",
+            [
+                "Cite Parrino et al. (KDD 2026) for the TSB-drift selection and the TSB-AD authors for the curation.",
+                "Series inside TSB-AD-M.zip keep the licenses of their source datasets (for example SWaT, SMD, and SMAP), so check each source's terms before you share extracted files.",
+                "Download the archive from thedatum.org with Data().get_data(name), where name comes from Data.datasets('tsb-drift'). Do not mirror it.",
+            ],
+            'from pysad.utils import Data\nname = Data.datasets("tsb-drift")[0]\nX, y = Data().get_data(name)',
+        ),
+        redistribution_label="Check each upstream license before redistributing",
+    ),
+    "yahoo": _guide_entry(
+        (
+            "Yahoo S5 Webscope A1Benchmark",
+            "Univariate production traffic (67 series)",
+            "agreement_required",
+            "Signed Agreement Required (Academic / Non-Commercial)",
+            False,
+            "https://webscope.sandbox.yahoo.com/catalog.php?datatype=s&did=70",
+            "https://github.com/ayyzenn/Real-Time-Anomaly-Detection-in-Kubernetes-Cluster-using-Three-Way-Decisions/tree/79453c498fef5bc23310682355e1dea1fb191b97/yahoo_data",
+            "Per-file SHA-256 (67 CSV files)",
+            "1 = anomaly point, 0 = normal point (single feature: value).",
+            [
+                "Request access and sign the Yahoo Webscope Data Sharing Agreement at webscope.sandbox.yahoo.com (academic, non-commercial research only).",
+                "Do NOT redistribute Yahoo S5 data files in public repositories, Hugging Face datasets, or commercial products.",
+                "Once authorized, load with Data().get_data('yahoo/real_1.csv') or point PYSAD_DATA_DIR to your local Yahoo Webscope directory.",
+            ],
+            'from pysad.utils import Data\n# Requires signed Yahoo Webscope Data Sharing Agreement\nX, y = Data().get_data("yahoo/real_1.csv")',
+        )
+    ),
+    "swat": _guide_entry(
+        (
+            "SWaT (Secure Water Treatment, iTrust SUTD)",
+            "Multivariate industrial CPS (51 sensors/actuators)",
+            "agreement_required",
+            "Request / Usage Terms Required (No Redistribution)",
+            False,
+            "https://itrust.sutd.edu.sg/itrust-labs_datasets/",
+            "https://paddlets.bj.bcebos.com/",
+            "Per-file SHA-256 (swat_train.csv, swat_test.csv)",
+            "1 = attack, 0 = normal operation (51 sensor and actuator readings).",
+            [
+                "Request official research access from iTrust, Singapore University of Technology and Design (SUTD).",
+                "Follow iTrust terms of usage: credit iTrust/SUTD in publications and do NOT redistribute raw files.",
+                "Load via Data().get_data('swat/swat_test.csv') or place authorized local files in PYSAD_DATA_DIR/swat/.",
+            ],
+            'from pysad.utils import Data\n# Free for research upon request from iTrust, SUTD (do not redistribute)\nX, y = Data().get_data("swat/swat_test.csv")',
+        )
+    ),
 }
 
 
@@ -344,6 +393,22 @@ def _read_csv_rows(path: Path) -> tuple[list[str], list[list[str]]]:
     return rows[0], rows[1:]
 
 
+def _parse_summary_cell(item: dict[str, Any], header: str, raw: str) -> None:
+    if header == "Detector":
+        cls_name = _extract_class_name(raw)
+        item["detector"] = cls_name or _clean_rst(raw)
+        item["display_name"] = _clean_rst(raw)
+        return
+    if header == "Commit":
+        text, url = _extract_link(raw)
+        item["commit"] = text
+        item["commit_url"] = url
+        return
+    num, _, _ = _parse_number(raw)
+    key = header.lower().replace(" ", "_").replace("(", "").replace(")", "").replace("%", "pct")
+    item[key] = num if num is not None else _clean_rst(raw)
+
+
 def _parse_summary_csv(path: Path) -> list[dict[str, Any]]:
     headers, rows = _read_csv_rows(path)
     out: list[dict[str, Any]] = []
@@ -351,24 +416,7 @@ def _parse_summary_csv(path: Path) -> list[dict[str, Any]]:
         item: dict[str, Any] = {}
         for idx, header in enumerate(headers):
             raw = row[idx] if idx < len(row) else ""
-            if header == "Detector":
-                cls_name = _extract_class_name(raw)
-                item["detector"] = cls_name or _clean_rst(raw)
-                item["display_name"] = _clean_rst(raw)
-            elif header == "Commit":
-                text, url = _extract_link(raw)
-                item["commit"] = text
-                item["commit_url"] = url
-            else:
-                num, _, _ = _parse_number(raw)
-                key = (
-                    header.lower()
-                    .replace(" ", "_")
-                    .replace("(", "")
-                    .replace(")", "")
-                    .replace("%", "pct")
-                )
-                item[key] = num if num is not None else _clean_rst(raw)
+            _parse_summary_cell(item, header, raw)
         out.append(item)
     return out
 

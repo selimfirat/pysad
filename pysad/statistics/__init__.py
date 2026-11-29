@@ -28,6 +28,7 @@ from .page_hinkley import PageHinkleyMeter
 from .quantiles import DDSketchMeter, MedianMeter, QuantileMeter
 from .relative_error_quantile_meter import RelativeErrorQuantileMeter
 from .running_statistic import RunningStatistic
+from .sequential_test import SPRTMeter
 from .sketch import CountMinSketchStatistic, HyperLogLogStatistic
 
 __all__ = [
@@ -60,6 +61,7 @@ __all__ = [
     "QuantileMeter",
     "RelativeErrorQuantileMeter",
     "RunningStatistic",
+    "SPRTMeter",
     "SumMeter",
     "SumSquaresMeter",
     "VarianceMeter",

@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 import polars as pl
 import pytest
+from scipy.stats import norm
 
 import pysad.evaluation
 import pysad.statistics
@@ -84,6 +85,8 @@ STATISTIC_PARAMS: dict[str, dict[str, Any]] = {
     "KSWINMeter": {"window_size": 20, "stat_size": 6, "random_state": 5},
     "OnlinePeriodicityMeter": {"window_size": 8},
     "RunningStatistic": {"statistic_cls": AverageMeter, "window_size": 6},
+    # SPRT needs two fixed reference distributions.
+    "SPRTMeter": {"log_prob_null": norm.logpdf, "log_prob_alternative": norm(loc=1).logpdf},
 }
 METRIC_PARAMS: dict[str, dict[str, Any]] = {
     "RollingMetric": {"metric_cls": AUROCMetric, "window_size": 8},

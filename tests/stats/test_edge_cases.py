@@ -17,6 +17,7 @@ import math
 from typing import Any
 
 import pytest
+from scipy.stats import norm
 
 import pysad.statistics
 from pysad.statistics import AverageMeter
@@ -43,6 +44,8 @@ STATISTIC_IDS = [name for name, _ in STATISTIC_CLASSES]
 STATISTIC_PARAMS: dict[str, dict[str, Any]] = {
     "AbsStatistic": {"statistic_cls": AverageMeter},
     "RunningStatistic": {"statistic_cls": AverageMeter, "window_size": 4},
+    # SPRT needs two fixed reference distributions.
+    "SPRTMeter": {"log_prob_null": norm.logpdf, "log_prob_alternative": norm(loc=1).logpdf},
 }
 
 

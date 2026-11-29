@@ -52,10 +52,6 @@ class _DenStreamMicroCluster:
         """Returns the faded weight at the given timestamp."""
         return self.weight * self._fading_factor(timestamp)
 
-    def calc_creation_weight(self, timestamp: int) -> float:
-        """Returns the faded weight from creation at the given timestamp."""
-        return self.weight * self._creation_fading_factor(timestamp)
-
     @property
     def center(self) -> NDArray[np.float64]:
         """Returns the center of the micro-cluster (independent of timestamp)."""
@@ -88,20 +84,6 @@ class _DenStreamMicroCluster:
         self.squared_sum = self.squared_sum * ff + x * x
         self.weight = self.weight * ff + 1.0
         self.last_edit_time = timestamp
-        self._center = None
-
-    def merge(self, other: _DenStreamMicroCluster, timestamp: int) -> None:
-        """Merges another micro-cluster into this one."""
-        # Fade both clusters to the current timestamp
-        ff_self = self._fading_factor(timestamp)
-        ff_other = other._fading_factor(timestamp)
-
-        self.linear_sum = self.linear_sum * ff_self + other.linear_sum * ff_other
-        self.squared_sum = self.squared_sum * ff_self + other.squared_sum * ff_other
-        self.weight = self.weight * ff_self + other.weight * ff_other
-        self.last_edit_time = timestamp
-        if self.creation_time > other.creation_time:
-            self.creation_time = other.creation_time
         self._center = None
 
 

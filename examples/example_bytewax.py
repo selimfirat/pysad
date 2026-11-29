@@ -40,7 +40,7 @@ def build_flow() -> Any | None:
 
     def score_point(model: LODA | None, point: tuple[str, list[float]]) -> tuple[LODA, float]:
         """Score one keyed point, learn from it, and return the detector and its score."""
-        key, values = point
+        _, values = point
         if model is None:
             model = LODA(random_state=0)
         score = model.fit_score_partial(np.asarray(values, dtype=float))

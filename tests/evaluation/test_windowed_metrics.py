@@ -47,7 +47,12 @@ def test_windowed_metrics_with_binary_predictions(metric_name, correct):
     predictions = labels if correct else [1 - label for label in labels]
     metric = evaluation.WindowedMetric(getattr(evaluation, metric_name), window_size=4)
     metric.update_batch(labels, predictions)
-    expected = 1.0 if correct else 0.5 if metric_name == "AUPRMetric" else 0.0
+    if correct:
+        expected = 1.0
+    elif metric_name == "AUPRMetric":
+        expected = 0.5
+    else:
+        expected = 0.0
     assert metric.get() == pytest.approx(expected)
 
 

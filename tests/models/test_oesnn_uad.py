@@ -33,7 +33,7 @@ def _reference_scores(x, window_size, num_output_neurons, seed):
         for j in range(num_input_neurons):
             center = (2 * j - 3) / 2 * width
             excitations.append(math.exp(-0.5 * ((position - center) / width) ** 2))
-        firing = sorted(range(num_input_neurons), key=lambda j: -excitations[j])
+        firing = sorted(range(num_input_neurons), key=lambda j, exc=excitations: -exc[j])
         order = {j: k for k, j in enumerate(firing)}
 
         # Algorithm 3: the potentials grow as the input neurons fire.

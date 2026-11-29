@@ -339,9 +339,9 @@ def test_denstream_init_validation_beta_mu() -> None:
     from pysad.models import DenStream
 
     with pytest.raises(ValueError, match="beta \\* mu must be > 1"):
-        DenStream(beta=0.5, mu=2.0)  # product = 1.0
+        DenStream(beta=0.5, mu=2.0)  # product is 1.0
     with pytest.raises(ValueError, match="beta \\* mu must be > 1"):
-        DenStream(beta=0.3, mu=3.0)  # product = 0.9
+        DenStream(beta=0.3, mu=3.0)  # product is 0.9
 
 
 def test_denstream_init_validation_init_samples() -> None:

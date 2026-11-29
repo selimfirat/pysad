@@ -215,28 +215,6 @@ def test_sse_handler_no_detector_calibrator() -> None:
         server.STATE.history.clear()
         server.STATE.clients.clear()
 
-        # Create a mock handler to capture written data
-        class MockHandler:
-            def __init__(self):
-                self.wfile = []
-                self.headers_sent = False
-
-            def send_response(self, code: int) -> None:
-                pass
-
-            def send_header(self, key: str, value: str) -> None:
-                pass
-
-            def end_headers(self) -> None:
-                self.headers_sent = True
-
-            def write(self, data: bytes) -> None:
-                self.wfile.append(data)
-
-            def flush(self) -> None:
-                pass
-
-        MockHandler()
         # Test the metadata branch when detector/calibrator are None
         # This covers lines 599-609 (the if STATE.detector and STATE.calibrator block)
         # Since they are None, the metadata should not be sent
@@ -245,9 +223,9 @@ def test_sse_handler_no_detector_calibrator() -> None:
         assert server.STATE.detector is None
         assert server.STATE.calibrator is None
 
-        # The condition at line 599 should be False (None and None = None, which is falsy)
+        # The condition at line 599 should be False (evaluating None and None yields None, which is falsy)
         condition = server.STATE.detector and server.STATE.calibrator
-        assert condition is None  # None and None = None
+        assert condition is None  # Evaluating None and None yields None
         assert not condition  # But it's falsy, so the if block won't execute
     finally:
         # Restore state

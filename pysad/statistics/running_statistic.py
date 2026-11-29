@@ -25,13 +25,13 @@ class RunningStatistic(BaseStatistic):
             raise ValueError("window_size must be a positive integer.")
 
         init_params = inspect.signature(statistic_cls.__init__).parameters
-        if "keep_values" in init_params and "keep_values" not in kwargs:
-            kwargs["keep_values"] = True
-        elif (
-            "keep_values" not in kwargs
-            and "statistic_cls" in kwargs
-            and inspect.isclass(kwargs["statistic_cls"])
-            and "keep_values" in inspect.signature(kwargs["statistic_cls"].__init__).parameters
+        if "keep_values" not in kwargs and (
+            "keep_values" in init_params
+            or (
+                "statistic_cls" in kwargs
+                and inspect.isclass(kwargs["statistic_cls"])
+                and "keep_values" in inspect.signature(kwargs["statistic_cls"].__init__).parameters
+            )
         ):
             kwargs["keep_values"] = True
 

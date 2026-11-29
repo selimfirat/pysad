@@ -6,6 +6,8 @@ from sklearn.utils import check_random_state
 
 from pysad.core.base_model import BaseModel
 
+_UNINITIALIZED_CENTERS_ERROR = "Centers are not initialized."
+
 
 class OnlineKMeans(BaseModel):
     """Scores each instance by its squared Euclidean distance to the nearest center of the online k-means clustering of Liberty et al. :cite:`liberty2016online`.
@@ -48,13 +50,13 @@ class OnlineKMeans(BaseModel):
 
     def _squared_distances(self, X: NDArray[np.float64]) -> NDArray[np.float64]:
         if self._centers is None:
-            raise RuntimeError("Centers are not initialized.")
+            raise RuntimeError(_UNINITIALIZED_CENTERS_ERROR)
         distances: NDArray[np.float64] = ((self._centers[: self.num_centers_] - X) ** 2).sum(axis=1)
         return distances
 
     def _add_center(self, X: NDArray[np.float64]) -> None:
         if self._centers is None:
-            raise RuntimeError("Centers are not initialized.")
+            raise RuntimeError(_UNINITIALIZED_CENTERS_ERROR)
         # The centers form a ring buffer, so a new center overwrites the oldest one once it is full.
         self._centers[self._num_added % self.max_centers] = X
         self._num_added += 1
@@ -99,7 +101,7 @@ class OnlineKMeans(BaseModel):
 
     def _init_facility_cost(self) -> None:
         if self._centers is None:
-            raise RuntimeError("Centers are not initialized.")
+            raise RuntimeError(_UNINITIALIZED_CENTERS_ERROR)
         initial = self._centers[: self.num_centers_]
         # (num_clusters + 1, num_clusters + 1) squared distances between the initial centers.
         squared = ((initial[:, None, :] - initial[None, :, :]) ** 2).sum(axis=2)

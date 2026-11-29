@@ -375,7 +375,7 @@ def parse_documented_example_outputs(text: str) -> dict[str, tuple[str, str]]:
         if inc is None:
             continue
         match = re.search(
-            r"(It prints:|The script ends with:)\n\n\.\.\s+code-block::\s+text\n\n((?:   .+\n?)+)",
+            r"(It prints:|The script ends with:)\n\n\.\.\s+code-block::\s+text\n\n((?: {3}.+\n?)+)",
             section,
         )
         if match is None:

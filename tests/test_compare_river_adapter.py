@@ -112,6 +112,7 @@ def test_main_runs_every_job_and_writes_the_table(monkeypatch, tmp_path):
         """A pool that runs the jobs in the current process, like the real pool does."""
 
         def __init__(self, *args, **kwargs):
+            # Ignore executor pool arguments in synchronous test stub.
             pass
 
         def __enter__(self):

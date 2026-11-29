@@ -333,14 +333,15 @@ class NonparametricDynamicThresholdPostprocessor(BasePostprocessor):
             return 0.0
         raw = self._buffer.window_view()
         approx_thresh = raw.mean() + self._z[0] * raw.std()
-        if not self._current > approx_thresh - 1e-12 * abs(approx_thresh) - 1e-15:
+        cutoff = approx_thresh - 1e-12 * abs(approx_thresh) - 1e-15
+        if np.isnan(self._current) or np.isnan(cutoff) or self._current <= cutoff:
             return 0.0
 
         window = self._buffer.window_view()
         mean = window.mean()
         std = window.std()
         thresholds = mean + self._z * std
-        if not window[-1] > thresholds[0]:
+        if np.isnan(window[-1]) or np.isnan(thresholds[0]) or window[-1] <= thresholds[0]:
             return 0.0
 
         thresholds = thresholds[thresholds < window.max()]  # candidates with anomalies

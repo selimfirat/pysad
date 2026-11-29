@@ -10,11 +10,14 @@ from sklearn.metrics import average_precision_score, roc_auc_score
 
 from pysad.core.base_metric import BaseMetric
 
+_BINARY_LABEL_ERROR = "y_true must be 0 or 1."
+_LENGTH_MISMATCH_ERROR = "y_true and y_pred must have the same length."
+
 
 def _validate_binary_probability(y_true: int, y_pred: float) -> None:
     """Require a binary label and a finite anomaly probability in [0, 1]."""
     if y_true not in (0, 1):
-        raise ValueError("y_true must be 0 or 1.")
+        raise ValueError(_BINARY_LABEL_ERROR)
     if not 0.0 <= y_pred <= 1.0:
         raise ValueError("y_pred must be a finite probability in [0, 1].")
 
@@ -27,11 +30,8 @@ def _confusion_counts_batch(
     """Validates binary inputs and returns ``(tp, fp, fn, tn)``."""
     yt_arr = y_true if isinstance(y_true, np.ndarray) else np.asarray(list(y_true))
     yp_arr = y_pred if isinstance(y_pred, np.ndarray) else np.asarray(list(y_pred))
-    if yt_arr.ndim != 1 or yp_arr.ndim != 1:
-        if len(yt_arr) != len(yp_arr):
-            raise ValueError("y_true and y_pred must have the same length.")
     if len(yt_arr) != len(yp_arr):
-        raise ValueError("y_true and y_pred must have the same length.")
+        raise ValueError(_LENGTH_MISMATCH_ERROR)
     if len(yt_arr) == 0:
         return (0, 0, 0, 0)
 
@@ -39,13 +39,13 @@ def _confusion_counts_batch(
     if threshold is None:
         yp_valid = (yp_arr == 0) | (yp_arr == 1)
         if not yt_valid.all():
-            raise ValueError("y_true must be 0 or 1.")
+            raise ValueError(_BINARY_LABEL_ERROR)
         if not yp_valid.all():
             raise ValueError("y_pred must be 0 or 1 when threshold is None.")
         pred_pos = yp_arr == 1
     else:
         if not yt_valid.all():
-            raise ValueError("y_true must be 0 or 1.")
+            raise ValueError(_BINARY_LABEL_ERROR)
         pred_pos = yp_arr >= threshold
 
     actual_pos = yt_arr == 1
@@ -80,7 +80,7 @@ class BaseSKLearnMetric(BaseMetric, metaclass=ABCMeta):
         yt_list = y_true.tolist() if isinstance(y_true, np.ndarray) else list(y_true)
         yp_list = y_pred.tolist() if isinstance(y_pred, np.ndarray) else list(y_pred)
         if len(yt_list) != len(yp_list):
-            raise ValueError("y_true and y_pred must have the same length.")
+            raise ValueError(_LENGTH_MISMATCH_ERROR)
         self.y_true.extend(yt_list)
         self.y_pred.extend(yp_list)
         return self
@@ -273,7 +273,7 @@ class _ConfusionMatrixMetric(BaseMetric, metaclass=ABCMeta):
             ValueError: If ``y_true`` is not 0/1, or ``y_pred`` is not 0/1 when ``threshold`` is None.
         """
         if y_true not in (0, 1):
-            raise ValueError("y_true must be 0 or 1.")
+            raise ValueError(_BINARY_LABEL_ERROR)
         if self.threshold is None:
             if y_pred not in (0, 1):
                 raise ValueError("y_pred must be 0 or 1 when threshold is None.")
@@ -485,7 +485,7 @@ class LogLossMetric(BaseMetric):
             LogLossMetric: The metric itself.
         """
         if y_true not in (0, 1):
-            raise ValueError("y_true must be 0 or 1.")
+            raise ValueError(_BINARY_LABEL_ERROR)
         yp = float(y_pred)
         if not (0.0 <= yp <= 1.0):
             raise ValueError("y_pred must be a probability between 0 and 1.")

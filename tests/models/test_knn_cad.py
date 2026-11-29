@@ -20,7 +20,7 @@ class NABKNNCAD:
         self.k = 27
         self.dim = 19
         self.sigma = np.diag(np.ones(self.dim))
-        self.probationaryPeriod = probationary_period
+        self.probationary_period = probationary_period
         self.result = 0.0
 
     def metric(self, a, b):
@@ -46,12 +46,12 @@ class NABKNNCAD:
             return 0.0
 
         new_item = self.buf[-self.dim :]
-        if self.record_count < self.probationaryPeriod:
+        if self.record_count < self.probationary_period:
             self.training.append(new_item)
             return 0.0
 
-        ost = self.record_count % self.probationaryPeriod
-        if ost == 0 or ost == int(self.probationaryPeriod / 2):
+        ost = self.record_count % self.probationary_period
+        if ost == 0 or ost == int(self.probationary_period / 2):
             try:
                 self.sigma = np.linalg.inv(np.dot(np.array(self.training).T, self.training))
             except np.linalg.LinAlgError:
@@ -60,10 +60,10 @@ class NABKNNCAD:
             self.scores = [self.ncm(v, True) for v in self.training]
 
         new_score = self.ncm(new_item)
-        result = 1.0 * len(np.where(np.array(self.scores) < new_score)[0]) / len(self.scores)
+        result = 1.0 * len(np.nonzero(np.array(self.scores) < new_score)[0]) / len(self.scores)
         self.result = result
 
-        if self.record_count >= 2 * self.probationaryPeriod:
+        if self.record_count >= 2 * self.probationary_period:
             self.training.pop(0)
             self.training.append(self.calibration.pop(0))
 
@@ -75,7 +75,7 @@ class NABKNNCAD:
             self.pred -= 1
             return 0.5
         elif result >= 0.9965:
-            self.pred = int(self.probationaryPeriod / 5)
+            self.pred = int(self.probationary_period / 5)
         return result
 
 

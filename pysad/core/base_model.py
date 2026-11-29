@@ -16,6 +16,8 @@ from pysad.core._iterate import _iterate
 from pysad.core.base_postprocessor import BasePostprocessor, _PostprocessorChain
 from pysad.core.base_transformer import BaseTransformer, _TransformerChain
 
+_LENGTH_MISMATCH_ERROR = "X and y must have the same length."
+
 
 def _to_float_score(score: float | np.number[Any] | NDArray[Any] | list[float]) -> float:
     """Converts a single-instance score to a Python float.
@@ -339,7 +341,7 @@ class BaseModel(ABC):
         """
         if _clean_numeric_batch(X):
             if y is not None and len(X) != len(y):
-                raise ValueError("X and y must have the same length.")
+                raise ValueError(_LENGTH_MISMATCH_ERROR)
             fit_fn = MethodType(type(self)._raw_fit_partial, self)
             if y is None:
                 for i in range(len(X)):
@@ -399,7 +401,7 @@ class BaseModel(ABC):
             )
 
         if y is not None and len(X) != len(y):
-            raise ValueError("X and y must have the same length.")
+            raise ValueError(_LENGTH_MISMATCH_ERROR)
         y_pred = np.empty(len(X), dtype=np.float64)
         cls = type(self)
         if cls._raw_fit_score_partial is None:
@@ -504,7 +506,7 @@ class BaseModel(ABC):
         if _has_nan(X):
             raise ValueError(f"{type(self).__name__} does not accept NaN values.")
         if y is not None and len(X) != len(y):
-            raise ValueError("X and y must have the same length.")
+            raise ValueError(_LENGTH_MISMATCH_ERROR)
         if not self._can_predict():
             self._decide_from_score(0.0)
         if _clean_numeric_batch(X):

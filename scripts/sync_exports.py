@@ -247,17 +247,16 @@ def _iter_bibtex_literals(tree: ast.AST) -> list[str]:
         if isinstance(node, ast.ClassDef):
             nodes.extend(node.body)
     for node in nodes:
-        if (
-            isinstance(node, ast.Assign)
-            and any(isinstance(t, ast.Name) and t.id == "__bibtex__" for t in node.targets)
-            and isinstance(node.value, ast.Constant)
-            and isinstance(node.value.value, str)
-        ):
-            found.append(node.value.value)
-        elif (
+        is_assign = isinstance(node, ast.Assign) and any(
+            isinstance(t, ast.Name) and t.id == "__bibtex__" for t in node.targets
+        )
+        is_ann_assign = (
             isinstance(node, ast.AnnAssign)
             and isinstance(node.target, ast.Name)
             and node.target.id == "__bibtex__"
+        )
+        if (
+            (is_assign or is_ann_assign)
             and isinstance(node.value, ast.Constant)
             and isinstance(node.value.value, str)
         ):

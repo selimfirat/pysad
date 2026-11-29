@@ -104,10 +104,10 @@ match.rules = ["shellcheck:2016"]
 match.file_patterns = [".github/scripts/release_contributors.sh"]
 set.ignored = true
 
-# Internal CI and benchmark helpers run fixed git subcommands with shell=False.
+# Internal CI, benchmark, and Space staging helpers run fixed subcommands with shell=False.
 [[triage]]
 match.rules = ["bandit:B404", "bandit:B603"]
-match.file_patterns = ["scripts/ci_affected.py", "benchmarks/benchmark.py"]
+match.file_patterns = ["scripts/ci_affected.py", "benchmarks/benchmark.py", "scripts/sync_hf_spaces.py"]
 set.ignored = true
 
 # Example script demonstrates local self-written pickle checkpointing on synthetic/Kafka runs.

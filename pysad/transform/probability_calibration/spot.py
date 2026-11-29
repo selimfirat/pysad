@@ -126,7 +126,7 @@ class SPOTProbabilityCalibrator(BasePostprocessor):
         """
         score = self._validate_score(score)
         excess = score - self._baseline() - self.t_
-        if not excess > 0:
+        if math.isnan(excess) or excess <= 0:
             return 0.0
         if not self.num_peaks_:
             return 1.0

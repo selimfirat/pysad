@@ -162,6 +162,7 @@ def test_comparison_matches_public_prequential_pipeline():
             return [10.0]
 
         def learn_one(self, y):
+            # Constant stub ignores new observations.
             pass
 
     points, seed, warmup = 500, 3, 30

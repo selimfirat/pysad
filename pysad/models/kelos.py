@@ -7,6 +7,7 @@ from scipy.special import logsumexp
 from pysad.core.base_model import BaseModel
 
 _MIN_BANDWIDTH = 1e-12  # keeps the kernel finite when the k nearest centers coincide
+_ROW_DOT_EINSUM = "ij,ij->i"
 
 
 class KELOS(BaseModel):
@@ -117,12 +118,13 @@ class KELOS(BaseModel):
         k = min(self.num_neighbors, num_centers)
 
         # The instance, then its k nearest centers, are the points where the density is estimated.
-        sq_norms = np.einsum("ij,ij->i", centers, centers)  # (m,)
+        sq_norms = np.einsum(_ROW_DOT_EINSUM, centers, centers)  # (m,)
         points = np.vstack(
             [np.zeros(num_features), centers[np.argpartition(sq_norms, k - 1)[:k]]]
         )  # (k+1, d)
         sq_dists = np.maximum(
-            sq_norms - 2 * points @ centers.T + np.einsum("ij,ij->i", points, points)[:, None], 0.0
+            sq_norms - 2 * points @ centers.T + np.einsum(_ROW_DOT_EINSUM, points, points)[:, None],
+            0.0,
         )  # (k+1, m)
         nearest = np.argpartition(sq_dists, k - 1, axis=1)[:, :k]  # (k+1, k)
         nearest_sq_dists = np.take_along_axis(sq_dists, nearest, axis=1)  # (k+1, k)
@@ -133,8 +135,8 @@ class KELOS(BaseModel):
         omega_rows = np.zeros((k + 1, num_centers))
         np.put_along_axis(omega_rows, nearest, omega, axis=1)
         offsets = omega_rows @ centers - points  # mu - p, (k+1, d)
-        variance = np.einsum("ij,ij->i", omega, nearest_sq_dists) - np.einsum(
-            "ij,ij->i", offsets, offsets
+        variance = np.einsum(_ROW_DOT_EINSUM, omega, nearest_sq_dists) - np.einsum(
+            _ROW_DOT_EINSUM, offsets, offsets
         )
         sigma = np.sqrt(np.maximum(variance, 0.0))  # (k+1,)
         bandwidth = np.maximum(

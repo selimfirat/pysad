@@ -283,7 +283,7 @@ def test_rrcf_score_explain_partial_returns_zeros_before_shingle():
     score, shap = model.score_explain_partial(np.random.RandomState(1).rand(2))
 
     assert score == 0.0
-    assert shap.shape == (6,)  # shingle_size * num_features = 3 * 2 = 6
+    assert shap.shape == (6,)  # 3 shingles of 2 features
     assert np.all(shap == 0.0)
 
 

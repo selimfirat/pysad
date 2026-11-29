@@ -164,7 +164,7 @@ class MemStream(BaseModel):
                 m += 0.1 * gradient
                 v *= 0.999
                 v += 0.001 * gradient * gradient
-                parameter -= (
+                parameter[...] -= (
                     self.learning_rate
                     * (m / (1.0 - 0.9**epoch))
                     / (np.sqrt(v / (1.0 - 0.999**epoch)) + 1e-8)

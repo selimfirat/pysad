@@ -128,6 +128,7 @@ def test_object_forecaster_forecast_returning_list_is_unwrapped():
             return [7.0]
 
         def learn_one(self, y: float) -> None:
+            # Stateless stub forecaster.
             pass
 
     model = ForecastingAnomalyDetector(forecaster=ListForecaster())

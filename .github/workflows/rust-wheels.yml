@@ -47,6 +47,50 @@ jobs:
       - name: Run kernel and detector tests
         run: python -m pytest -q tests/test_loda_streamkm_kernels.py tests/test_rust_kernels.py tests/models/test_loda.py tests/models/test_stream_km_plusplus.py
 
+  verify-wheel-import:
+    name: Verify wheel import in a clean environment
+    runs-on: ubuntu-latest
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - name: Build the PyO3 wheel
+        run: |
+          uv pip install --system maturin==1.8.0
+          maturin build --manifest-path rust/Cargo.toml --release --locked
+      - name: Set up a clean environment
+        run: |
+          python -m venv "$HOME/kernels-env"
+          "$HOME/kernels-env/bin/pip" install --upgrade pip
+      - name: Install only numpy and the wheel
+        run: |
+          "$HOME/kernels-env/bin/pip" install numpy
+          "$HOME/kernels-env/bin/pip" install rust/target/wheels/*.whl
+      - name: Verify the public kernel import
+        run: |
+          "$HOME/kernels-env/bin/python" - <<'PY'
+          import pysad_kernels
+
+          expected = [
+              "loda_neg_log_densities",
+              "streamkm_lloyd",
+              "half_space_trees_path",
+              "rrcf_route_to_leaf",
+              "rrcf_codisp_sum",
+          ]
+          for name in expected:
+              assert callable(getattr(pysad_kernels, name)), name
+          print("pysad_kernels public import OK")
+          PY
+
   rust-audit:
     name: Audit Rust dependencies
     runs-on: ubuntu-latest

@@ -1,3 +1,4 @@
 mcp==2.3.0
-starlette==0.50.0
-uvicorn[standard]==0.35.0
+starlette==1.10.0
+python-multipart==0.0.34
+uvicorn[standard]==0.55.0

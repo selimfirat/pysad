@@ -26,6 +26,44 @@ class _HasThreshold(Protocol):
     def threshold_(self) -> float: ...
 
 
+def _finalize_alert_panel(
+    axes: tuple[Any, ...],
+    steps: NDArray[np.int64],
+    alert_positions: NDArray[np.int64] | None,
+    labels: NDArray[np.int64] | None,
+) -> None:
+    alerts_ax = axes[2]
+    positions: list[NDArray[np.int64]] = []
+    offsets: list[int] = []
+    names: list[str] = []
+    colors: list[str] = []
+    if alert_positions is not None and len(alert_positions) > 0:
+        positions.append(alert_positions)
+        offsets.append(len(offsets))
+        names.append("alert")
+        colors.append(_ALERT_COLOR)
+    if labels is not None:
+        anomaly_positions = steps[np.asarray(labels) == 1]
+        if len(anomaly_positions) > 0:
+            positions.append(anomaly_positions)
+            offsets.append(len(offsets))
+            names.append("anomaly")
+            colors.append(_ANOMALY_COLOR)
+    if positions:
+        alerts_ax.eventplot(
+            positions,
+            lineoffsets=offsets,
+            linelengths=0.8,
+            colors=colors,
+        )
+        alerts_ax.set_yticks(offsets, names)
+    alerts_ax.set_xlabel("position in the stream")
+
+    for ax in axes:
+        ax.spines["top"].set_visible(False)
+        ax.spines["right"].set_visible(False)
+
+
 def plot_stream(
     X: NDArray[np.float64],
     scores: NDArray[np.float64],
@@ -66,7 +104,7 @@ def plot_stream(
     steps = np.arange(len(scores))
 
     fig, axes = plt.subplots(3, 1, figsize=figsize, sharex=True, layout="constrained")
-    features_ax, scores_ax, alerts_ax = axes
+    features_ax, scores_ax, _ = axes
 
     features_ax.set_prop_cycle(color=list(_FEATURE_COLORS))
     features_ax.plot(steps, X, linewidth=0.5)
@@ -89,37 +127,8 @@ def plot_stream(
     scores_ax.yaxis.grid(True, color=_GRID_COLOR, linewidth=0.6, alpha=0.8)
     scores_ax.legend()
 
-    positions: list[NDArray[np.int64]] = []
-    offsets: list[int] = []
-    names: list[str] = []
-    colors: list[str] = []
-    if alerts is not None:
-        alert_positions = steps[np.asarray(alerts)]
-        if len(alert_positions) > 0:
-            positions.append(alert_positions)
-            offsets.append(len(offsets))
-            names.append("alert")
-            colors.append(_ALERT_COLOR)
-    if labels is not None:
-        anomaly_positions = steps[np.asarray(labels) == 1]
-        if len(anomaly_positions) > 0:
-            positions.append(anomaly_positions)
-            offsets.append(len(offsets))
-            names.append("anomaly")
-            colors.append(_ANOMALY_COLOR)
-    if positions:
-        alerts_ax.eventplot(
-            positions,
-            lineoffsets=offsets,
-            linelengths=0.8,
-            colors=colors,
-        )
-        alerts_ax.set_yticks(offsets, names)
-    alerts_ax.set_xlabel("position in the stream")
-
-    for ax in axes:
-        ax.spines["top"].set_visible(False)
-        ax.spines["right"].set_visible(False)
+    alert_positions = steps[np.asarray(alerts)] if alerts is not None else None
+    _finalize_alert_panel(axes, steps, alert_positions, labels)
 
     return fig, axes
 
@@ -190,7 +199,7 @@ def plot_streaming_ribbon(
         lower = np.asarray(ribbon_lower, dtype=np.float64)
 
     fig, axes = plt.subplots(3, 1, figsize=figsize, sharex=True, layout="constrained")
-    features_ax, scores_ax, alerts_ax = axes
+    features_ax, scores_ax, _ = axes
 
     features_ax.set_prop_cycle(color=list(_FEATURE_COLORS))
     features_ax.plot(steps, X, linewidth=0.5)
@@ -213,34 +222,6 @@ def plot_streaming_ribbon(
     scores_ax.yaxis.grid(True, color=_GRID_COLOR, linewidth=0.6, alpha=0.8)
     scores_ax.legend()
 
-    positions: list[NDArray[np.int64]] = []
-    offsets: list[int] = []
-    names: list[str] = []
-    colors: list[str] = []
-    if len(alerts) > 0:
-        positions.append(alerts)
-        offsets.append(len(offsets))
-        names.append("alert")
-        colors.append(_ALERT_COLOR)
-    if labels is not None:
-        anomaly_positions = steps[np.asarray(labels) == 1]
-        if len(anomaly_positions) > 0:
-            positions.append(anomaly_positions)
-            offsets.append(len(offsets))
-            names.append("anomaly")
-            colors.append(_ANOMALY_COLOR)
-    if positions:
-        alerts_ax.eventplot(
-            positions,
-            lineoffsets=offsets,
-            linelengths=0.8,
-            colors=colors,
-        )
-        alerts_ax.set_yticks(offsets, names)
-    alerts_ax.set_xlabel("position in the stream")
-
-    for ax in axes:
-        ax.spines["top"].set_visible(False)
-        ax.spines["right"].set_visible(False)
+    _finalize_alert_panel(axes, steps, alerts, labels)
 
     return fig, axes

@@ -20,7 +20,7 @@ class GaussianTailProbabilityCalibrator(BasePostprocessor):
 
     When the fitted scores have zero variance, the calibrator returns the exact limit of the Gaussian tail as the standard deviation approaches zero: 1.0 if the short-term average is above the mean, 0.5 if it equals the mean, and 0.0 if it is below the mean.
 
-    As for model scores, higher values mean more anomalous, e.g. alert when the calibrated score is above 0.95.
+    As for model scores, higher values indicate more anomalous behavior (for example, alerting above 0.95). Because :math:`L_t` evaluates the single-point Gaussian tail at the short-term average :math:`\tilde{\mu}_t` rather than at an individual score, a threshold :math:`\tau` does not yield a nominal false-alert rate of :math:`1 - \tau`. Averaging ``short_window_size`` scores lowers the variance of :math:`\tilde{\mu}_t` relative to :math:`\sigma_t`, so on i.i.d. normal scores with ``short_window_size > 1`` the empirical false-alert rate is much lower than :math:`1 - \tau`. When raw scores have an upper bound (such as non-positive scores from :class:`~pysad.models.HalfSpaceTrees`), the standardized score can also stay below high thresholds such as 0.99 or 0.995. Use :class:`ConformalProbabilityCalibrator` or :class:`SPOTProbabilityCalibrator` when a threshold needs to map directly to a nominal false-alert rate.
 
     Args:
         window_size (int or None): Length of the sliding window of recent scores used for the running mean and variance. If None, uses all fitted scores in O(1) memory (Default=8000).

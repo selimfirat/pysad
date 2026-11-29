@@ -83,7 +83,7 @@ Calibrate with a Gaussian fit
 
    calibrator = GaussianTailProbabilityCalibrator(window_size=1000)
 
-The Gaussian fit assumes approximately bell-shaped scores. Skewed scores with a long upper tail can raise more alerts than expected. Use conformal calibration if this assumption is uncertain.
+This calibrator computes the anomaly likelihood of Ahmad et al. (2017) from the short-term average of recent scores rather than from a single raw score. Because averaging lowers the variance of the numerator while the denominator uses the full-window standard deviation, a threshold :math:`\tau` is not a nominal false-alert rate of :math:`1 - \tau`; on stationary normal scores with ``short_window_size > 1``, the empirical false-alert rate is much lower than :math:`1 - \tau`. When raw detector scores are bounded above (for example, non-positive scores from :class:`~pysad.models.HalfSpaceTrees`), the standardized ratio can also remain below high thresholds such as 0.99 or 0.995. Use conformal calibration or SPOT when you need a threshold tied directly to a nominal false-alert rate.
 
 Calibrate with extreme value theory
 ------------------------------------

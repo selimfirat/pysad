@@ -1432,6 +1432,7 @@
               <input id="oddsSearch" type="search" placeholder="Filter detectors..." aria-label="Filter ODDS detectors" />
             </div>
             <div class="table-wrap" id="oddsSummaryTable"></div>
+            <p class="panel-note">Features are scaled to [0, 1] using the minimum and maximum of each evaluated stream before streaming begins. Live streams do not know future bounds in advance; causal scaling from an initial prefix can change AUROC and detector rankings, especially for bounded-grid detectors (HalfSpaceTrees, RSHash).</p>
           </div>
 
           <div class="panel">
@@ -1466,6 +1467,7 @@
               <input id="driftSearch" type="search" placeholder="Filter detectors..." aria-label="Filter drift detectors" />
             </div>
             <div class="table-wrap" id="driftSummaryTable"></div>
+            <p class="panel-note">Features are scaled to [0, 1] using the minimum and maximum of each evaluated stream before streaming begins. Live streams do not know future bounds in advance; causal scaling from an initial prefix can change AUROC and detector rankings, especially for bounded-grid detectors (HalfSpaceTrees, RSHash).</p>
           </div>
 
           <div class="panel">
@@ -1545,6 +1547,7 @@
               <input id="compareSearch" type="search" placeholder="Filter detectors or libraries..." aria-label="Filter comparison detectors" />
             </div>
             <div class="table-wrap" id="compareTable"></div>
+            <p class="panel-note">All libraries receive the same [0, 1] whole-stream min-max scaled inputs. Live streams do not know future bounds in advance; causal scaling from an initial prefix can change AUROC and detector rankings, especially for bounded-grid detectors (HalfSpaceTrees, RSHash).</p>
           </div>
         </div>
 
@@ -1575,6 +1578,7 @@
               </select>
             </div>
             <div class="table-wrap" id="calTable"></div>
+            <p class="panel-note">The Expected column (1 - threshold) applies to conformal calibrators only. GaussianTailProbabilityCalibrator computes the Gaussian tail of a short-term score average (Ahmad et al., 2017), so its threshold is an anomaly likelihood rather than a nominal false-alert rate.</p>
           </div>
         </div>
       </section>

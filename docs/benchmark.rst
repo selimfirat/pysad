@@ -6,6 +6,10 @@ Benchmark results
 
 The benchmark evaluates PySAD detectors under a single-pass prequential protocol: each detector scores a point before learning from it, with default parameters and seed 0. The interactive leaderboards, sortable result matrices, and Pareto charts live in `PySAD Space <https://huggingface.co/spaces/selimfirat/pysad-space>`_; the raw CSV tables and audit snapshot live under ``benchmarks/results/`` in the `GitHub repository <https://github.com/selimfirat/pysad>`_.
 
+.. note::
+
+   Before streaming begins, the benchmark scales each feature to ``[0, 1]`` using the minimum and maximum of the evaluated stream. A live stream does not know its future range in advance. Causal scaling from an initial prefix can shift AUROC and detector rankings, especially for bounded-grid detectors such as :class:`~pysad.models.HalfSpaceTrees` and :class:`~pysad.models.RSHash`. For live streams, take feature bounds from historical data or known physical limits; see :doc:`benchmarks/methodology` for details.
+
 Interactive benchmark tables
 ----------------------------
 

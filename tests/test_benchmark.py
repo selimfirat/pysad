@@ -220,6 +220,12 @@ def test_alert_mcc_survives_csv_and_averages_runs(tmp_path, monkeypatch):
     with (tmp_path / "alerts.csv").open() as stream:
         table = list(csv.DictReader(stream))
     assert [row["MCC"] for row in table] == ["0.289", "0.000", "-0.289", "0.289"] * 3
+    conformal_rows = [row for row in table if "ConformalProbabilityCalibrator" in row["Calibrator"]]
+    gaussian_rows = [
+        row for row in table if "GaussianTailProbabilityCalibrator" in row["Calibrator"]
+    ]
+    assert [row["Expected"] for row in conformal_rows] == ["0.050", "0.010", "0.005", ""]
+    assert all(row["Expected"] == "" for row in gaussian_rows)
 
 
 @pytest.fixture

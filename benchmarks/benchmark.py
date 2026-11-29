@@ -1364,7 +1364,8 @@ def alert_rows(results, detectors):
                 [
                     f":class:`{CALIBRATOR_NAMES[name]} <pysad.transform.probability_calibration.{calibrator.__name__}>`",
                     "1 - anomaly rate" if t == "rate" else t,
-                    "" if t == "rate" else f"{1 - t:.3f}",
+                    # Gaussian tail likelihood thresholds are not nominal 1 - t false-alert rates.
+                    "" if t == "rate" or name == "gaussian" else f"{1 - t:.3f}",
                     f"{np.nanmean(values['false_alerts']):.3f}",
                     f"{np.nanmin(per_detector):.3f} to {np.nanmax(per_detector):.3f}",
                     f"{np.nanmean(p):.3f}" if np.isfinite(p).any() else "",  # no run had alerts

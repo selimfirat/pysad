@@ -215,7 +215,7 @@ This filter can prevent learning a permanent change, such as a deployment. If th
 Plot the alerts
 ---------------
 
-``examples/example_plot_stream.py`` in :doc:`../examples` plots features, calibrated scores with the threshold, and alerts against labels. Install matplotlib separately with ``pip install matplotlib``.
+``examples/calibration_and_alerts.ipynb`` in :doc:`../examples` plots calibrated scores, alert thresholds, and false-alert rates across calibrators. Install matplotlib separately with ``pip install matplotlib``.
 
 Next steps
 ----------

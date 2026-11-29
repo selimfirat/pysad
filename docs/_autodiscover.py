@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import importlib
 import inspect
+import json
 import re
 from pathlib import Path
 
@@ -339,66 +340,143 @@ def _humanize_example_stem(stem: str) -> str:
     return " ".join(words)
 
 
-def _example_start_line(source: str, tree: ast.Module, doc: str | None) -> int:
-    if doc is None or not tree.body:
-        return 1
-    first_stmt = tree.body[0]
-    if not isinstance(first_stmt, ast.Expr) or first_stmt.end_lineno is None:
-        return 1
-    src_lines = source.splitlines()
-    start_line = first_stmt.end_lineno + 1
-    while start_line <= len(src_lines) and not src_lines[start_line - 1].strip():
-        start_line += 1
-    return start_line
+def discover_example_notebooks(root: Path) -> list[dict[str, object]]:
+    """Auto-discover curated ``examples/*.ipynb`` notebooks sorted by gallery order."""
+    examples_dir = root / "examples"
+    items: list[dict[str, object]] = []
+    for nb_path in sorted(examples_dir.glob("*.ipynb")):
+        raw = json.loads(nb_path.read_text(encoding="utf-8"))
+        gallery = raw.get("metadata", {}).get("pysad_gallery", {})
+        title = gallery.get("title") or _humanize_example_stem(nb_path.stem)
+        summary = gallery.get("summary") or ""
+        category = gallery.get("category") or "Examples"
+        order = int(gallery.get("order", 999))
+        modules = list(gallery.get("modules", []))
+        code_cells = [
+            "\n".join(
+                ln
+                for ln in "".join(cell.get("source", ())).splitlines()
+                if not ln.lstrip().startswith(("%", "!"))
+            ).strip()
+            for cell in raw.get("cells", [])
+            if cell.get("cell_type") == "code"
+        ]
+        code_cells = [c for c in code_cells if c]
+        visual_rel = f"_static/examples/{nb_path.stem}.png"
+        has_visual = (root / "docs" / visual_rel).is_file()
+        items.append(
+            {
+                "filename": nb_path.name,
+                "stem": nb_path.stem,
+                "title": title,
+                "category": category,
+                "order": order,
+                "summary": summary,
+                "modules": modules,
+                "code": "\n\n".join(code_cells),
+                "visual_rel": visual_rel if has_visual else None,
+            }
+        )
+    items.sort(key=lambda item: (int(item["order"]), str(item["filename"])))
+    return items
 
 
-def _render_example_section(py_path: Path) -> str:
-    source = py_path.read_text(encoding="utf-8")
-    tree = ast.parse(source)
-    doc = ast.get_docstring(tree)
-    start_line = _example_start_line(source, tree, doc)
-
-    if doc and "\n\n" in doc:
-        first, rest = doc.split("\n\n", 1)
-        title = first.strip().rstrip(".")
-        prose = rest.strip()
-    else:
-        title = _humanize_example_stem(py_path.stem)
-        prose = (doc or "").strip()
-
-    underline = "~" * len(title)
-    section_parts = [f"{title}\n{underline}"]
-    if prose:
-        section_parts.append(prose)
-    inc = (
-        f".. literalinclude:: ../examples/{py_path.name}\n"
-        f"   :language: python\n"
-        f"   :caption: examples/{py_path.name}"
+def _render_notebook_card(item: dict[str, object]) -> str:
+    filename = str(item["filename"])
+    stem = str(item["stem"])
+    title = str(item["title"])
+    category = str(item["category"])
+    summary = str(item["summary"])
+    visual_rel = item["visual_rel"]
+    jl_url = f"https://selimfirat-pysad-space.static.hf.space/?tab=notebooks&path={filename}"
+    colab_url = (
+        f"https://colab.research.google.com/github/selimfirat/pysad/blob/master/examples/{filename}"
     )
-    if start_line > 1:
-        inc += f"\n   :lines: {start_line}-"
-    section_parts.append(inc)
-    return "\n\n".join(section_parts)
+
+    lines = ["   .. container:: example-gallery-card", ""]
+    if visual_rel:
+        lines.extend(
+            [
+                f"      .. image:: {visual_rel}",
+                f"         :alt: {title}",
+                "",
+            ]
+        )
+    lines.extend(
+        [
+            "      .. container:: example-gallery-card-body",
+            "",
+            "         .. rst-class:: example-gallery-cat",
+            "",
+            f"         {category}",
+            "",
+            "         .. rst-class:: example-gallery-title",
+            "",
+            f"         :ref:`{title} <example-{stem}>`",
+            "",
+            "         .. rst-class:: example-gallery-summary",
+            "",
+            f"         {summary}",
+            "",
+            "         .. rst-class:: example-gallery-links",
+            "",
+            f"         `JupyterLite <{jl_url}>`__ · `Colab <{colab_url}>`__",
+        ]
+    )
+    return "\n".join(lines)
+
+
+def _render_notebook_section(item: dict[str, object]) -> str:
+    filename = str(item["filename"])
+    stem = str(item["stem"])
+    title = str(item["title"])
+    category = str(item["category"])
+    summary = str(item["summary"])
+    modules = list(item["modules"])  # type: ignore[arg-type]
+    code = str(item["code"])
+    visual_rel = item["visual_rel"]
+    jl_url = f"https://selimfirat-pysad-space.static.hf.space/?tab=notebooks&path={filename}"
+    colab_url = (
+        f"https://colab.research.google.com/github/selimfirat/pysad/blob/master/examples/{filename}"
+    )
+    gh_url = f"https://github.com/selimfirat/pysad/blob/master/examples/{filename}"
+
+    underline = "-" * len(title)
+    parts = [f".. _example-{stem}:\n\n{title}\n{underline}"]
+    meta_bits = [f"**Category:** {category}"]
+    if modules:
+        meta_bits.append("**Modules:** " + ", ".join(f"``{m}``" for m in modules))
+    parts.append(" · ".join(meta_bits))
+    if summary:
+        parts.append(summary)
+    parts.append(
+        f"`Open in JupyterLite <{jl_url}>`__ · `Open in Colab <{colab_url}>`__ · `View {filename} on GitHub <{gh_url}>`__"
+    )
+    if visual_rel:
+        parts.append(
+            f".. figure:: {visual_rel}\n   :alt: {title}\n   :class: example-figure\n   :width: 100%"
+        )
+    if code:
+        indented = "\n".join(f"   {line}" if line else "" for line in code.splitlines())
+        parts.append(f".. code-block:: python\n   :caption: examples/{filename}\n\n{indented}")
+    return "\n\n".join(parts)
 
 
 def expand_examples_gallery(text: str, root: Path) -> str:
-    """Replaces `.. auto-examples::` with sections for any `examples/example_*.py` not yet included."""
+    """Replaces ``.. auto-examples::`` with a visual gallery of all ``examples/*.ipynb`` notebooks."""
     marker = ".. auto-examples::"
     if marker not in text:
         return text
 
-    included = set(
-        re.findall(r"^\.\.\s+literalinclude::\s+\.\./examples/(example_\w+\.py)", text, re.M)
-    )
-    blocks = [
-        _render_example_section(py_path)
-        for py_path in sorted((root / "examples").glob("example_*.py"))
-        if py_path.name not in included
-    ]
-    if not blocks:
+    notebooks = discover_example_notebooks(root)
+    if not notebooks:
         return text.replace(marker, "")
-    gallery = "More examples\n-------------\n\n" + "\n\n".join(blocks)
-    return text.replace(marker, gallery)
+
+    cards_block = ".. container:: example-gallery-grid\n\n" + "\n\n".join(
+        _render_notebook_card(item) for item in notebooks
+    )
+    sections_block = "\n\n".join(_render_notebook_section(item) for item in notebooks)
+    return text.replace(marker, f"{cards_block}\n\n{sections_block}")
 
 
 def _extract_drift_count(bench_tree: ast.Module) -> int:

@@ -77,7 +77,7 @@ Make the change
       $ git switch -c fix/123-loda-nan-scores
 
 #. Change the code. If you add a detector, follow the steps in :doc:`guides/custom_model` (declare ``_output_kind`` or ``_has_decision_rule`` if its paper defines a binary output or decision rule).
-#. Add tests that check scores, shapes and return types, not private state. If a test uses random numbers, give it a fixed seed.
+#. Add tests that check scores, shapes and return types, not private state. Shared autodiscovered suites in ``tests/models/``, ``tests/explainability/``, ``tests/stats/``, and ``tests/transform/`` automatically test every exported class from ``__all__``; add a dedicated per-class test file only for unique public behavior or branches not covered by those shared suites. If a test uses random numbers, give it a fixed seed.
 
 `AGENTS.md <https://github.com/selimfirat/pysad/blob/master/AGENTS.md>`_ in the repository root lists all the rules for code, tests and naming.
 
@@ -96,7 +96,7 @@ Check the change
 
       $ pytest
 
-#. Run every script in ``examples/``. The plain ``pytest`` command skips them:
+#. Run every notebook in ``examples/``. The plain ``pytest`` command skips them:
 
    .. code-block:: console
 

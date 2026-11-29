@@ -106,7 +106,7 @@ mcp = [
 test = [
   # PandasStreamer takes DataFrames.
   "pandas==3.1.1",
-  # examples/example_plot_stream.py draws with matplotlib.
+  # Curated notebooks in examples/*.ipynb draw visuals with matplotlib.
   "matplotlib==3.11.2",
   # PolarsStreamer takes Polars DataFrames.
   "polars==2.1.0",

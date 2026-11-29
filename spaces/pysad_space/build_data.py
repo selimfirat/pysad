@@ -662,6 +662,48 @@ def _build_unified_comparisons(comparisons: dict[str, dict[str, Any]]) -> list[d
     return unified
 
 
+def _discover_notebooks(root: Path) -> list[dict[str, Any]]:
+    """Auto-discover JupyterLite notebooks in ``examples/*.ipynb``."""
+    examples_dir = root / "examples"
+    discovered: list[dict[str, Any]] = []
+    if not examples_dir.is_dir():
+        return discovered
+    for nb_path in sorted(examples_dir.glob("*.ipynb")):
+        raw = json.loads(nb_path.read_text(encoding="utf-8"))
+        gallery = raw.get("metadata", {}).get("pysad_gallery", {})
+        title = gallery.get("title")
+        summary = gallery.get("summary")
+        if not title or not summary:
+            for cell in raw.get("cells", []):
+                if cell.get("cell_type") != "markdown":
+                    continue
+                lines = [ln.strip() for ln in "".join(cell.get("source", ())).splitlines()]
+                if not title:
+                    for ln in lines:
+                        if ln.startswith("# "):
+                            title = ln[2:].strip()
+                            break
+                if not summary:
+                    for ln in lines:
+                        if ln and not ln.startswith("#") and not ln.startswith("[!["):
+                            summary = ln
+                            break
+                if title and summary:
+                    break
+        discovered.append(
+            {
+                "path": nb_path.name,
+                "title": title or nb_path.stem.replace("_", " ").title(),
+                "category": gallery.get("category", "Examples"),
+                "order": int(gallery.get("order", 999)),
+                "summary": summary or "",
+                "modules": list(gallery.get("modules", [])),
+            }
+        )
+    discovered.sort(key=lambda item: (item["order"], item["path"]))
+    return discovered
+
+
 def build_benchmark_data(root: Path = REPO_ROOT) -> dict[str, Any]:
     """Assemble the complete JSON payload for spaces/pysad_space/."""
     bench_dir = root / "benchmarks" / "results"
@@ -689,6 +731,8 @@ def build_benchmark_data(root: Path = REPO_ROOT) -> dict[str, Any]:
         ucr_summary=ucr_summary,
         bib_map=bib_map,
     )
+    notebooks = _discover_notebooks(root)
+    default_nb = notebooks[0]["path"] if notebooks else "nyc_taxi_alerts.ipynb"
 
     return {
         "pysad_version": pysad.__version__,
@@ -699,12 +743,13 @@ def build_benchmark_data(root: Path = REPO_ROOT) -> dict[str, Any]:
             "docs": _URL_DOCS,
             "space": _URL_SPACE,
             "space_static": _URL_SPACE_STATIC,
-            "notebooks": "./notebooks/lab/index.html?path=nyc_taxi_alerts.ipynb",
+            "notebooks": f"./notebooks/lab/index.html?path={default_nb}",
             "studio": _URL_STUDIO,
             "mcp": _URL_MCP,
             "live_docs": f"{_URL_DOCS_LATEST}guides/live_dashboard.html",
             "mcp_docs": f"{_URL_DOCS_LATEST}guides/mcp.html",
         },
+        "notebooks": notebooks,
         "odds": {
             "summary": odds_summary,
             "auroc": _parse_matrix_csv(bench_dir / "auroc.csv"),

@@ -1104,7 +1104,7 @@
     /* Notebooks tab */
     .notebook-cards {
       display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
       gap: 12px;
       margin-bottom: 14px;
     }
@@ -1984,22 +1984,7 @@
             <a id="nbFullScreenLink" class="btn btn-primary" href="./notebooks/lab/index.html?path=nyc_taxi_alerts.ipynb" target="_blank" rel="noopener">Open full screen</a>
           </div>
 
-          <div class="notebook-cards" role="group" aria-label="Choose example notebook">
-            <button type="button" class="notebook-card is-active" data-nb="nyc_taxi_alerts.ipynb">
-              <div class="notebook-card-title">
-                <span>NYC Taxi Demand Alerts</span>
-                <span class="badge badge-accent">nyc_taxi_alerts.ipynb</span>
-              </div>
-              <p>Stream 30-minute NYC passenger counts from NAB, calibrate scores, and inspect alerts around five labeled events.</p>
-            </button>
-            <button type="button" class="notebook-card" data-nb="quickstart.ipynb">
-              <div class="notebook-card-title">
-                <span>PySAD Quick Start</span>
-                <span class="badge">quickstart.ipynb</span>
-              </div>
-              <p>Stream a labeled benchmark dataset point by point, compare online detectors, and calibrate alert thresholds.</p>
-            </button>
-          </div>
+          <div id="notebookCards" class="notebook-cards" role="group" aria-label="Choose example notebook"></div>
 
           <div class="notebook-frame-wrap">
             <div id="nbSkeleton" class="plot-skeleton">Loading JupyterLite notebook workspace...</div>
@@ -3458,12 +3443,44 @@
 
     /* ---------- Notebooks (JupyterLite) ---------- */
 
+    function renderNotebookCards() {
+      const container = $("notebookCards");
+      if (!container || !DATA?.notebooks?.length) return;
+      const validPaths = new Set(DATA.notebooks.map((n) => n.path));
+      if (!validPaths.has(activeNotebookPath)) {
+        activeNotebookPath = DATA.notebooks[0].path;
+      }
+      container.innerHTML = DATA.notebooks
+        .map((nb) => {
+          const active = nb.path === activeNotebookPath;
+          return `
+            <button type="button" class="notebook-card${active ? " is-active" : ""}" data-nb="${escapeHtml(nb.path)}">
+              <div class="notebook-card-title">
+                <span>${escapeHtml(nb.title)}</span>
+                <span class="badge${active ? " badge-accent" : ""}">${escapeHtml(nb.category)}</span>
+              </div>
+              <p>${escapeHtml(nb.summary)}</p>
+            </button>`;
+        })
+        .join("");
+      container.querySelectorAll(".notebook-card").forEach((card) => {
+        card.addEventListener("click", () => {
+          loadNotebookFrame(card.dataset.nb);
+          syncUrlForTab();
+        });
+      });
+    }
+
     function loadNotebookFrame(nbPath) {
-      activeNotebookPath = nbPath || "nyc_taxi_alerts.ipynb";
+      const defaultPath = DATA?.notebooks?.[0]?.path || "nyc_taxi_alerts.ipynb";
+      activeNotebookPath = nbPath || defaultPath;
       const targetUrl = `./notebooks/lab/index.html?path=${encodeURIComponent(activeNotebookPath)}`;
       $("nbFullScreenLink").href = targetUrl;
       document.querySelectorAll(".notebook-card").forEach((card) => {
-        card.classList.toggle("is-active", card.dataset.nb === activeNotebookPath);
+        const active = card.dataset.nb === activeNotebookPath;
+        card.classList.toggle("is-active", active);
+        const badge = card.querySelector(".badge");
+        if (badge) badge.classList.toggle("badge-accent", active);
       });
       const frame = $("notebooksFrame");
       const skel = $("nbSkeleton");
@@ -4718,12 +4735,6 @@
         });
       });
 
-      document.querySelectorAll(".notebook-card").forEach((card) => {
-        card.addEventListener("click", () => {
-          loadNotebookFrame(card.dataset.nb);
-          syncUrlForTab();
-        });
-      });
       $("notebooksFrame").addEventListener("load", () => {
         $("nbSkeleton")?.classList.add("hidden");
       });
@@ -4914,6 +4925,7 @@
           });
         });
         renderDatasets();
+        renderNotebookCards();
 
         $("citeBibtexBtn").addEventListener("click", () => {
           if (DATA?.bibtex) copyText($("citeBibtexBtn"), DATA.bibtex, "BibTeX citation");

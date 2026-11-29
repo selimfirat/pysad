@@ -25,21 +25,21 @@ def _selected(
 
 
 def test_single_detector_edit_isolates_unrelated_tests() -> None:
-    changed = frozenset({"pysad/models/loda.py"})
+    changed = frozenset({"pysad/models/denstream.py"})
     candidates = [
-        "tests/models/test_loda.py",
-        "tests/models/test_sand.py",
+        "tests/models/test_denstream.py",
+        "tests/models/test_inqmad.py",
         "tests/models/test_properties.py",
         "tests/evaluation/test_metrics.py",
         "tests/stats/test_statistics.py",
         "tests/test_public_contracts.py",
         "tests/utils/test_pandas_streamer.py",
     ]
-    selected = _selected(candidates, changed, ("LODA",))
-    assert "tests/models/test_loda.py" in selected
+    selected = _selected(candidates, changed, ("DenStream",))
+    assert "tests/models/test_denstream.py" in selected
     assert "tests/models/test_properties.py" in selected
     assert "tests/test_public_contracts.py" in selected
-    assert "tests/models/test_sand.py" not in selected
+    assert "tests/models/test_inqmad.py" not in selected
     assert "tests/evaluation/test_metrics.py" not in selected
     assert "tests/stats/test_statistics.py" not in selected
     assert "tests/utils/test_pandas_streamer.py" not in selected

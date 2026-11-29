@@ -1,3 +1,7 @@
+"""Autodiscovered tests for all curated JupyterLite notebooks in ``examples/*.ipynb``."""
+
+from __future__ import annotations
+
 import ast
 import contextlib
 import functools
@@ -5,8 +9,6 @@ import importlib
 import io
 import json
 import os
-import re
-import runpy
 import subprocess
 import sys
 import warnings
@@ -20,26 +22,10 @@ import pysad
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "docs"))
-from _autodiscover import expand_examples_gallery, parse_documented_example_outputs  # noqa: E402
+from _autodiscover import discover_example_notebooks, expand_examples_gallery  # noqa: E402
 
-EXAMPLES_DIR = str(ROOT / "examples")
-EXAMPLES = sorted(
-    name
-    for name in os.listdir(EXAMPLES_DIR)
-    if name.startswith("example_") and name.endswith(".py")
-)
-_SLOW_EXAMPLES = (
-    "example_htm.py",
-    "example_mstream.py",
-    "example_creditcard.py",
-)
-EXAMPLES_EXECUTION_ORDER = [e for e in _SLOW_EXAMPLES if e in EXAMPLES] + [
-    e for e in EXAMPLES if e not in _SLOW_EXAMPLES
-]
-DOCUMENTED_OUTPUTS = parse_documented_example_outputs(
-    (ROOT / "docs" / "examples.rst").read_text(encoding="utf-8")
-)
-_NUMBER_RE = re.compile(r"(?<!\w)-?\d+(?:\.\d+)?", re.ASCII)
+EXAMPLES_DIR = ROOT / "examples"
+NOTEBOOKS = sorted(p.name for p in EXAMPLES_DIR.glob("*.ipynb"))
 
 
 def _from_import_pysad_modules(node: ast.ImportFrom) -> list[str]:
@@ -120,18 +106,18 @@ def _changed_files_since(base: str) -> set[str]:
     return set(out.split())
 
 
-@functools.cache
-def _documented_outputs_at(base: str) -> dict[str, tuple[str, str]]:
-    proc = subprocess.run(
-        ["git", "-C", str(ROOT), "show", f"{base}:docs/examples.rst"],
-        check=False,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-    )
-    if proc.returncode != 0:
-        return {}
-    return parse_documented_example_outputs(proc.stdout)
+def notebook_code(path: str | Path) -> str:
+    """Joins the code cells of a notebook, skipping shell and magic lines such as ``%pip install``."""
+    with open(path, encoding="utf-8") as f:
+        cells = json.load(f)["cells"]
+    lines = [
+        line
+        for cell in cells
+        if cell["cell_type"] == "code"
+        for line in "".join(cell["source"]).splitlines()
+        if not line.lstrip().startswith(("%", "!"))
+    ]
+    return "\n".join(lines)
 
 
 def _should_run_example(rel_path: str, code: str, base: str | None = None) -> bool:
@@ -146,10 +132,6 @@ def _should_run_example(rel_path: str, code: str, base: str | None = None) -> bo
         "docs/_autodiscover.py",
     } & changed:
         return True
-    if "docs/examples.rst" in changed and rel_path.startswith("examples/example_"):
-        name = Path(rel_path).name
-        if DOCUMENTED_OUTPUTS.get(name) != _documented_outputs_at(base).get(name):
-            return True
     if "pyproject.toml" in changed:
         before = subprocess.run(
             ["git", "-C", str(ROOT), "show", f"{base}:pyproject.toml"],
@@ -165,71 +147,17 @@ def _should_run_example(rel_path: str, code: str, base: str | None = None) -> bo
 
 
 def affected_examples(base: str) -> list[str]:
-    """Return example scripts and notebooks affected by changes since ``base``."""
+    """Return example notebooks affected by changes since ``base``."""
     affected: list[str] = []
-    for example in EXAMPLES_EXECUTION_ORDER:
-        code = (ROOT / "examples" / example).read_text(encoding="utf-8")
-        if _should_run_example(f"examples/{example}", code, base=base):
-            affected.append(example)
-    for nb in ("quickstart.ipynb", "nyc_taxi_alerts.ipynb"):
-        code = notebook_code(os.path.join(EXAMPLES_DIR, nb))
+    for nb in NOTEBOOKS:
+        code = notebook_code(EXAMPLES_DIR / nb)
         if _should_run_example(f"examples/{nb}", code, base=base):
             affected.append(nb)
     return affected
 
 
-def _assert_output_matches_docs(
-    example: str,
-    actual_stdout: str,
-    mode: str,
-    expected: str,
-) -> None:
-    actual_lines = actual_stdout.rstrip("\n").splitlines()
-    expected_lines = expected.splitlines()
-    if mode == "endswith":
-        assert len(actual_lines) >= len(expected_lines), (
-            f"{example} printed {len(actual_lines)} lines, expected at least {len(expected_lines)}:\n"
-            f"{actual_stdout}"
-        )
-        actual_lines = actual_lines[-len(expected_lines) :]
-    else:
-        assert len(actual_lines) == len(expected_lines), (
-            f"{example} printed {len(actual_lines)} lines, docs/examples.rst expects "
-            f"{len(expected_lines)}:\nactual:\n{actual_stdout}\nexpected:\n{expected}"
-        )
-
-    for act_line, exp_line in zip(actual_lines, expected_lines, strict=True):
-        act_matches = list(_NUMBER_RE.finditer(act_line))
-        exp_matches = list(_NUMBER_RE.finditer(exp_line))
-        act_template = _NUMBER_RE.sub("{}", act_line)
-        exp_template = _NUMBER_RE.sub("{}", exp_line)
-        assert act_template == exp_template and len(act_matches) == len(exp_matches), (
-            f"{example} output structure differs from docs/examples.rst:\n"
-            f"  actual:   {act_line!r}\n"
-            f"  expected: {exp_line!r}"
-        )
-        for act_m, exp_m in zip(act_matches, exp_matches, strict=True):
-            act_s, exp_s = act_m.group(0), exp_m.group(0)
-            if "." in act_s or "." in exp_s:
-                assert abs(float(act_s) - float(exp_s)) <= 0.01, (
-                    f"{example} numeric output drifted from docs/examples.rst:\n"
-                    f"  actual:   {act_line!r}\n"
-                    f"  expected: {exp_line!r}"
-                )
-            else:
-                suffix = exp_line[exp_m.end() :]
-                tol = 1 if suffix.startswith(" alert") else 0
-                assert abs(int(act_s) - int(exp_s)) <= tol, (
-                    f"{example} integer output drifted from docs/examples.rst:\n"
-                    f"  actual:   {act_line!r}\n"
-                    f"  expected: {exp_line!r}"
-                )
-
-
-def _run_in_process(
-    path: Path | None = None, code: str | None = None, name: str = "<example>"
-) -> str:
-    """Executes an example script or notebook snippet in-process and captures stdout."""
+def _run_in_process(code: str, name: str) -> str:
+    """Executes notebook code in-process with Agg backend and captures stdout."""
     prev_cwd = os.getcwd()
     prev_path = sys.path[:]
     prev_argv = sys.argv[:]
@@ -246,12 +174,9 @@ def _run_in_process(
         os.chdir(EXAMPLES_DIR)
         if str(ROOT) not in sys.path:
             sys.path.insert(0, str(ROOT))
-        sys.argv = [str(path) if path is not None else name]
+        sys.argv = [name]
         with contextlib.redirect_stdout(buf):
-            if path is not None:
-                runpy.run_path(str(path), run_name="__main__")
-            else:
-                exec(compile(code or "", name, "exec"), {"__name__": "__main__"})
+            exec(compile(code, name, "exec"), {"__name__": "__main__"})
     finally:
         os.chdir(prev_cwd)
         sys.path[:] = prev_path
@@ -267,72 +192,23 @@ def _run_in_process(
     return buf.getvalue()
 
 
-def test_examples_gallery_autodiscovers_all_scripts_and_parses_outputs():
+def test_examples_gallery_autodiscovers_all_notebooks_and_visuals() -> None:
+    assert len(NOTEBOOKS) >= 6
+    discovered = discover_example_notebooks(ROOT)
+    assert sorted(str(item["filename"]) for item in discovered) == NOTEBOOKS
+    for item in discovered:
+        assert item["visual_rel"] is not None, f"Missing visual PNG for {item['filename']}"
+
     raw_rst = (ROOT / "docs" / "examples.rst").read_text(encoding="utf-8")
     expanded = expand_examples_gallery(raw_rst, ROOT)
-    included = re.findall(
-        r"^\.\.\s+literalinclude::\s+\.\./examples/(example_\w+\.py)", expanded, re.M
-    )
-    assert sorted(included) == EXAMPLES
-    assert len(included) == len(set(included))
-    assert len(DOCUMENTED_OUTPUTS) >= 45
-    assert "example_rolling_metric.py" in DOCUMENTED_OUTPUTS
-
-    _assert_output_matches_docs("example_usage.py", "AUROC: 0.768\n", "exact", "AUROC: 0.768")
-    _assert_output_matches_docs("example_usage.py", "AUROC: 0.775\n", "exact", "AUROC: 0.768")
-    _assert_output_matches_docs("example_prob.py", "26 alerts\n", "exact", "27 alerts")
-    with pytest.raises(AssertionError):
-        _assert_output_matches_docs("example_usage.py", "AUROC: 0.700\n", "exact", "AUROC: 0.768")
-    with pytest.raises(AssertionError):
-        _assert_output_matches_docs("example_idx.py", "Step 10\n", "exact", "Step 11")
+    for nb in NOTEBOOKS:
+        assert f"examples/{nb}" in expanded
 
 
 @pytest.mark.examples
-@pytest.mark.parametrize("example", EXAMPLES_EXECUTION_ORDER)
-def test_example_runs(example):
-    path = ROOT / "examples" / example
-    code = path.read_text(encoding="utf-8")
-    if not _should_run_example(f"examples/{example}", code):
-        pytest.skip(f"No changes affecting {example} since {os.environ['PYSAD_EXAMPLES_SINCE']}")
-
-    stdout = _run_in_process(path=path, name=example)
-
-    if example in DOCUMENTED_OUTPUTS:
-        mode, expected = DOCUMENTED_OUTPUTS[example]
-        _assert_output_matches_docs(example, stdout, mode, expected)
-
-
-def notebook_code(path):
-    """Joins the code cells of a notebook, skipping shell and magic lines such as ``%pip install``."""
-    with open(path, encoding="utf-8") as f:
-        cells = json.load(f)["cells"]
-    lines = [
-        line
-        for cell in cells
-        if cell["cell_type"] == "code"
-        for line in "".join(cell["source"]).splitlines()
-        if not line.lstrip().startswith(("%", "!"))
-    ]
-    return "\n".join(lines)
-
-
-@pytest.mark.examples
-def test_quickstart_notebook_runs():
-    code = notebook_code(os.path.join(EXAMPLES_DIR, "quickstart.ipynb"))
-    if not _should_run_example("examples/quickstart.ipynb", code):
-        pytest.skip(
-            f"No changes affecting quickstart.ipynb since {os.environ['PYSAD_EXAMPLES_SINCE']}"
-        )
-
-    _run_in_process(code=code, name="quickstart.ipynb")
-
-
-@pytest.mark.examples
-def test_nyc_taxi_alerts_notebook_runs():
-    code = notebook_code(os.path.join(EXAMPLES_DIR, "nyc_taxi_alerts.ipynb"))
-    if not _should_run_example("examples/nyc_taxi_alerts.ipynb", code):
-        pytest.skip(
-            f"No changes affecting nyc_taxi_alerts.ipynb since {os.environ['PYSAD_EXAMPLES_SINCE']}"
-        )
-
-    _run_in_process(code=code, name="nyc_taxi_alerts.ipynb")
+@pytest.mark.parametrize("notebook", NOTEBOOKS, ids=NOTEBOOKS)
+def test_example_notebook_runs(notebook: str) -> None:
+    code = notebook_code(EXAMPLES_DIR / notebook)
+    if not _should_run_example(f"examples/{notebook}", code):
+        pytest.skip(f"No changes affecting {notebook} since {os.environ['PYSAD_EXAMPLES_SINCE']}")
+    _run_in_process(code=code, name=notebook)

@@ -53,7 +53,7 @@ been collapsed in either meter may fall outside the relative-error guarantee.
 
 :class:`KLLMeter` supports ``merge(other)`` to combine summaries of partitioned
 streams. It merges and re-compacts compactors, bounding memory by :math:`O(k)`.
-See ``examples/example_ddsketch_merge.py`` for a partitioned-stream example.
+See ``examples/concept_drift_and_adaptation.ipynb`` in :doc:`../examples` for a streaming quantile and drift monitoring example.
 
 :class:`RelativeErrorQuantileMeter` tracks relative rank accuracy with randomized
 compactions from :cite:`cormode2021relative`. This differs from DDSketch's relative

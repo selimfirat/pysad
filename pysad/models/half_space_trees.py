@@ -33,8 +33,8 @@ class HalfSpaceTrees(BaseModel):
     instance with NaN.
 
     Args:
-        feature_mins (np.float64 array of shape (num_features,)): Minimum boundary of the features. Integer arrays are converted to float.
-        feature_maxes (np.float64 array of shape (num_features,)): Maximum boundary of the features, at least `feature_mins`. Integer arrays are converted to float.
+        feature_mins (np.float64 array of shape (num_features,)): Minimum boundary of the features. Together with `feature_maxes` it sets the resolution of the grid that the trees split the feature space into: each feature is divided into cells between these bounds. A range much narrower than the data can make normal points look rare and push scores worse than random. Values outside the range fall into the outermost cells of each tree's work space (see the production guide: https://pysad.readthedocs.io/en/stable/guides/production.html). Integer arrays are converted to float.
+        feature_maxes (np.float64 array of shape (num_features,)): Maximum boundary of the features, at least `feature_mins`. Together with `feature_mins` it sets the resolution of the grid that the trees split the feature space into: each feature is divided into cells between these bounds. A range much narrower than the data can make normal points look rare and push scores worse than random. Values outside the range fall into the outermost cells of each tree's work space (see the production guide: https://pysad.readthedocs.io/en/stable/guides/production.html). Integer arrays are converted to float.
         window_size (int): The size of the window. Must be a positive integer (Default=250, as in the paper).
         num_trees (int): The number of trees. Must be a positive integer (Default=25).
         max_depth (int): Maximum depth of the trees. Must be a positive integer (Default=15).

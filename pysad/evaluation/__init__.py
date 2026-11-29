@@ -14,6 +14,7 @@ from .metrics import (
     MatthewsCorrelationMetric,
     PrecisionMetric,
     RecallMetric,
+    TimeDecayedAUROCMetric,
 )
 from .prequential import evaluate_postprocessor, evaluate_stream
 from .report import export_report
@@ -36,5 +37,6 @@ __all__ = [
     "PrecisionMetric",
     "RecallMetric",
     "RollingMetric",
+    "TimeDecayedAUROCMetric",
     "WindowedMetric",
 ]

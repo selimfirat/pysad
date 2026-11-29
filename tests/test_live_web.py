@@ -324,3 +324,153 @@ def test_stream_worker_calibrator_window_size() -> None:
         server.STATE.history.clear()
         server.STATE.history.extend(orig_history)
         server.STATE.step = orig_step
+
+
+def test_sse_heartbeat_when_no_data() -> None:
+    """Test SSE handler sends a heartbeat when no data is broadcast."""
+    # Save original state
+    orig_detector = server.STATE.detector
+    orig_calibrator = server.STATE.calibrator
+    orig_args = server.STATE.args
+    orig_running = server.STATE.running
+    orig_history = list(server.STATE.history)
+    orig_clients = set(server.STATE.clients)
+
+    try:
+        # No detector or calibrator: the metadata block is skipped.
+        server.STATE.detector = None
+        server.STATE.calibrator = None
+        server.STATE.args = None
+        server.STATE.running = True
+        server.STATE.history.clear()
+        server.STATE.history.append({"step": 1})
+        server.STATE.clients.clear()
+
+        args = _args(0)
+        httpd = server.HTTPServer((args.host, args.port), server.SSEHandler)
+        port = httpd.server_address[1]
+        http_thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+        http_thread.start()
+        try:
+            saw_heartbeat = False
+            deadline = time.time() + 6
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/events", timeout=7) as response:
+                for line in response:
+                    line = line.decode().strip()
+                    if line == ": heartbeat":
+                        saw_heartbeat = True
+                        break
+                    if time.time() > deadline:
+                        break
+            assert saw_heartbeat, "no heartbeat received"
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+    finally:
+        server.STATE.running = orig_running
+        server.STATE.detector = orig_detector
+        server.STATE.calibrator = orig_calibrator
+        server.STATE.args = orig_args
+        server.STATE.history.clear()
+        server.STATE.history.extend(orig_history)
+        server.STATE.clients.clear()
+        server.STATE.clients.update(orig_clients)
+
+
+def test_stream_worker_csv_target_and_timestamp(tmp_path) -> None:
+    """Test stream_worker passes csv target and timestamp columns through."""
+    csv_path = tmp_path / "data.csv"
+    csv_path.write_text("ts,f1,f2,target\n0.0,1.0,2.0,0\n1.0,3.0,4.0,1\n", encoding="utf-8")
+
+    # Save original state
+    orig_detector = server.STATE.detector
+    orig_calibrator = server.STATE.calibrator
+    orig_args = server.STATE.args
+    orig_running = server.STATE.running
+    orig_history = list(server.STATE.history)
+    orig_step = server.STATE.step
+
+    try:
+        args = _args(0)
+        args.source = str(csv_path)
+        args.max_points = 2
+        args.csv_target = "target"
+        args.csv_timestamp = "ts"
+        server.STATE.running = True
+        server.STATE.history.clear()
+        server.stream_worker(args)
+        assert server.STATE.detector is not None
+        assert server.STATE.calibrator is not None
+    finally:
+        server.STATE.detector = orig_detector
+        server.STATE.calibrator = orig_calibrator
+        server.STATE.args = orig_args
+        server.STATE.running = orig_running
+        server.STATE.history.clear()
+        server.STATE.history.extend(orig_history)
+        server.STATE.step = orig_step
+
+
+def test_stream_worker_rate_control_sleeps(monkeypatch) -> None:
+    """Test stream_worker sleeps when behind the target refresh rate."""
+    slept = []
+
+    def fake_sleep(seconds: float) -> None:
+        slept.append(seconds)
+
+    monkeypatch.setattr(server.time, "sleep", fake_sleep)
+
+    args = _args(0)
+    args.max_points = 2
+    args.refresh_rate = 5.0
+
+    # Save original state
+    orig_running = server.STATE.running
+    orig_history = list(server.STATE.history)
+
+    try:
+        server.STATE.running = True
+        server.STATE.history.clear()
+        server.stream_worker(args)
+        assert server.STATE.running is False
+        assert len(slept) >= 1, "expected rate control sleep to be called"
+    finally:
+        server.STATE.running = orig_running
+        server.STATE.history.clear()
+        server.STATE.history.extend(orig_history)
+
+
+def test_run_server(monkeypatch) -> None:
+    """Test run_server starts the stream and server, then shuts down."""
+    args = _args(0)
+    args.max_points = 2
+
+    started = []
+
+    class FakeServer:
+        def __init__(self, address, handler) -> None:
+            started.append((address, handler))
+
+        def serve_forever(self) -> None:
+            raise KeyboardInterrupt
+
+        def server_close(self) -> None:
+            pass
+
+        def shutdown(self) -> None:
+            pass
+
+    class FakeThread:
+        def __init__(self, target=None, args=(), daemon=False) -> None:
+            pass
+
+        def start(self) -> None:
+            pass
+
+    monkeypatch.setattr(server, "HTTPServer", FakeServer)
+    monkeypatch.setattr(server.signal, "signal", lambda *a: None)
+    monkeypatch.setattr(server.threading, "Thread", FakeThread)
+
+    assert server.run_server(args) == 0
+    assert len(started) == 1
+    assert server.STATE.running is False

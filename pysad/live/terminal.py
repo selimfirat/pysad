@@ -168,9 +168,6 @@ class TerminalDashboard:
         if lines > 0:
             self._write(f"{CSI}{lines}A")
 
-    def _clear_line(self) -> None:
-        self._write(CLEAR_LINE)
-
     def _clear_screen(self) -> None:
         self._write(CLEAR_SCREEN + CURSOR_HOME)
 
@@ -709,11 +706,9 @@ def _resolve_feature_columns(
 
 
 def _compute_feature_columns(
-    width: int | None, ts_idx: int, label_column: int | None
+    width: int, ts_idx: int, label_column: int | None
 ) -> tuple[int, ...] | None:
     """Compute feature column indices excluding timestamp and label."""
-    if width is None:
-        return None
     excluded = {ts_idx}
     if label_column is not None:
         excluded.add(label_column)

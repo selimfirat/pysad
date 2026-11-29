@@ -9,8 +9,11 @@ from pysad.models import FeedbackHST
     [
         {"window_size": 0},
         {"window_size": True},
+        {"window_size": 1.5},
         {"num_trees": 0},
+        {"num_trees": True},
         {"max_depth": 0},
+        {"max_depth": 1.5},
         {"feedback_budget": 0},
         {"random_work_space": "yes"},
         {"check_kl_divergence": "no"},
@@ -60,7 +63,8 @@ def test_feedback_hst_active_feedback_and_reset_cycle():
         x = rng.uniform(0.1, 0.9, size=2)
         if i == 19:
             x = np.array([0.99, 0.99])
-        model.fit_score_partial(x)
+        model.score_partial(x)
+        model.fit_partial(x)
         queried_flags.append(model.request_feedback(x))
 
     # Buffer stays bounded at 2 * window_size after querying more than 16 items.
@@ -97,7 +101,8 @@ def test_feedback_hst_active_feedback_and_reset_cycle():
 
 
 @pytest.mark.parametrize("check_kl", [True, False])
-def test_feedback_hst_drift_replacement_modes(check_kl):
+@pytest.mark.parametrize("random_work_space", [True, False])
+def test_feedback_hst_drift_replacement_modes(check_kl, random_work_space):
     rng = np.random.RandomState(7)
     model = FeedbackHST(
         feature_mins=[0.0, 0.0],
@@ -107,6 +112,7 @@ def test_feedback_hst_drift_replacement_modes(check_kl):
         max_depth=3,
         feedback_budget=3,
         check_kl_divergence=check_kl,
+        random_work_space=random_work_space,
         kl_alpha=0.25,
         replace_frac=0.5,
         max_epochs=10,
@@ -116,12 +122,16 @@ def test_feedback_hst_drift_replacement_modes(check_kl):
 
     # First window initializes reference; second window is shifted to trigger replacement.
     for x in rng.uniform(0.05, 0.25, size=(10, 2)):
-        model.fit_score_partial(x)
+        model.score_partial(x)
+        model.fit_partial(x)
         model.request_feedback(x)
     model.provide_feedback(np.array([0.95, 0.95]), 1)
 
     shifted = rng.uniform(0.75, 0.95, size=(10, 2))
-    scores = [model.fit_score_partial(x) for x in shifted]
+    scores = []
+    for x in shifted:
+        scores.append(model.score_partial(x))
+        model.fit_partial(x)
     assert len(scores) == 10
     assert all(np.isfinite(s) for s in scores)
 
@@ -138,6 +148,11 @@ def test_feedback_hst_window_size_one_and_seeded_reproducibility():
             feedback_budget=2,
             random_state=11,
         )
-        return [m.fit_score_partial(rng.rand(2)) for _ in range(4)]
+        scores = []
+        for _ in range(4):
+            x = rng.rand(2)
+            scores.append(m.score_partial(x))
+            m.fit_partial(x)
+        return scores
 
     assert run_once() == run_once()

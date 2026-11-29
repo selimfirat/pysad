@@ -275,42 +275,25 @@ class SeasonalESD(BaseModel):
             min_hi = int(state.orig_idx[state.hi])
         return min_lo < min_hi, stat_lo
 
-    def _peel_extreme(self, state: _ESDState, pick_low: bool) -> tuple[_ESDState, int]:
+    def _peel_extreme(self, state: _ESDState, pick_low: bool) -> int:
         if pick_low:
             peeled_idx = int(state.orig_idx[state.lo])
-            return (
-                _ESDState(
-                    state.s,
-                    state.orig_idx,
-                    state.lo + 1,
-                    state.hi,
-                    state.target_idx,
-                    state.target_stat,
-                ),
-                peeled_idx,
-            )
+            state.lo += 1
+            return peeled_idx
         if state.hi > state.lo and state.s[state.hi - 1] == state.s[state.hi]:
             return self._peel_tied_high(state)
         peeled_idx = int(state.orig_idx[state.hi])
-        return (
-            _ESDState(
-                state.s, state.orig_idx, state.lo, state.hi - 1, state.target_idx, state.target_stat
-            ),
-            peeled_idx,
-        )
+        state.hi -= 1
+        return peeled_idx
 
-    def _peel_tied_high(self, state: _ESDState) -> tuple[_ESDState, int]:
+    def _peel_tied_high(self, state: _ESDState) -> int:
         p = state.lo + int(
             np.searchsorted(state.s[state.lo : state.hi + 1], state.s[state.hi], side="left")
         )
         peeled_idx = int(state.orig_idx[p])
         state.orig_idx[p : state.hi] = state.orig_idx[p + 1 : state.hi + 1]
-        return (
-            _ESDState(
-                state.s, state.orig_idx, state.lo, state.hi - 1, state.target_idx, state.target_stat
-            ),
-            peeled_idx,
-        )
+        state.hi -= 1
+        return peeled_idx
 
     def _window_center_scale(
         self,
@@ -348,11 +331,9 @@ class SeasonalESD(BaseModel):
         state = _ESDState(s, orig_idx, 0, n - 1, target_idx)
 
         for i in range(1, max_k + 1):
-            result, state = self._run_esd_iteration(i, n, s, state, prefix, min_scale)
+            result = self._run_esd_iteration(i, n, state, prefix, min_scale)
             if result is not None:
                 return result
-            if result == 0.0:  # Stop signal
-                break
 
         return 0.0
 
@@ -360,57 +341,26 @@ class SeasonalESD(BaseModel):
         self,
         iteration: int,
         n: int,
-        s: NDArray[np.float64],
         state: _ESDState,
         prefix: _PrefixSums,
         min_scale: float,
-    ) -> tuple[float | None, _ESDState]:
-        if self._should_stop_peeling(state.lo, state.hi):
-            return 0.0, state  # Signal to stop the loop
+    ) -> float | None:
+        if state.hi - state.lo + 1 <= 1:
+            return 0.0
 
-        center, scale = self._window_center_scale(s, state.lo, state.hi, prefix)
+        center, scale = self._window_center_scale(state.s, state.lo, state.hi, prefix)
         if scale <= min_scale:
-            return 0.0, state  # Signal to stop the loop
+            return 0.0
 
-        pick_low, statistic = self._select_extreme(self.direction, s, state, center, scale)
-        state, peeled_idx = self._peel_extreme(state, pick_low)
+        pick_low, statistic = self._select_extreme(self.direction, state.s, state, center, scale)
+        peeled_idx = self._peel_extreme(state, pick_low)
 
         critical_value = self._critical_value(n, iteration)
-        result = self._check_peeled_target(
-            peeled_idx, state.target_idx, statistic, critical_value, state.target_stat
-        )
-        if result is not None:
-            return result, state
-        state.target_stat = self._update_target_stat(
-            peeled_idx, state.target_idx, statistic, state.target_stat
-        )
-        return None, state  # Continue to next iteration
-
-    def _should_stop_peeling(self, lo: int, hi: int) -> bool:
-        return hi - lo + 1 <= 1
-
-    def _check_peeled_target(
-        self,
-        peeled_idx: int,
-        target_idx: int,
-        statistic: float,
-        critical_value: float,
-        target_stat: float | None,
-    ) -> float | None:
-        if peeled_idx == target_idx:
-            return float(statistic) if statistic > critical_value else None
-        if target_stat is not None and statistic > critical_value:
-            return target_stat
+        if peeled_idx == state.target_idx:
+            state.target_stat = float(statistic)
+        if state.target_stat is not None and statistic > critical_value:
+            return state.target_stat
         return None
-
-    def _update_target_stat(
-        self,
-        peeled_idx: int,
-        target_idx: int,
-        statistic: float,
-        target_stat: float | None,
-    ) -> float | None:
-        return float(statistic) if peeled_idx == target_idx else target_stat
 
     def fit_partial(self, X: NDArray[np.float64], y: int | None = None) -> SeasonalESD:
         """Adds the next instance to the model window.

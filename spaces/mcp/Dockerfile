@@ -10,7 +10,7 @@ ENV HOME=/home/user \
 
 COPY requirements.txt ./
 COPY wheels ./wheels
-RUN pip install --no-cache-dir -r requirements.txt ./wheels/pysad-*.whl
+RUN pip install --no-cache-dir -r requirements.txt ./wheels/pysad.whl
 
 COPY server.py index.html ./
 COPY data ./data

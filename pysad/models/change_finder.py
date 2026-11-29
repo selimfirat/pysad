@@ -1,85 +1,13 @@
 from __future__ import annotations
 
-import math
 from collections import deque
 
 import numpy as np
 from numpy.typing import NDArray
-from scipy.linalg import toeplitz
 
 from pysad.core.base_model import BaseModel
+from pysad.models._sdar import _SDAR
 from pysad.utils.validation import _finite_float, _int_at_least, check_univariate
-
-# Added to the variance when the model computes a density, so that the density stays finite on a constant series.
-VARIANCE_REGULARIZATION = 1e-6
-
-
-class _SDAR:
-    """A univariate autoregressive model that the SDAR algorithm learns one value at a time.
-
-    The model stores the last ``order`` values in a bounded-memory deque.
-    During warm-up (fewer than ``order`` values have been seen) the model
-    cannot produce a prediction or loss.
-
-    Args:
-        order (int): The number of past values to keep (Default=1).
-        discount (float): The discounting rate ``r`` in ``(0, 1)``.
-    """
-
-    def __init__(self, order: int, discount: float) -> None:
-        self.discount = discount
-        self.history: deque[float] = deque(maxlen=order)  # The last values, oldest first.
-        self.mean = 0.0
-        self.autocovariances = np.zeros(order + 1)  # C_0, ..., C_k
-        self.coefficients = np.zeros(order)  # omega_1, ..., omega_k
-        self.variance = 1.0
-
-    def _prediction(self) -> float:
-        past = np.array(self.history)[::-1]  # x_{t-1}, ..., x_{t-k}
-        return float(self.coefficients @ (past - self.mean)) + self.mean
-
-    def log_loss(self, x: float) -> float | None:
-        """Returns ``-log p(x)`` under the current model, or None until the model holds ``order`` values.
-
-        During warm-up fewer than ``order`` values have been stored, so the log
-        probability is not defined and ``None`` is returned.
-
-        Args:
-            x (float): The value to compute the log loss for.
-
-        Returns:
-            float | None: The negative log probability, or ``None`` during warm-up.
-        """
-        if len(self.history) < len(self.coefficients):
-            return None
-
-        variance = self.variance + VARIANCE_REGULARIZATION
-        return 0.5 * (math.log(2.0 * math.pi * variance) + (x - self._prediction()) ** 2 / variance)
-
-    def update(self, x: float) -> None:
-        """One SDAR step on ``x``. The model only stores ``x`` until it holds ``order`` values.
-
-        During warm-up the history grows up to ``order `` values; once full the
-        oldest value is dropped because the deque has ``maxlen=order``.
-
-        After enough values have been stored the model updates its mean, autocovariances,
-        coefficients, and variance using the sequentially discounting recurrence.
-
-        Args:
-            x (float): The new value to incorporate.
-        """
-        if len(self.history) == len(self.coefficients):
-            r = self.discount
-            self.mean = (1.0 - r) * self.mean + r * x
-            lagged = np.array([x, *reversed(self.history)]) - self.mean  # x_t, ..., x_{t-k}
-            self.autocovariances = (1.0 - r) * self.autocovariances + r * lagged[0] * lagged
-            # The Yule-Walker equations. Least squares gives a solution when the matrix is singular.
-            self.coefficients = np.linalg.lstsq(
-                toeplitz(self.autocovariances[:-1]), self.autocovariances[1:], rcond=None
-            )[0]
-            self.variance = (1.0 - r) * self.variance + r * (x - self._prediction()) ** 2
-
-        self.history.append(x)
 
 
 class ChangeFinder(BaseModel):

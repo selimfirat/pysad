@@ -2384,28 +2384,33 @@ def _run_check_mode(new, nab, results):
     print("The results in benchmarks/results/ are up to date.")
 
 
+def _dispatch_early_mode(parser, args) -> bool:
+    handled = True
+    if args.compare_dirs:
+        compare_ci_dirs(Path(args.compare_dirs[0]), Path(args.compare_dirs[1]))
+    elif args.ci_plan is not None:
+        print(json.dumps(ci_plan(args.ci_plan, all_detectors=args.all_detectors)))
+    elif args.list_datasets:
+        list_datasets()
+    elif args.dimensions:
+        _run_dimensions_mode(parser, args)
+    elif args.ensembles:
+        points = CI_POINTS if bool(args.ci) else None
+        _run_ensembles_mode(args, points, bool(args.ci))
+    else:
+        handled = False
+    return handled
+
+
 def main():
     parser = _build_arg_parser()
     args = parser.parse_args()
-    if args.compare_dirs:
-        compare_ci_dirs(Path(args.compare_dirs[0]), Path(args.compare_dirs[1]))
-        return
-    if args.ci_plan is not None:
-        print(json.dumps(ci_plan(args.ci_plan, all_detectors=args.all_detectors)))
-        return
-    if args.list_datasets:
-        list_datasets()
-        return
-    if args.dimensions:
-        _run_dimensions_mode(parser, args)
+    if _dispatch_early_mode(parser, args):
         return
 
     path = OUT / _RESULTS_CSV
     ci_mode = bool(args.ci)
     points = CI_POINTS if ci_mode else None
-    if args.ensembles:
-        _run_ensembles_mode(args, points, ci_mode)
-        return
 
     custom_spec = _resolve_custom_spec(args)
     detectors, parts = _resolve_detectors_and_parts(parser, args, path, ci_mode)

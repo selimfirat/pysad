@@ -11,6 +11,7 @@
 //!
 //! 3. LODA density scoring and StreamKM++ weighted Lloyd iterations.
 
+use numpy::ndarray::{Array2, ArrayView1, ArrayView2};
 use numpy::{PyArray1, PyArray2, PyReadonlyArray1, PyReadonlyArray2};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -58,6 +59,47 @@ fn loda_neg_log_densities(
     Ok(PyArray1::from_vec(py, densities).into())
 }
 
+fn nearest_center(
+    points: ArrayView2<'_, f64>,
+    centers: ArrayView2<'_, f64>,
+    sq_norm: f64,
+    center_norms: &[f64],
+    point_idx: usize,
+) -> usize {
+    let num_features = centers.ncols();
+    let mut nearest = 0;
+    let mut best = f64::INFINITY;
+    for (c, &center_norm) in center_norms.iter().enumerate() {
+        let mut twice_dot = 0.0;
+        for f in 0..num_features {
+            twice_dot += (2.0 * points[[point_idx, f]]) * centers[[c, f]];
+        }
+        let distance = (sq_norm - twice_dot + center_norm).max(0.0);
+        if distance < best {
+            best = distance;
+            nearest = c;
+        }
+    }
+    nearest
+}
+
+fn recompute_centers(centers: &mut Array2<f64>, sums: &[f64], counts: &[f64]) -> bool {
+    let num_centers = centers.nrows();
+    let num_features = centers.ncols();
+    let mut changed = false;
+    for c in 0..num_centers {
+        if counts[c] <= 0.0 {
+            continue;
+        }
+        for f in 0..num_features {
+            let value = sums[c * num_features + f] / counts[c];
+            changed |= value != centers[[c, f]];
+            centers[[c, f]] = value;
+        }
+    }
+    changed
+}
+
 /// Run weighted Lloyd iterations from the supplied centers without changing the inputs.
 ///
 /// Args:
@@ -98,35 +140,13 @@ fn streamkm_lloyd(
             center_norms[c] = centers.row(c).dot(&centers.row(c));
         }
         for i in 0..num_points {
-            let mut nearest = 0;
-            let mut best = f64::INFINITY;
-            for c in 0..num_centers {
-                let mut twice_dot = 0.0;
-                for f in 0..num_features {
-                    twice_dot += (2.0 * points[[i, f]]) * centers[[c, f]];
-                }
-                let distance = (sq_norms[i] - twice_dot + center_norms[c]).max(0.0);
-                if distance < best {
-                    best = distance;
-                    nearest = c;
-                }
-            }
+            let nearest = nearest_center(points, centers.view(), sq_norms[i], &center_norms, i);
             counts[nearest] += weights[i];
             for f in 0..num_features {
                 sums[nearest * num_features + f] += points[[i, f]] * weights[i];
             }
         }
-        let mut changed = false;
-        for c in 0..num_centers {
-            if counts[c] > 0.0 {
-                for f in 0..num_features {
-                    let value = sums[c * num_features + f] / counts[c];
-                    changed |= value != centers[[c, f]];
-                    centers[[c, f]] = value;
-                }
-            }
-        }
-        if !changed {
+        if !recompute_centers(&mut centers, &sums, &counts) {
             break;
         }
     }
@@ -204,6 +224,29 @@ fn half_space_trees_path(
     Ok(PyArray2::from_vec2(py, &paths)?.into())
 }
 
+fn route_single_tree(
+    x: ArrayView1<'_, f64>,
+    root: i32,
+    dim: ArrayView1<'_, i32>,
+    cut: ArrayView1<'_, f64>,
+    left: ArrayView1<'_, i32>,
+    right: ArrayView1<'_, i32>,
+) -> i32 {
+    let mut node = root;
+    while node >= 0 {
+        let d = dim[node as usize];
+        if d < 0 {
+            return node;
+        }
+        node = if x[d as usize] <= cut[node as usize] {
+            left[node as usize]
+        } else {
+            right[node as usize]
+        };
+    }
+    -1
+}
+
 /// Route one point down each RRCF tree to find the leaf it falls into.
 ///
 /// The RRCF trees use a structure-of-arrays layout with explicit pointers.
@@ -240,35 +283,10 @@ fn rrcf_route_to_leaf(
     let left = left.as_array();
     let right = right.as_array();
 
-    let num_trees = roots.len();
-    let mut leaves = vec![-1i32; num_trees];
-
-    for tree in 0..num_trees {
-        let mut node = roots[tree];
-        if node < 0 {
-            leaves[tree] = -1;
-            continue;
-        }
-
-        loop {
-            let d = dim[node as usize];
-            if d < 0 {
-                leaves[tree] = node;
-                break;
-            }
-            let d = d as usize;
-            if x[d] <= cut[node as usize] {
-                node = left[node as usize];
-            } else {
-                node = right[node as usize];
-            }
-            if node < 0 {
-                // Should not happen in a valid tree
-                leaves[tree] = -1;
-                break;
-            }
-        }
-    }
+    let leaves: Vec<i32> = roots
+        .iter()
+        .map(|&root| route_single_tree(x, root, dim, cut, left, right))
+        .collect();
 
     Ok(PyArray1::from_vec(_py, leaves).into())
 }

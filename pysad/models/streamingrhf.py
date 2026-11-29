@@ -144,6 +144,11 @@ class StreamingRHF(BaseModel):
         """Allocates the rolling buffer of point values once the feature dimension is known."""
         self.num_features_ = int(num_features)
         self.window_buffer_ = np.empty((self.buffer_size, self.num_features_), dtype=np.float64)
+        # Incremental raw moments for each internal node: count, sum_x, sum_x2, sum_x3, sum_x4.
+        # Shape: (num_trees, num_splits, num_features, 5)
+        self.node_moments_ = np.zeros(
+            (self.num_trees, self.num_splits, self.num_features_, 5), dtype=np.float64
+        )
 
     def _feature_log_kurtosis(self, vals: NDArray[np.float64]) -> NDArray[np.float64]:
         """Returns ``log(kurtosis + 1)`` of every feature of `vals` (n, d).
@@ -153,12 +158,38 @@ class StreamingRHF(BaseModel):
         """
         n = vals.shape[0]
         mean = vals.mean(axis=0)
-        centered = vals - mean
-        m2 = (centered * centered).sum(axis=0)
-        m4 = (centered * centered * centered * centered).sum(axis=0)
+        # Compute m2 and m4 in one pass to avoid allocating the centered array.
+        diff = vals - mean  # (n, d)
+        diff2 = diff * diff  # (n, d)
+        m2 = diff2.sum(axis=0)
+        m4 = (diff2 * diff2).sum(axis=0)
         kurtosis = np.zeros(self.num_features_, dtype=np.float64)
         nonzero = m2 > 0.0
         kurtosis[nonzero] = (n * m4[nonzero]) / (m2[nonzero] * m2[nonzero])
+        return np.log(kurtosis + 1.0)
+
+    def _log_kurtosis_from_moments(self, moments: NDArray[np.float64]) -> NDArray[np.float64]:
+        """Returns ``log(kurtosis + 1)`` from raw moments (count, sum_x, sum_x2, sum_x3, sum_x4).
+
+        moments shape: (num_features, 5) where 5 = [n, sum_x, sum_x2, sum_x3, sum_x4].
+        """
+        n = moments[..., 0]
+        sum_x = moments[..., 1]
+        sum_x2 = moments[..., 2]
+        sum_x3 = moments[..., 3]
+        sum_x4 = moments[..., 4]
+        # Central moments from raw moments
+        mean = sum_x / n
+        m2 = sum_x2 - sum_x * mean
+        m4 = (
+            sum_x4
+            - 4 * mean * sum_x3
+            + 6 * mean * mean * sum_x2
+            - 3 * n * mean * mean * mean * mean
+        )
+        kurtosis = np.zeros(self.num_features_, dtype=np.float64)
+        nonzero = m2 > 0.0
+        kurtosis[nonzero] = (n[nonzero] * m4[nonzero]) / (m2[nonzero] * m2[nonzero])
         return np.log(kurtosis + 1.0)
 
     def _select_split(
@@ -203,15 +234,33 @@ class StreamingRHF(BaseModel):
         self.leaf_members_[tree, leaf_index, :count] = slots
 
     def _collect_subtree_slots(self, tree: int, node_id: int, depth: int) -> NDArray[np.int64]:
-        """Returns the buffer slots of every point held in the subtree rooted at `node_id`."""
+        """Returns the buffer slots of every point held in the subtree rooted at `node_id`.
+
+        Iterative implementation using an explicit stack to avoid recursive calls and repeated
+        array concatenation. A pre-allocated buffer is used to accumulate slots.
+        """
         split_atts = self.split_atts_[tree]
-        if node_id >= self.num_splits or split_atts[node_id] == -1:
-            leaf_index = self._leaf_index(node_id, depth)
-            count = int(self.leaf_counts_[tree, leaf_index])
-            return self.leaf_members_[tree, leaf_index, :count].copy()
-        left = self._collect_subtree_slots(tree, 2 * node_id + 1, depth + 1)
-        right = self._collect_subtree_slots(tree, 2 * node_id + 2, depth + 1)
-        return np.concatenate([left, right])
+        # Stack of (node_id, depth) tuples for depth-first traversal.
+        stack = [(node_id, depth)]
+        # Pre-allocate buffer with maximum possible size (all points in buffer).
+        # We fill it sequentially and return a view of the used portion.
+        buf = np.empty(self.n_active_, dtype=np.int64)
+        pos = 0
+
+        while stack:
+            nid, d = stack.pop()
+            if nid >= self.num_splits or split_atts[nid] == -1:
+                leaf_index = self._leaf_index(nid, d)
+                count = int(self.leaf_counts_[tree, leaf_index])
+                if count:
+                    buf[pos : pos + count] = self.leaf_members_[tree, leaf_index, :count]
+                    pos += count
+            else:
+                # Push right first so left is processed first (order doesn't matter for correctness).
+                stack.append((2 * nid + 2, d + 1))
+                stack.append((2 * nid + 1, d + 1))
+
+        return buf[:pos]
 
     def _rht(self, tree: int, node_id: int, depth: int, slots: NDArray[np.int64]) -> None:
         """Builds (or rebuilds) the subtree rooted at `node_id` from the points in `slots`.
@@ -264,10 +313,21 @@ class StreamingRHF(BaseModel):
         self._rht(tree, 2 * node_id + 1, depth + 1, left_slots)
         self._rht(tree, 2 * node_id + 2, depth + 1, right_slots)
 
+        # After building children, compute raw moments for this internal node from its slots.
+        if internal:
+            x = vals  # (npts, d)
+            moments = self.node_moments_[tree, node_id]
+            moments[..., 0] = npts  # count
+            moments[..., 1] = x.sum(axis=0)  # sum_x
+            moments[..., 2] = (x * x).sum(axis=0)  # sum_x2
+            moments[..., 3] = (x * x * x).sum(axis=0)  # sum_x3
+            moments[..., 4] = (x * x * x * x).sum(axis=0)  # sum_x4
+
     def _build_forest(self) -> None:
         """Builds the initial forest on the first ``window_size`` stream points."""
         initial_slots = np.arange(self.window_size, dtype=np.int64)
         for tree in range(self.num_trees):
+            self.node_moments_[tree].fill(0.0)
             self._rht(tree, 0, 0, initial_slots)
         self.n_active_ = self.window_size
         self.forest_built_ = True
@@ -282,15 +342,16 @@ class StreamingRHF(BaseModel):
         for tree in range(self.num_trees):
             self.split_atts_[tree].fill(-1)
             self.leaf_counts_[tree].fill(0)
+            self.node_moments_[tree].fill(0.0)
             self._rht(tree, 0, 0, slots)
         self.n_active_ = self.window_size
 
-    def _updated_split_feature(
-        self, tree: int, node_id: int, all_slots: NDArray[np.int64], fallback: int
-    ) -> int:
-        """Recompute a node's split feature after adding a point into `all_slots`."""
-        vals = self._require_window_buffer()[all_slots]
-        log_kurt = self._feature_log_kurtosis(vals)
+    def _updated_split_feature_from_moments(self, tree: int, node_id: int, fallback: int) -> int:
+        """Recompute a node's split feature from its current incremental moments."""
+        moments = self.node_moments_[tree, node_id]
+        if moments[0, 0] <= 0.0:
+            return fallback
+        log_kurt = self._log_kurtosis_from_moments(moments)
         ks = float(log_kurt.sum())
         if ks <= 0.0:
             return fallback
@@ -302,8 +363,22 @@ class StreamingRHF(BaseModel):
                 return f
         return fallback
 
+    def _add_point_to_moments(self, tree: int, node_id: int, x: NDArray[np.float64]) -> None:
+        """Update the raw moments of `node_id` in `tree` with a new point `x`."""
+        moments = self.node_moments_[tree, node_id]
+        moments[..., 0] += 1.0  # count
+        moments[..., 1] += x  # sum_x
+        x2 = x * x
+        moments[..., 2] += x2  # sum_x2
+        moments[..., 3] += x2 * x  # sum_x3
+        moments[..., 4] += x2 * x2  # sum_x4
+
     def _insert(self, tree: int, x: NDArray[np.float64], slot: int) -> None:
-        """Inserts one instance into one tree, rebuilding subtrees whose split attribute changes."""
+        """Inserts one instance into one tree, rebuilding subtrees whose split attribute changes.
+
+        Uses incremental raw moments at each internal node to test whether the split feature
+        would change, avoiding the need to collect all subtree slots and recompute kurtosis.
+        """
         node_id = 0
         depth = 0
         split_atts = self.split_atts_[tree]
@@ -312,18 +387,33 @@ class StreamingRHF(BaseModel):
         while node_id < self.num_splits and split_atts[node_id] != -1:
             feature = int(split_atts[node_id])
             split_value = float(split_values[node_id])
-            all_slots = np.append(self._collect_subtree_slots(tree, node_id, depth), slot)
-            if self._updated_split_feature(tree, node_id, all_slots, feature) != feature:
+
+            # Update this node's moments with the new point (hypothetically, to test split change).
+            self._add_point_to_moments(tree, node_id, x)
+
+            # Check if the split feature would change with the updated moments.
+            if self._updated_split_feature_from_moments(tree, node_id, feature) != feature:
+                # Split feature changed: collect all slots in this subtree plus the new one,
+                # rebuild the subtree from scratch (which recomputes moments), and stop.
+                subtree_slots = self._collect_subtree_slots(tree, node_id, depth)
+                n = subtree_slots.shape[0]
+                all_slots = np.empty(n + 1, dtype=np.int64)
+                all_slots[:n] = subtree_slots
+                all_slots[n] = slot
                 self._rht(tree, node_id, depth, all_slots)
                 return
 
+            # Split feature unchanged: commit the point to this node's subtree and continue down.
             node_id = 2 * node_id + (1 if x[feature] <= split_value else 2)
             depth += 1
 
+        # Reached a leaf (or a node that became a leaf).
         leaf_index = self._leaf_index(node_id, depth)
         count = int(self.leaf_counts_[tree, leaf_index])
         old_slots = self.leaf_members_[tree, leaf_index, :count]
-        all_slots = np.append(old_slots, slot)
+        all_slots = np.empty(count + 1, dtype=np.int64)
+        all_slots[:count] = old_slots
+        all_slots[count] = slot
         if depth < self.height:
             self._rht(tree, node_id, depth, all_slots)
         else:

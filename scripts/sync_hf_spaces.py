@@ -13,6 +13,9 @@ from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 _STATIC_SPACES = ("space",)
+_README_MD = "README.md"
+_INDEX_HTML = "index.html"
+_REQUIREMENTS_TXT = "requirements.txt"
 
 SPACE_REPOS: dict[str, dict[str, str]] = {
     "space": {
@@ -97,7 +100,7 @@ def stage_space(stage_dir: Path, wheel_path: Path, *, skip_jupyterlite: bool = F
     out = stage_dir / "space"
     out.mkdir(parents=True, exist_ok=True)
     src = REPO_ROOT / "spaces" / "pysad_space"
-    for filename in ("index.html", "worker.js", "engine.py", "sw.js", "README.md"):
+    for filename in (_INDEX_HTML, "worker.js", "engine.py", "sw.js", _README_MD):
         shutil.copy2(src / filename, out / filename)
     _copy_shared_data(out / "data")
     shutil.copy2(wheel_path, out / wheel_path.name)
@@ -123,7 +126,7 @@ def stage_space(stage_dir: Path, wheel_path: Path, *, skip_jupyterlite: bool = F
 
     lab_redirect = out / "lab"
     lab_redirect.mkdir(parents=True, exist_ok=True)
-    (lab_redirect / "index.html").write_text(_LAB_REDIRECT_HTML, encoding="utf-8")
+    (lab_redirect / _INDEX_HTML).write_text(_LAB_REDIRECT_HTML, encoding="utf-8")
 
     if not skip_jupyterlite:
         notebooks_dir = out / "notebooks"
@@ -153,7 +156,7 @@ def stage_studio(stage_dir: Path, wheel_path: Path) -> Path:
     out = stage_dir / "studio"
     out.mkdir(parents=True, exist_ok=True)
     src = REPO_ROOT / "spaces" / "studio"
-    for filename in ("Dockerfile", "server.py", "app.py", "engine.py", "live.html", "README.md"):
+    for filename in ("Dockerfile", "server.py", "app.py", "engine.py", "live.html", _README_MD):
         shutil.copy2(src / filename, out / filename)
     _copy_shared_data(out / "data")
     shutil.copy2(REPO_ROOT / "benchmarks" / "results" / "summary.csv", out / "data" / "summary.csv")
@@ -163,10 +166,10 @@ def stage_studio(stage_dir: Path, wheel_path: Path) -> Path:
 
     req_lines = [
         line
-        for line in (src / "requirements.txt").read_text(encoding="utf-8").splitlines()
+        for line in (src / _REQUIREMENTS_TXT).read_text(encoding="utf-8").splitlines()
         if not line.strip().startswith("pysad")
     ]
-    (out / "requirements.txt").write_text("\n".join(req_lines) + "\n", encoding="utf-8")
+    (out / _REQUIREMENTS_TXT).write_text("\n".join(req_lines) + "\n", encoding="utf-8")
     return out
 
 
@@ -174,7 +177,7 @@ def _stage_docker_space(name: str, stage_dir: Path, wheel_path: Path) -> Path:
     out = stage_dir / name
     out.mkdir(parents=True, exist_ok=True)
     src = REPO_ROOT / "spaces" / name
-    for filename in ("Dockerfile", "server.py", "index.html", "requirements.txt", "README.md"):
+    for filename in ("Dockerfile", "server.py", _INDEX_HTML, _REQUIREMENTS_TXT, _README_MD):
         shutil.copy2(src / filename, out / filename)
     _copy_shared_data(out / "data")
     wheels_dir = out / "wheels"

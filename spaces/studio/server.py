@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-import csv
 import inspect
-import io
 import json
 import os
 import time
@@ -34,15 +32,16 @@ from pysad.utils import Data, generate_stream
 
 try:
     from spaces.studio.app import build_demo
+    from spaces.studio.engine import parse_csv_stream
 except ImportError:
     from app import build_demo  # Deployed standalone at Hugging Face Space root.
+    from engine import parse_csv_stream  # Deployed standalone at Hugging Face Space root.
 
 SPACE_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SPACE_DIR.parents[1] if len(SPACE_DIR.parents) > 1 else SPACE_DIR
 MAX_ACTIVE_SESSIONS = 32
 MAX_UPLOAD_BYTES = 2 * 1024 * 1024
 MAX_UPLOADS = 32
-_LABEL_NAMES = {"label", "labels", "anomaly", "is_anomaly", "class", "target", "y"}
 
 app = FastAPI(title="PySAD Studio & Live Streaming Dashboard", version=pysad.__version__)
 
@@ -64,64 +63,9 @@ def _local_data_dir(rel_path: str) -> str | None:
     return None
 
 
-def _is_float(val: str) -> bool:
-    try:
-        float(val)
-        return True
-    except ValueError:
-        return False
-
-
 def _parse_csv_bytes(raw_bytes: bytes) -> tuple[np.ndarray, np.ndarray | None, list[str]]:
-    text = raw_bytes.decode("utf-8", errors="replace")
-    rows = [r for r in csv.reader(io.StringIO(text)) if any(c.strip() for c in r)]
-    if len(rows) < 10:
-        raise ValueError("Uploaded CSV must contain at least 10 non-empty rows.")
-    first = [c.strip() for c in rows[0]]
-    has_header = any(c != "" and not _is_float(c) for c in first)
-    headers = (
-        [c or f"feature_{i}" for i, c in enumerate(first)]
-        if has_header
-        else [f"feature_{i}" for i in range(len(first))]
-    )
-    data_rows = (rows[1:] if has_header else rows)[:5000]
-
-    num_cols: list[int] = []
-    label_col: int | None = None
-    for idx, col in enumerate(headers):
-        vals = [r[idx].strip() if idx < len(r) else "" for r in data_rows]
-        if sum(1 for v in vals if v != "" and _is_float(v)) < max(1, len(data_rows) // 2):
-            continue
-        if col.lower() in _LABEL_NAMES and label_col is None:
-            parsed = [float(v) for v in vals if v != "" and _is_float(v)]
-            if set(parsed) <= {0.0, 1.0}:
-                label_col = idx
-                continue
-        num_cols.append(idx)
-    if not num_cols:
-        raise ValueError("Uploaded CSV has no numeric feature columns.")
-
-    X = np.empty((len(data_rows), len(num_cols)), dtype=np.float64)
-    for out_j, col_idx in enumerate(num_cols):
-        last_val = 0.0
-        for r_i, row in enumerate(data_rows):
-            cell = row[col_idx].strip() if col_idx < len(row) else ""
-            val = float(cell) if cell != "" and _is_float(cell) else last_val
-            last_val = val
-            X[r_i, out_j] = val
-
-    y = None
-    if label_col is not None:
-        y = np.array(
-            [
-                int(float(r[label_col].strip()))
-                if label_col < len(r) and _is_float(r[label_col].strip())
-                else 0
-                for r in data_rows
-            ],
-            dtype=int,
-        )
-    return X, y, [headers[i] for i in num_cols]
+    stream = parse_csv_stream(raw_bytes, max_points=5000)
+    return stream.X, stream.y, stream.feature_names
 
 
 def _load_source_arrays(
@@ -240,6 +184,80 @@ def inject_spike(session_id: str, payload: InjectPayload) -> dict[str, Any]:
     return {"queued": True, "session_id": session_id}
 
 
+def _build_live_pipeline(
+    detector: str,
+    calibrator: str,
+    X: np.ndarray,
+    threshold: float,
+    calibrator_window: int,
+) -> tuple[Any, Any, str]:
+    prefix = X[: min(100, len(X))]
+    mins = prefix.min(axis=0)
+    maxes = prefix.max(axis=0)
+    span = np.where(maxes > mins, maxes - mins, 1.0)
+    mins_pad, maxes_pad = mins - 0.1 * span, maxes + 0.1 * span
+
+    det_cls = getattr(pysad.models, detector, None)
+    kind = det_cls._effective_input_kind() if det_cls is not None else "multivariate"
+    det_mins = mins_pad[:1] if kind in ("univariate", "timestamped") else mins_pad
+    det_maxes = maxes_pad[:1] if kind in ("univariate", "timestamped") else maxes_pad
+    try:
+        model = get_detector(
+            detector, feature_mins=det_mins, feature_maxes=det_maxes, random_state=0
+        )
+        cal_kwargs: dict[str, Any] = {}
+        if "SPOT" in calibrator.upper():
+            level = min(0.95, max(0.80, threshold - 0.02))
+            q = max(1e-4, min(1.0 - level - 1e-4, 1.0 - threshold))
+            cal_kwargs = {
+                "q": float(q),
+                "num_init": min(100, len(X) // 3),
+                "level": float(level),
+                "depth": 0,
+            }
+        elif "window_size" in inspect.signature(get_calibrator(calibrator).__init__).parameters:
+            cal_kwargs = {"window_size": int(calibrator_window)}
+        cal = get_calibrator(calibrator, **cal_kwargs)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=400, detail=f"Invalid detector or calibrator: {exc}"
+        ) from exc
+    return model, cal, kind
+
+
+def _apply_pending_injections(session_id: str, x: np.ndarray, stds: np.ndarray) -> bool:
+    injected_here = False
+    pending_inj = _ACTIVE_INJECTIONS.get(session_id, [])
+    while pending_inj:
+        fidx, sigma = pending_inj.pop(0)
+        if 0 <= fidx < len(x):
+            x[fidx] += sigma * float(stds[fidx])
+            injected_here = True
+    return injected_here
+
+
+def _format_live_input(kind: str, x: np.ndarray, step: int) -> np.ndarray:
+    if kind == "univariate":
+        return x[:1]
+    if kind == "timestamped":
+        return np.array([float(step * 1800), float(x[0])], dtype=np.float64)
+    return x
+
+
+def _compute_live_auroc(
+    auroc_metric: AUROCMetric,
+    label: int | None,
+    step: int,
+    warmup: int,
+) -> float | None:
+    if label is None or step < warmup + 10:
+        return None
+    try:
+        return round(float(auroc_metric.get()), 4)
+    except ValueError:
+        return None
+
+
 @app.get("/api/stream")
 async def stream_sse(
     request: Request,
@@ -259,38 +277,7 @@ async def stream_sse(
         )
 
     X, y, feature_names = _load_source_arrays(source, max_points=max_points, upload_id=upload_id)
-    prefix = X[: min(100, len(X))]
-    mins = prefix.min(axis=0)
-    maxes = prefix.max(axis=0)
-    span = np.where(maxes > mins, maxes - mins, 1.0)
-    mins_pad, maxes_pad = mins - 0.1 * span, maxes + 0.1 * span
-
-    det_cls = getattr(pysad.models, detector, None)
-    kind = det_cls._effective_input_kind() if det_cls is not None else "multivariate"
-    det_mins = mins_pad[:1] if kind in ("univariate", "timestamped") else mins_pad
-    det_maxes = maxes_pad[:1] if kind in ("univariate", "timestamped") else maxes_pad
-    try:
-        model = get_detector(
-            detector, feature_mins=det_mins, feature_maxes=det_maxes, random_state=0
-        )
-        cal_kwargs: dict[str, Any] = {}
-        cal_cls_name = calibrator
-        if "SPOT" in cal_cls_name.upper():
-            level = min(0.95, max(0.80, threshold - 0.02))
-            q = max(1e-4, min(1.0 - level - 1e-4, 1.0 - threshold))
-            cal_kwargs = {
-                "q": float(q),
-                "num_init": min(100, len(X) // 3),
-                "level": float(level),
-                "depth": 0,
-            }
-        elif "window_size" in inspect.signature(get_calibrator(calibrator).__init__).parameters:
-            cal_kwargs = {"window_size": int(calibrator_window)}
-        cal = get_calibrator(calibrator, **cal_kwargs)
-    except Exception as exc:
-        raise HTTPException(
-            status_code=400, detail=f"Invalid detector or calibrator: {exc}"
-        ) from exc
+    model, cal, kind = _build_live_pipeline(detector, calibrator, X, threshold, calibrator_window)
 
     session_id = uuid.uuid4().hex[:12]
     _ACTIVE_INJECTIONS[session_id] = []
@@ -316,20 +303,8 @@ async def stream_sse(
                 if await request.is_disconnected():
                     break
                 x = X[step].copy()
-                injected_here = False
-                pending_inj = _ACTIVE_INJECTIONS.get(session_id, [])
-                while pending_inj:
-                    fidx, sigma = pending_inj.pop(0)
-                    if 0 <= fidx < len(x):
-                        x[fidx] += sigma * float(stds[fidx])
-                        injected_here = True
-
-                if kind == "univariate":
-                    x_in = x[:1]
-                elif kind == "timestamped":
-                    x_in = np.array([float(step * 1800), float(x[0])], dtype=np.float64)
-                else:
-                    x_in = x
+                injected_here = _apply_pending_injections(session_id, x, stds)
+                x_in = _format_live_input(kind, x, step)
 
                 t0 = time.perf_counter()
                 raw_score = float(model.fit_score_partial(x_in))
@@ -340,13 +315,6 @@ async def stream_sse(
                 label = int(y[step]) if y is not None else None
                 if label is not None and step >= warmup:
                     auroc_metric.update(label, raw_score)
-
-                auroc_val: float | None = None
-                if label is not None and step >= warmup + 10:
-                    try:
-                        auroc_val = round(float(auroc_metric.get()), 4)
-                    except ValueError:
-                        auroc_val = None
 
                 payload = {
                     "type": "point",
@@ -360,7 +328,7 @@ async def stream_sse(
                     "label": label,
                     "injected": injected_here,
                     "us_per_point": round(us_pt, 1),
-                    "auroc": auroc_val,
+                    "auroc": _compute_live_auroc(auroc_metric, label, step, warmup),
                 }
                 yield f"data: {json.dumps(payload)}\n\n"
                 await asyncio.sleep(delay)

@@ -458,6 +458,31 @@ class QuantileMeter(BaseStatistic):
         self._desired: list[float] = []
         self._increments: list[float] = []
 
+    def _locate_cell(self, num: float) -> int:
+        """Locate the marker interval for ``num`` and grow extreme markers if needed."""
+        heights = self._heights
+        if num < heights[0]:
+            heights[0] = num
+            return 0
+        if num >= heights[4]:
+            heights[4] = num
+            return 3
+        return next((i for i in range(4) if heights[i] <= num < heights[i + 1]), 3)
+
+    def _adjust_interior_markers(self) -> None:
+        """Move interior markers by at most one position toward their desired positions."""
+        heights = self._heights
+        positions = self._positions
+        desired = self._desired
+        for i in range(1, 4):
+            d = desired[i] - positions[i]
+            can_inc = d >= 1 and positions[i + 1] - positions[i] > 1
+            can_dec = d <= -1 and positions[i - 1] - positions[i] < -1
+            if can_inc or can_dec:
+                step = 1 if d > 0 else -1
+                heights[i] = self._predicted_height(i, step)
+                positions[i] += step
+
     def update(self, num: float) -> QuantileMeter:
         """Updates the statistic with the value for a timestep.
 
@@ -477,7 +502,6 @@ class QuantileMeter(BaseStatistic):
 
             return self
 
-        heights = self._heights
         positions = self._positions
         desired = self._desired
 
@@ -488,14 +512,7 @@ class QuantileMeter(BaseStatistic):
 
         # Step 2: place the observation in one of the four marker intervals, growing
         # the extreme markers when the observation falls outside them.
-        if num < heights[0]:
-            heights[0] = num
-            cell = 0
-        elif num >= heights[4]:
-            heights[4] = num
-            cell = 3
-        else:
-            cell = next((i for i in range(4) if heights[i] <= num < heights[i + 1]), 3)
+        cell = self._locate_cell(num)
 
         # Step 3: shift the positions of the markers above the new observation.
         for i in range(cell + 1, 5):
@@ -503,14 +520,7 @@ class QuantileMeter(BaseStatistic):
 
         # Step 4: move the interior markers toward their desired positions, one
         # position at a time, as in the paper.
-        for i in range(1, 4):
-            d = desired[i] - positions[i]
-            if (d >= 1 and positions[i + 1] - positions[i] > 1) or (
-                d <= -1 and positions[i - 1] - positions[i] < -1
-            ):
-                d = 1 if d > 0 else -1
-                heights[i] = self._predicted_height(i, d)
-                positions[i] += d
+        self._adjust_interior_markers()
 
         return self
 

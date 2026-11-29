@@ -11,6 +11,28 @@ from pysad.core.base_statistic import BaseStatistic
 _C_KLL = 4.0 / 27.0
 
 
+def _resolve_kll_params(k: int | None, epsilon: float | None, delta: float) -> tuple[int, float]:
+    """Validate and resolve KLL capacity ``k`` and rank-error bound ``epsilon``."""
+    if epsilon is None:
+        resolved_k = 200 if k is None else int(k)
+        if resolved_k < 8:
+            raise ValueError("k must be at least 8.")
+        return resolved_k, math.sqrt(math.log(2.0 / delta) / _C_KLL) / resolved_k
+
+    if not (0.0 < epsilon < 1.0):
+        raise ValueError("epsilon must be in (0, 1).")
+    min_k = max(8, int(math.ceil(math.sqrt(math.log(2.0 / delta) / _C_KLL) / epsilon)))
+    if k is None:
+        return min_k, float(epsilon)
+    if k < 8:
+        raise ValueError("k must be at least 8.")
+    if k < min_k:
+        raise ValueError(
+            f"k must be at least {min_k} to satisfy the requested epsilon={epsilon} and delta={delta}."
+        )
+    return int(k), float(epsilon)
+
+
 class KLLMeter(BaseStatistic):
     r"""The statistic that tracks an arbitrary quantile of the stream using the KLL sketch.
 
@@ -99,30 +121,10 @@ class KLLMeter(BaseStatistic):
         if not (0.0 < delta < 1.0):
             raise ValueError("delta must be in (0, 1).")
 
-        if epsilon is not None:
-            if not (0.0 < epsilon < 1.0):
-                raise ValueError("epsilon must be in (0, 1).")
-            min_k = int(math.ceil(math.sqrt(math.log(2.0 / delta) / _C_KLL) / epsilon))
-            min_k = max(8, min_k)
-            if k is not None:
-                if k < 8:
-                    raise ValueError("k must be at least 8.")
-                if k < min_k:
-                    raise ValueError(
-                        f"k must be at least {min_k} to satisfy the requested epsilon={epsilon} and delta={delta}."
-                    )
-                resolved_k = int(k)
-            else:
-                resolved_k = min_k
-            self.epsilon = float(epsilon)
-        else:
-            resolved_k = 200 if k is None else int(k)
-            if resolved_k < 8:
-                raise ValueError("k must be at least 8.")
-            self.epsilon = math.sqrt(math.log(2.0 / delta) / _C_KLL) / resolved_k
-
+        resolved_k, resolved_epsilon = _resolve_kll_params(k, epsilon, delta)
         self.q = float(q)
         self.k = resolved_k
+        self.epsilon = resolved_epsilon
         self.delta = float(delta)
         self.random_state = random_state
         self._rng = check_random_state(random_state)

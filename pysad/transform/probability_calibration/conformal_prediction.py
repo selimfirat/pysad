@@ -11,6 +11,24 @@ from pysad.core.base_postprocessor import BasePostprocessor
 from pysad.utils.window import Window
 
 
+def _transform_conformal_1d(
+    arr: NDArray[np.float64],
+    n: int,
+    sorted_vals: list[float],
+) -> NDArray[np.float64]:
+    """Calibrate a 1-D score array against ``sorted_vals``, mapping NaN to 0."""
+    if len(arr) == 0 or n == 0 or not sorted_vals:
+        return np.zeros(len(arr), dtype=np.float64)
+    sorted_arr = np.asarray(sorted_vals, dtype=np.float64)
+    nan_mask = np.isnan(arr)
+    if nan_mask.any():
+        safe = np.where(nan_mask, 0.0, arr)
+        out = np.searchsorted(sorted_arr, safe, side="left") / n
+        out[nan_mask] = 0.0
+        return out
+    return np.searchsorted(sorted_arr, arr, side="left") / n
+
+
 class ConformalProbabilityCalibrator(BasePostprocessor):
     """Converts each score into the fraction of scores in the window that are lower than it, by conformal prediction :cite:`laxhammar2013online,ishimtsev2017conformal`.
 
@@ -105,17 +123,7 @@ class ConformalProbabilityCalibrator(BasePostprocessor):
         arr = np.asarray(scores, dtype=np.float64)
         if arr.ndim != 1:
             return super().transform(scores)
-        n = len(self.window)
-        if len(arr) == 0 or n == 0 or not self._sorted:
-            return np.zeros(len(arr), dtype=np.float64)
-        sorted_arr = np.asarray(self._sorted, dtype=np.float64)
-        nan_mask = np.isnan(arr)
-        if nan_mask.any():
-            safe = np.where(nan_mask, 0.0, arr)
-            out = np.searchsorted(sorted_arr, safe, side="left") / n
-            out[nan_mask] = 0.0
-            return out
-        return np.searchsorted(sorted_arr, arr, side="left") / n
+        return _transform_conformal_1d(arr, len(self.window), self._sorted)
 
     def fit_transform(self, scores: NDArray[Any]) -> NDArray[Any]:
         """Fits and calibrates a 1-D score batch in ``O(N log W)`` time."""

@@ -7,6 +7,10 @@ from numpy.typing import NDArray
 
 from pysad.core.base_transformer import BaseTransformer
 from pysad.statistics import MaxMeter, MinMeter
+from pysad.transform.preprocessing._scaler_utils import (
+    _require_meter_pair,
+    _update_meter_pair,
+)
 
 
 class MinMaxScaler(BaseTransformer):
@@ -55,15 +59,8 @@ class MinMaxScaler(BaseTransformer):
         if self.minimums_ is None:
             self._init_meters(X.size)
 
-        minimums = self.minimums_
-        maximums = self.maximums_
-        if minimums is None or maximums is None:
-            raise RuntimeError("MinMaxScaler meters failed to initialize.")
-
-        for minimum, maximum, x in zip(minimums, maximums, X, strict=True):
-            value = float(x)
-            minimum.update(value)
-            maximum.update(value)
+        minimums, maximums = _require_meter_pair(self.minimums_, self.maximums_, "MinMaxScaler")
+        _update_meter_pair(minimums, maximums, X)
 
         return self
 
@@ -85,10 +82,7 @@ class MinMaxScaler(BaseTransformer):
         if self.minimums_ is None:
             return X.astype(np.float64, copy=True)
 
-        minimums = self.minimums_
-        maximums = self.maximums_
-        if minimums is None or maximums is None:
-            raise RuntimeError("MinMaxScaler meters failed to initialize.")
+        minimums, maximums = _require_meter_pair(self.minimums_, self.maximums_, "MinMaxScaler")
 
         scaled = np.empty(X.size, dtype=np.float64)
         for i, (x, minimum, maximum) in enumerate(zip(X, minimums, maximums, strict=True)):

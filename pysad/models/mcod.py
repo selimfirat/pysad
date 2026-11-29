@@ -201,6 +201,40 @@ class MCOD(BaseModel):
         self._remove_pd(i)
         self._add_to_cluster(c, i)
 
+    def _score_active_clusters(
+        self,
+        query: NDArray[np.float64],
+        r: float,
+        expiring_cluster: int,
+        offset: int,
+    ) -> tuple[int, int, bool]:
+        """Count guaranteed neighbors and append near-cluster candidates for ``score_partial``."""
+        num_neighbors = 0
+        expiring_in_cands = expiring_cluster == _PD
+        if self._num_active == 0:
+            return num_neighbors, offset, expiring_in_cands
+
+        active = self._active_clusters[: self._num_active]
+        dists = scipy.spatial.distance.cdist(self.centers_[active], query).ravel()
+        half_r = r / 2
+        inside_mask = dists <= half_r
+        if inside_mask.any():
+            num_neighbors = int(self.sizes_[active[inside_mask]].sum())
+            if expiring_cluster >= 0 and inside_mask[self._active_pos[expiring_cluster]]:
+                num_neighbors -= 1
+
+        near_mask = (dists > half_r) & (dists <= 1.5 * r)
+        if near_mask.any():
+            if expiring_cluster >= 0 and near_mask[self._active_pos[expiring_cluster]]:
+                expiring_in_cands = True
+            for c in active[near_mask].tolist():
+                members = self._members[c]
+                m_len = len(members)
+                self._cand_slots[offset : offset + m_len] = members
+                offset += m_len
+
+        return num_neighbors, offset, expiring_in_cands
+
     def score_partial(self, X: NDArray[np.float64]) -> float:
         """Scores the anomalousness of the next instance as if it arrived, without adding it to the window.
 
@@ -221,31 +255,14 @@ class MCOD(BaseModel):
         query = X.reshape(1, -1)
         r = self.radius_
         expiring_cluster = int(self.cluster_[expiring]) if expiring >= 0 else _EMPTY
-        num_neighbors = 0
-        expiring_in_cands = expiring_cluster == _PD
 
         offset = self._num_pd
         if offset > 0:
             self._cand_slots[:offset] = self._pd_slots[:offset]
 
-        if self._num_active > 0:
-            active = self._active_clusters[: self._num_active]
-            dists = scipy.spatial.distance.cdist(self.centers_[active], query).ravel()
-            half_r = r / 2
-            inside_mask = dists <= half_r
-            if inside_mask.any():
-                num_neighbors = int(self.sizes_[active[inside_mask]].sum())
-                if expiring_cluster >= 0 and inside_mask[self._active_pos[expiring_cluster]]:
-                    num_neighbors -= 1
-            near_mask = (dists > half_r) & (dists <= 1.5 * r)
-            if near_mask.any():
-                if expiring_cluster >= 0 and near_mask[self._active_pos[expiring_cluster]]:
-                    expiring_in_cands = True
-                for c in active[near_mask].tolist():
-                    members = self._members[c]
-                    m_len = len(members)
-                    self._cand_slots[offset : offset + m_len] = members
-                    offset += m_len
+        num_neighbors, offset, expiring_in_cands = self._score_active_clusters(
+            query, r, expiring_cluster, offset
+        )
 
         if offset > 0:
             candidates = self.points_[self._cand_slots[:offset]]

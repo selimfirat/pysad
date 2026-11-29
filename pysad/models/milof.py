@@ -198,23 +198,9 @@ class MiLOF(IncrementalLOF):
                 k_dists[j] = fallback_k
                 reach_dists[j] = fallback_r
 
-        if (
-            self._merge_step > 0
-            and self._prev_centers is not None
-            and self._prev_weights is not None
-            and self._prev_k_dists is not None
-            and self._prev_reach_dists is not None
-        ):
-            centers, weights, k_dists, reach_dists = self._merge(
-                centers,
-                weights,
-                k_dists,
-                reach_dists,
-                self._prev_centers,
-                self._prev_weights,
-                self._prev_k_dists,
-                self._prev_reach_dists,
-            )
+        centers, weights, k_dists, reach_dists = self._merge_with_previous(
+            centers, weights, k_dists, reach_dists
+        )
 
         self.X_[:half] = new
         self.num_instances_ = half
@@ -235,6 +221,28 @@ class MiLOF(IncrementalLOF):
         # remains a candidate neighbor of the kept points (Section 4.2.3 and Algorithm 2, line 23).
         self._update_neighbors(np.arange(half), exclude=None)
         self._update_reach_dists(np.arange(half))
+
+    def _merge_with_previous(
+        self,
+        centers: NDArray[np.float64],
+        weights: NDArray[np.float64],
+        k_dists: NDArray[np.float64],
+        reach_dists: NDArray[np.float64],
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
+        if self._merge_step <= 0 or self._prev_centers is None or self._prev_weights is None:
+            return centers, weights, k_dists, reach_dists
+        if self._prev_k_dists is None or self._prev_reach_dists is None:
+            return centers, weights, k_dists, reach_dists
+        return self._merge(
+            centers,
+            weights,
+            k_dists,
+            reach_dists,
+            self._prev_centers,
+            self._prev_weights,
+            self._prev_k_dists,
+            self._prev_reach_dists,
+        )
 
     def _merge(
         self,

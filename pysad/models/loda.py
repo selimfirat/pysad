@@ -294,10 +294,4 @@ class LODA(BaseModel):
         Raises:
             ValueError: If `X` holds NaN.
         """
-        x = np.asarray(X)
-        if x.dtype.kind in "fc" and bool(np.isnan(x).any()):
-            raise ValueError(f"{type(self).__name__} does not accept NaN values.")
-
-        score = self.score_partial(X)
-        explanation = self.explain_partial(X)
-        return score, explanation
+        return self._score_and_explain_partial(X, self.explain_partial)

@@ -1,7 +1,26 @@
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import numpy as np
 from numpy.typing import NDArray
+
+if TYPE_CHECKING:
+    from pysad.utils.window import RingBuffer
+
+
+def _fit_window_point(
+    buffer: RingBuffer,
+    calibrator: _RadiusCalibrator,
+    radius: float | None,
+    X: NDArray[np.float64],
+) -> float | None:
+    """Append ``X`` to ``buffer`` and update ``calibrator`` while active."""
+    x = np.asarray(X, dtype=np.float64)
+    buffer.append(x)
+    if calibrator.active:
+        return calibrator.update(x)
+    return radius
 
 
 class _RadiusCalibrator:

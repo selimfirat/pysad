@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from typing import TYPE_CHECKING, Any, overload
+from typing import TYPE_CHECKING, Any
 
-import numpy as np
 from numpy.typing import NDArray
 
-from pysad.core.base_streamer import BaseStreamer
-from pysad.utils.array_streamer import ArrayStreamer
+from pysad.utils._dataframe_streamer import _DataFrameStreamer
 
 if TYPE_CHECKING:
     import polars as pl
@@ -28,7 +26,7 @@ def _iter_rows(data: pl.DataFrame | pl.Series) -> Iterator[NDArray[Any]]:
         yield from buffer.vstack(sample).to_numpy()[:-1]
 
 
-class PolarsStreamer(BaseStreamer["pl.DataFrame", "pl.DataFrame | pl.Series"]):
+class PolarsStreamer(_DataFrameStreamer["pl.DataFrame", "pl.DataFrame | pl.Series"]):
     """Stream Polars DataFrame rows as NumPy arrays.
 
     If shuffle is False, convert fixed-size row buffers.
@@ -40,44 +38,5 @@ class PolarsStreamer(BaseStreamer["pl.DataFrame", "pl.DataFrame | pl.Series"]):
             None draws from NumPy's global random state. `pysad.utils.fix_seed` seeds that state.
     """
 
-    def __init__(
-        self, shuffle: bool = False, random_state: int | np.random.RandomState | None = None
-    ) -> None:
-        super().__init__(shuffle=shuffle)
-
-        self.array_iterator = ArrayStreamer(shuffle=shuffle, random_state=random_state)
-
-    @overload
-    def iter(self, X: pl.DataFrame, y: None = None) -> Iterator[NDArray[Any]]: ...
-
-    @overload
-    def iter(
-        self, X: pl.DataFrame, y: pl.DataFrame | pl.Series
-    ) -> Iterator[tuple[NDArray[Any], Any]]: ...
-
-    def iter(
-        self, X: pl.DataFrame, y: pl.DataFrame | pl.Series | None = None
-    ) -> Iterator[NDArray[Any] | tuple[NDArray[Any], Any]]:
-        """Yield feature rows and optional labels in positional order.
-
-        If shuffle is True, yield the rows in shuffled order.
-        Series labels give scalars. DataFrame labels give one-dimensional arrays.
-
-        Args:
-            X (pl.DataFrame): Feature rows to stream.
-            y (pl.DataFrame, pl.Series or None): Labels in the same row order (Default=None).
-        """
-        if y is not None and len(X) != len(y):
-            raise ValueError("X and y must have the same length.")
-
-        if not self.shuffle:
-            if y is None:
-                yield from _iter_rows(X)
-            else:
-                yield from zip(_iter_rows(X), _iter_rows(y), strict=True)
-            return
-
-        if y is None:
-            yield from self.array_iterator.iter(X.to_numpy())
-        else:
-            yield from self.array_iterator.iter(X.to_numpy(), y.to_numpy())
+    def _iter_rows(self, data: pl.DataFrame | pl.Series) -> Iterator[NDArray[Any]]:
+        return _iter_rows(data)

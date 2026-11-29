@@ -8,6 +8,10 @@ from numpy.typing import NDArray
 
 from pysad.core.base_transformer import BaseTransformer
 from pysad.statistics import AverageMeter, VarianceMeter
+from pysad.transform.preprocessing._scaler_utils import (
+    _require_meter_pair,
+    _update_meter_pair,
+)
 
 
 class StandardScaler(BaseTransformer):
@@ -47,15 +51,8 @@ class StandardScaler(BaseTransformer):
         if self.means_ is None:
             self._init_meters(X.size)
 
-        means = self.means_
-        variances = self.variances_
-        if means is None or variances is None:
-            raise RuntimeError("StandardScaler meters failed to initialize.")
-
-        for mean, variance, x in zip(means, variances, X, strict=True):
-            value = float(x)
-            mean.update(value)
-            variance.update(value)
+        means, variances = _require_meter_pair(self.means_, self.variances_, "StandardScaler")
+        _update_meter_pair(means, variances, X)
 
         return self
 
@@ -71,10 +68,7 @@ class StandardScaler(BaseTransformer):
         if self.means_ is None:
             return X.astype(np.float64, copy=True)
 
-        means = self.means_
-        variances = self.variances_
-        if means is None or variances is None:
-            raise RuntimeError("StandardScaler meters failed to initialize.")
+        means, variances = _require_meter_pair(self.means_, self.variances_, "StandardScaler")
 
         scaled = np.empty(X.size, dtype=np.float64)
         for i, (x, mean, variance) in enumerate(zip(X, means, variances, strict=True)):

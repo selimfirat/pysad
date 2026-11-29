@@ -68,6 +68,8 @@ from pysad.utils._datasets import _SOURCES
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "benchmarks" / "results"
+_PYPROJECT_TOML = "pyproject.toml"
+_RESULTS_CSV = "results.csv"
 DATASETS = [name.removesuffix(".mat") for name in Data.datasets()]
 MAX_POINTS = 5000  # the first points of each shuffled stream
 # With --ci FILE, every run keeps only its first CI_POINTS points, and the results go to FILE
@@ -459,7 +461,7 @@ def _result_cache_paths(jobs: list[tuple], cache_dir: Path) -> dict[tuple, Path]
     runtime = sorted((d.metadata["Name"], d.version) for d in importlib.metadata.distributions())
     common = hashlib.sha256()
     common.update(json.dumps([sys.version, platform.platform(), runtime]).encode())
-    for path in [Path(__file__), ROOT / "pyproject.toml"]:
+    for path in [Path(__file__), ROOT / _PYPROJECT_TOML]:
         common.update(path.read_bytes())
     fingerprints = {}
     paths = {}
@@ -1097,7 +1099,7 @@ def key(row):
     return row["dataset"], row["detector"], int(row["seed"])
 
 
-def read_results(path=OUT / "results.csv"):
+def read_results(path=OUT / _RESULTS_CSV):
     if not path.exists():
         return {}
     with open(path, newline="") as f:
@@ -1124,7 +1126,7 @@ def write_tables(results, nab=None):
     # NAB, drift, and UCR results live in their own tables, which keeps results.csv small.
     odds_rows = [r for r in rows if r["dataset"] in DATASETS]
     write_csv(
-        "results.csv", RESULT_FIELDS, [[r.get(f, "") for f in RESULT_FIELDS] for r in odds_rows]
+        _RESULTS_CSV, RESULT_FIELDS, [[r.get(f, "") for f in RESULT_FIELDS] for r in odds_rows]
     )
     write_univariate_tables(
         {k: r for k, r in results.items() if k[0].startswith(("nab/", "ucr/"))}, nab or read_nab()
@@ -1390,7 +1392,7 @@ def git(*args):
 
 def commit():
     """The commit that the run uses, with -dirty when the code has changes that are not committed."""
-    dirty = git("status", "--porcelain", "--", "pysad", "benchmarks", "pyproject.toml").strip()
+    dirty = git("status", "--porcelain", "--", "pysad", "benchmarks", _PYPROJECT_TOML).strip()
     return git("rev-parse", "--short", "HEAD").strip() + ("-dirty" if dirty else "")
 
 
@@ -1486,9 +1488,9 @@ def changed_detectors(base, path=None, ci=False):
     common = pysad_files(shared)
     if common & set(files):
         return [*DETECTORS, *UNIVARIATE]
-    if "pyproject.toml" in files and _runtime_toml(
-        git("show", f"{base}:pyproject.toml")
-    ) != _runtime_toml((ROOT / "pyproject.toml").read_text(encoding="utf-8")):
+    if _PYPROJECT_TOML in files and _runtime_toml(
+        git("show", f"{base}:{_PYPROJECT_TOML}")
+    ) != _runtime_toml((ROOT / _PYPROJECT_TOML).read_text(encoding="utf-8")):
         return [*DETECTORS, *UNIVARIATE]
     edited = set()  # detectors whose committed results or registration changed
     if "benchmarks/benchmark.py" in files:
@@ -1777,7 +1779,7 @@ def _write_ci_csv(out_path: Path, rows_by_key: dict[tuple[str, str, int], dict])
     tmp_path.replace(out_path)
 
 
-def _detector_weights(results_path=OUT / "results.csv"):
+def _detector_weights(results_path=OUT / _RESULTS_CSV):
     """Load per-(dataset, detector) and per-part detector timings from results.csv."""
     cell_weights: dict[tuple[str, str], float] = {}
     part_weights: dict[str, dict[str, float]] = {"odds": {}, "drift": {}, "univariate": {}}
@@ -1812,12 +1814,11 @@ def _detector_weights(results_path=OUT / "results.csv"):
 def _ci_shard_count(part: str, count: int) -> int:
     if count <= 1:
         return max(1, count)
-    if part in {"odds", "drift"}:
-        target = (
-            1 if count <= 4 else 2 if count <= 9 else 3 if count <= 15 else 4 if count <= 22 else 5
-        )
-    else:
-        target = 1 if count <= 4 else 2 if count <= 10 else 3
+    thresholds = (
+        ((4, 1), (9, 2), (15, 3), (22, 4)) if part in {"odds", "drift"} else ((4, 1), (10, 2))
+    )
+    default_target = 5 if part in {"odds", "drift"} else 3
+    target = next((shards for limit, shards in thresholds if count <= limit), default_target)
     return min(target, count)
 
 
@@ -1882,12 +1883,12 @@ def ci_plan(base: str, *, all_detectors: bool = False) -> dict:
     multivariate = [d for d in detectors if d in DETECTORS]
     univariate = [d for d in detectors if d in UNIVARIATE]
     _, part_weights = _detector_weights()
-    shared_deps = pysad_files([Data, fix_seed]) | {"pyproject.toml"}
+    shared_deps = pysad_files([Data, fix_seed]) | {_PYPROJECT_TOML}
     bench_sha = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()[:16]
 
     ls_map: dict[str, str] = {}
     if tree_ref:
-        for line in git("ls-tree", "-r", tree_ref, "--", "pysad", "pyproject.toml").splitlines():
+        for line in git("ls-tree", "-r", tree_ref, "--", "pysad", _PYPROJECT_TOML).splitlines():
             parts = line.split("\t", 1)
             if len(parts) == 2:
                 ls_map[parts[1]] = line
@@ -2070,7 +2071,7 @@ def main():
                 f"{row['detector']:<16} d={row['dimension']:>4} {row['ms_per_point']:>8.3f} ms/point"
             )
         return
-    path = OUT / "results.csv"
+    path = OUT / _RESULTS_CSV
     ci_mode = bool(args.ci)
     points = CI_POINTS if ci_mode else None
 
@@ -2257,7 +2258,12 @@ def main():
         ds, det_raw = job[0], job[1].removesuffix(SHINGLED)
         if (ds, det_raw) in cell_weights:
             return cell_weights[(ds, det_raw)]
-        part = "drift" if ds in drift_keys else "univariate" if ds.startswith("nab/") else "odds"
+        if ds in drift_keys:
+            part = "drift"
+        elif ds.startswith("nab/"):
+            part = "univariate"
+        else:
+            part = "odds"
         return part_weights[part].get(det_raw, float("inf"))
 
     jobs.sort(key=_job_weight, reverse=True)

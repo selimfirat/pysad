@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import numbers
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Any
 
 import numpy as np
@@ -320,6 +320,16 @@ class DrainLogParser(BaseTransformer):
             self.fit_partial(np.array(line, dtype=object))
         return self
 
+    def _transform_lines(
+        self,
+        X: NDArray[Any] | str,
+        fn: Callable[[NDArray[Any]], NDArray[Any]],
+    ) -> NDArray[Any]:
+        values = [fn(np.array(line, dtype=object)) for line in self._lines(X)]
+        if not values:
+            return np.empty((0, 1), dtype=np.float64)
+        return np.array(values, dtype=np.float64)
+
     def transform(self, X: NDArray[Any] | str) -> NDArray[Any]:
         """Returns the event ID of every log line of ``X`` without changing the parser.
 
@@ -331,10 +341,7 @@ class DrainLogParser(BaseTransformer):
             np.float64 array of shape (num_instances, 1): The event ID of each line, or ``-1.0``
                 when no template matches.
         """
-        values = [self.transform_partial(np.array(line, dtype=object)) for line in self._lines(X)]
-        if not values:
-            return np.empty((0, 1), dtype=np.float64)
-        return np.array(values, dtype=np.float64)
+        return self._transform_lines(X, self.transform_partial)
 
     def fit_transform(self, X: NDArray[Any] | str) -> NDArray[Any]:
         """Parses every log line of ``X`` in order and returns its event IDs.
@@ -346,12 +353,7 @@ class DrainLogParser(BaseTransformer):
         Returns:
             np.float64 array of shape (num_instances, 1): The event ID of each line.
         """
-        values = [
-            self.fit_transform_partial(np.array(line, dtype=object)) for line in self._lines(X)
-        ]
-        if not values:
-            return np.empty((0, 1), dtype=np.float64)
-        return np.array(values, dtype=np.float64)
+        return self._transform_lines(X, self.fit_transform_partial)
 
 
 def _token_key(token: str | None) -> str | None:

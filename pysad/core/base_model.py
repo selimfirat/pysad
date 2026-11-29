@@ -570,3 +570,12 @@ class BaseModel(ABC):
             )
             return self._make_ensemble((*left, *right))
         return NotImplemented
+
+    def _score_and_explain_partial(
+        self,
+        X: NDArray[np.float64],
+        explain_fn: Callable[[NDArray[np.float64]], NDArray[np.float64]],
+    ) -> tuple[float, NDArray[np.float64]]:
+        if _has_nan(X):
+            raise ValueError(f"{type(self).__name__} does not accept NaN values.")
+        return self.score_partial(X), explain_fn(X)

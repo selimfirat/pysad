@@ -372,13 +372,7 @@ class KitNet(BaseModel):
         Raises:
             ValueError: If `X` holds NaN.
         """
-        x = np.asarray(X)
-        if x.dtype.kind in "fc" and bool(np.isnan(x).any()):
-            raise ValueError(f"{type(self).__name__} does not accept NaN values.")
-
-        score = self.score_partial(X)
-        attribution = self.explain_partial(X)
-        return score, attribution
+        return self._score_and_explain_partial(X, self.explain_partial)
 
 
 # _CorClust, _DenoisingAutoencoder, and _KitNET are adapted from KitNET-py

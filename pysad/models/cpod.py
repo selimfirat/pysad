@@ -132,6 +132,44 @@ class CPOD(BaseModel):
             raise RuntimeError("Ring thresholds are not initialized.")
         return np.searchsorted(self._ring_thresholds, dists).astype(np.int8)
 
+    def _linked_for_cores(self, core_ids: NDArray[np.intp], limit: int) -> NDArray[np.intp]:
+        """Return indices in ``[:limit]`` linked (ring <= 1) to any core in ``core_ids``."""
+        if core_ids.size == 1:
+            return np.flatnonzero(self.rings_[core_ids[0], :limit] <= 1)
+        if core_ids.size > 1:
+            return np.flatnonzero((self.rings_[core_ids, :limit] <= 1).any(axis=0))
+        return np.empty(0, dtype=np.intp)
+
+    def _add_build_core(
+        self,
+        c: int,
+        i: int,
+        pts: NDArray[np.float64],
+        core_pts: list[int],
+        pair_dists: NDArray[np.float64],
+        pair_rings: NDArray[np.int8],
+    ) -> None:
+        """Register point ``i`` as core ``c`` during ``_build``."""
+        if self.radius_ is None:
+            raise RuntimeError("Radius is not calibrated.")
+        m = self._num
+        if c == len(self.linked_):
+            self._grow_cores()
+        self.cores_[c] = pts[i]
+        self.rings_[c, :m] = 4
+        self.half_[c] = 1
+        self.linked_[c] = 1
+        if c > 0:
+            near3 = np.flatnonzero(pair_dists[core_pts, i] <= 3.0 * self.radius_)
+            linked = self._linked_for_cores(near3, i)
+            if linked.size:
+                r_linked = pair_rings[i, linked]
+                self.rings_[c, linked] = r_linked
+                self.half_[c] += int((r_linked == 0).sum())
+                self.linked_[c] += int((r_linked <= 1).sum())
+        self.rings_[c, i] = 0
+        core_pts.append(i)
+
     def _build(self) -> None:
         """Builds the core points of the window with the current radius."""
         m = self._num
@@ -154,33 +192,7 @@ class CPOD(BaseModel):
                 self.linked_[:c_count] += rings_i <= 1
                 if (rings_i <= 1).any():
                     continue
-
-            c = len(core_pts)
-            if c == len(self.linked_):
-                self._grow_cores()
-            self.cores_[c] = pts[i]
-            self.rings_[c, :m] = 4
-            if c > 0:
-                near3 = np.flatnonzero(pair_dists[core_pts, i] <= 3.0 * self.radius_)
-                if near3.size == 1:
-                    linked = np.flatnonzero(self.rings_[near3[0], :i] <= 1)
-                elif near3.size > 1:
-                    linked = np.flatnonzero((self.rings_[near3, :i] <= 1).any(axis=0))
-                else:
-                    linked = np.empty(0, dtype=np.intp)
-                if linked.size:
-                    r_linked = pair_rings[i, linked]
-                    self.rings_[c, linked] = r_linked
-                    self.half_[c] = int((r_linked == 0).sum()) + 1
-                    self.linked_[c] = int((r_linked <= 1).sum()) + 1
-                else:
-                    self.half_[c] = 1
-                    self.linked_[c] = 1
-            else:
-                self.half_[c] = 1
-                self.linked_[c] = 1
-            self.rings_[c, i] = 0
-            core_pts.append(i)
+            self._add_build_core(len(core_pts), i, pts, core_pts, pair_dists, pair_rings)
 
     def _add(
         self,
@@ -212,12 +224,7 @@ class CPOD(BaseModel):
         # Its rings are within the instances linked to the core points within 3R of it (Theorem 3.7).
         n = self._num
         sub3 = active[dists <= 3.0 * self.radius_]
-        if sub3.size == 1:
-            linked = np.flatnonzero(self.rings_[sub3[0], :n] <= 1)
-        elif sub3.size > 1:
-            linked = np.flatnonzero((self.rings_[sub3, :n] <= 1).any(axis=0))
-        else:
-            linked = np.empty(0, dtype=np.intp)
+        linked = self._linked_for_cores(sub3, n)
 
         self.rings_[c, :n] = 4
         if linked.size:

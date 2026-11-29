@@ -6,6 +6,56 @@ from pathlib import Path
 from typing import Any
 
 
+def _write_json_report(
+    output_path: Path,
+    metadata: dict[str, str | None],
+    results: dict[str, float | None],
+) -> None:
+    document: dict[str, Any] = {
+        "metadata": {key: value for key, value in metadata.items() if value is not None},
+        "results": dict(results),
+    }
+    output_path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
+
+
+def _write_csv_report(
+    output_path: Path,
+    metadata: dict[str, str | None],
+    results: dict[str, float | None],
+) -> None:
+    with output_path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["model", "postprocessor", "dataset", "metric", "value"])
+        for name, value in results.items():
+            writer.writerow(
+                [
+                    metadata["model"] or "",
+                    metadata["postprocessor"] or "",
+                    metadata["dataset"] or "",
+                    name,
+                    "" if value is None else value,
+                ]
+            )
+
+
+def _write_markdown_report(
+    output_path: Path,
+    metadata: dict[str, str | None],
+    results: dict[str, float | None],
+) -> None:
+    lines: list[str] = ["# Evaluation Report", ""]
+    if any(entry is not None for entry in metadata.values()):
+        lines.extend(["| Metadata | Value |", "|---|---|"])
+        for key, entry in metadata.items():
+            if entry is not None:
+                lines.append(f"| {key} | {entry} |")
+        lines.append("")
+    lines.extend(["| Metric | Value |", "|---|---|"])
+    for name, value in results.items():
+        lines.append(f"| {name} | {'' if value is None else value} |")
+    output_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
 def export_report(
     results: dict[str, float | None],
     path: str | Path,
@@ -48,39 +98,14 @@ def export_report(
         "dataset": dataset,
     }
 
-    if format == "json":
-        document: dict[str, Any] = {
-            "metadata": {key: value for key, value in metadata.items() if value is not None},
-            "results": {name: value for name, value in results.items()},
-        }
-        output_path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
-    elif format == "csv":
-        with output_path.open("w", encoding="utf-8", newline="") as handle:
-            writer = csv.writer(handle)
-            writer.writerow(["model", "postprocessor", "dataset", "metric", "value"])
-            for name, value in results.items():
-                writer.writerow(
-                    [
-                        metadata["model"] or "",
-                        metadata["postprocessor"] or "",
-                        metadata["dataset"] or "",
-                        name,
-                        "" if value is None else value,
-                    ]
-                )
-    elif format == "markdown":
-        lines: list[str] = ["# Evaluation Report", ""]
-        if any(entry is not None for entry in metadata.values()):
-            lines.extend(["| Metadata | Value |", "|---|---|"])
-            for key, entry in metadata.items():
-                if entry is not None:
-                    lines.append(f"| {key} | {entry} |")
-            lines.append("")
-        lines.extend(["| Metric | Value |", "|---|---|"])
-        for name, value in results.items():
-            lines.append(f"| {name} | {'' if value is None else value} |")
-        output_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    else:
+    writers = {
+        "json": _write_json_report,
+        "csv": _write_csv_report,
+        "markdown": _write_markdown_report,
+    }
+    writer = writers.get(format)
+    if writer is None:
         raise ValueError(
             f"Unsupported report format: {format!r}. Use 'json', 'csv', or 'markdown'."
         )
+    writer(output_path, metadata, results)

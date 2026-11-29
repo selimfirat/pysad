@@ -50,41 +50,52 @@ _SHARED_MODEL_CONFTEST_TRIGGERS = frozenset(
 
 _LOCAL_PACKAGES = frozenset({"pysad", "tests", "scripts", "benchmarks", "spaces"})
 
+_BENCHMARK_SCRIPT = "benchmarks/benchmark.py"
+_BENCHMARK_RESULTS = "benchmarks/results/"
+_MODELS_DIR = "pysad/models/"
+_CALIBRATION_DIR = "pysad/transform/probability_calibration/"
+_UTILS_DIR = "pysad/utils/"
+_README_MD = "README.md"
+_PYSAD_DIR = "pysad/"
+_EXAMPLES_RST = "docs/examples.rst"
+_PYPROJECT_TOML = "pyproject.toml"
+_INIT_SUFFIX = "/__init__.py"
+
 _EXTRA_DEPENDENCIES: dict[str, tuple[set[str], set[str]]] = {
     "tests/test_benchmark.py": (
-        {"benchmarks/benchmark.py"},
+        {_BENCHMARK_SCRIPT},
         {
-            "benchmarks/results/",
-            "pysad/models/",
-            "pysad/transform/probability_calibration/",
-            "pysad/utils/",
+            _BENCHMARK_RESULTS,
+            _MODELS_DIR,
+            _CALIBRATION_DIR,
+            _UTILS_DIR,
         },
     ),
     "tests/test_dimensionality.py": (
-        {"benchmarks/benchmark.py"},
-        {"pysad/models/"},
+        {_BENCHMARK_SCRIPT},
+        {_MODELS_DIR},
     ),
     "tests/test_public_contracts.py": (
-        {"scripts/sync_exports.py", "benchmarks/benchmark.py", "README.md"},
-        {"docs/", "pysad/"},
+        {"scripts/sync_exports.py", _BENCHMARK_SCRIPT, _README_MD},
+        {"docs/", _PYSAD_DIR},
     ),
-    "tests/test_component_contracts.py": (set(), {"pysad/"}),
-    "tests/test_window_size_validation.py": (set(), {"pysad/"}),
+    "tests/test_component_contracts.py": (set(), {_PYSAD_DIR}),
+    "tests/test_window_size_validation.py": (set(), {_PYSAD_DIR}),
     "tests/test_core_base_classes.py": (set(), {"pysad/core/"}),
     "tests/test_examples.py": (
-        {"docs/examples.rst", "docs/_autodiscover.py"},
+        {_EXAMPLES_RST, "docs/_autodiscover.py"},
         {"examples/"},
     ),
-    "tests/test_pysad_space_browser.py": (set(), {"spaces/pysad_space/", "benchmarks/results/"}),
+    "tests/test_pysad_space_browser.py": (set(), {"spaces/pysad_space/", _BENCHMARK_RESULTS}),
     "tests/test_pysad_space.py": (
         set(),
         {
             "spaces/pysad_space/",
-            "benchmarks/results/",
-            "pysad/models/",
-            "pysad/transform/probability_calibration/",
+            _BENCHMARK_RESULTS,
+            _MODELS_DIR,
+            _CALIBRATION_DIR,
             "pysad/evaluation/",
-            "pysad/utils/",
+            _UTILS_DIR,
         },
     ),
     "tests/test_studio_space.py": (
@@ -92,14 +103,14 @@ _EXTRA_DEPENDENCIES: dict[str, tuple[set[str], set[str]]] = {
         {
             "spaces/studio/",
             "pysad/live/",
-            "pysad/models/",
-            "pysad/transform/probability_calibration/",
+            _MODELS_DIR,
+            _CALIBRATION_DIR,
             "pysad/statistics/",
         },
     ),
     "tests/test_mcp_space.py": (
         set(),
-        {"spaces/mcp/", "pysad/mcp/", "pysad/models/", "pysad/statistics/"},
+        {"spaces/mcp/", "pysad/mcp/", _MODELS_DIR, "pysad/statistics/"},
     ),
     "tests/test_sync_hf_spaces.py": (
         {"scripts/sync_hf_spaces.py"},
@@ -111,10 +122,10 @@ _EXTRA_DEPENDENCIES: dict[str, tuple[set[str], set[str]]] = {
         {"benchmarks/", "docs/images/", "scripts/"},
     ),
     "tests/test_performance_badges.py": (
-        {"README.md"},
-        {"benchmarks/results/", "docs/", "scripts/", "pysad/models/"},
+        {_README_MD},
+        {_BENCHMARK_RESULTS, "docs/", "scripts/", _MODELS_DIR},
     ),
-    "tests/utils/test_data.py": ({"README.md"}, {"pysad/utils/"}),
+    "tests/utils/test_data.py": ({_README_MD}, {_UTILS_DIR}),
     "tests/models/test_online_isolation_forest.py": (
         {"tests/models/data/online_isolation_forest_reference.json"},
         set(),
@@ -142,10 +153,10 @@ def _changed_files_since(base: str) -> frozenset[str]:
 
 @functools.cache
 def _deps_changed_since(base: str) -> bool:
-    if "pyproject.toml" not in _changed_files_since(base):
+    if _PYPROJECT_TOML not in _changed_files_since(base):
         return False
     proc = subprocess.run(
-        [_git_executable(), "-C", str(ROOT), "show", f"{base}:pyproject.toml"],
+        [_git_executable(), "-C", str(ROOT), "show", f"{base}:{_PYPROJECT_TOML}"],
         check=False,
         capture_output=True,
         text=True,
@@ -153,15 +164,15 @@ def _deps_changed_since(base: str) -> bool:
     )
     if proc.returncode != 0:
         return True
-    after = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    after = (ROOT / _PYPROJECT_TOML).read_text(encoding="utf-8")
     return proc.stdout.split("\ndocs = [", 1)[0] != after.split("\ndocs = [", 1)[0]
 
 
 def _runtime_toml_changed_since(base: str) -> bool:
-    if "pyproject.toml" not in _changed_files_since(base):
+    if _PYPROJECT_TOML not in _changed_files_since(base):
         return False
     proc = subprocess.run(
-        [_git_executable(), "-C", str(ROOT), "show", f"{base}:pyproject.toml"],
+        [_git_executable(), "-C", str(ROOT), "show", f"{base}:{_PYPROJECT_TOML}"],
         check=False,
         capture_output=True,
         text=True,
@@ -169,7 +180,7 @@ def _runtime_toml_changed_since(base: str) -> bool:
     )
     if proc.returncode != 0:
         return True
-    after = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    after = (ROOT / _PYPROJECT_TOML).read_text(encoding="utf-8")
     return proc.stdout.split("\ntest = [", 1)[0] != after.split("\ntest = [", 1)[0]
 
 
@@ -215,10 +226,28 @@ def _mod_to_rel_file(mod_name: str) -> str | None:
     py_rel = "/".join(parts) + ".py"
     if py_rel in py_files:
         return py_rel
-    init_rel = "/".join(parts) + "/__init__.py"
+    init_rel = "/".join(parts) + _INIT_SUFFIX
     if init_rel in py_files:
         return init_rel
     return None
+
+
+def _collect_import_from_reexports(
+    init_rel: str,
+    node: ast.ImportFrom,
+    reexports: dict[str, str],
+) -> bool:
+    """Record re-exported symbols from one ``ImportFrom`` node; return whether it uses ``*``."""
+    target_mod = _resolve_relative_module(init_rel, node.module, node.level)
+    if not target_mod or target_mod.split(".")[0] not in _LOCAL_PACKAGES:
+        return False
+    has_wildcard = False
+    for alias in node.names:
+        if alias.name == "*":
+            has_wildcard = True
+        else:
+            reexports[alias.asname or alias.name] = target_mod
+    return has_wildcard
 
 
 @functools.cache
@@ -235,15 +264,10 @@ def _init_info(init_rel: str) -> tuple[dict[str, str], frozenset[str], bool]:
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef)
     }
     for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom):
-            target_mod = _resolve_relative_module(init_rel, node.module, node.level)
-            if not target_mod or target_mod.split(".")[0] not in _LOCAL_PACKAGES:
-                continue
-            for alias in node.names:
-                if alias.name == "*":
-                    has_wildcard = True
-                else:
-                    reexports[alias.asname or alias.name] = target_mod
+        if isinstance(node, ast.ImportFrom) and _collect_import_from_reexports(
+            init_rel, node, reexports
+        ):
+            has_wildcard = True
     return reexports, frozenset(defs), has_wildcard
 
 
@@ -259,7 +283,7 @@ def _resolve_symbol_from_package(
     sub_py = f"{pkg_dir}/{name}.py"
     if sub_py in py_files:
         return sub_py, False
-    sub_init = f"{pkg_dir}/{name}/__init__.py"
+    sub_init = f"{pkg_dir}/{name}{_INIT_SUFFIX}"
     if sub_init in py_files:
         return sub_init, True
 
@@ -269,11 +293,7 @@ def _resolve_symbol_from_package(
         target_rel = _mod_to_rel_file(target_mod)
         if target_rel is None:
             return None, True
-        if (
-            target_rel.endswith("/__init__.py")
-            and target_rel != init_rel
-            and target_rel not in seen
-        ):
+        if target_rel.endswith(_INIT_SUFFIX) and target_rel != init_rel and target_rel not in seen:
             seen.add(target_rel)
             return _resolve_symbol_from_package(target_mod, target_rel, name, seen)
         return target_rel, False
@@ -282,6 +302,86 @@ def _resolve_symbol_from_package(
     if has_wildcard:
         return None, True
     return None, True
+
+
+def _walk_import_node(
+    node: ast.Import,
+    exact_files: set[str],
+    dir_prefixes: set[str],
+    visited: set[str],
+    queue: list[tuple[str, ast.Module | None]],
+) -> None:
+    """Record dependencies for an ``import ...`` statement."""
+    for alias in node.names:
+        if alias.name == "pysad" or alias.name.startswith("pysad."):
+            exact_files.add("pysad/__init__.py")
+        rel = _mod_to_rel_file(alias.name)
+        if rel is None:
+            continue
+        exact_files.add(rel)
+        if rel in _GLOBAL_TRIGGERS:
+            continue
+        if rel.endswith(_INIT_SUFFIX):
+            if "." in alias.name:
+                dir_prefixes.add(alias.name.replace(".", "/") + "/")
+        elif rel not in visited:
+            queue.append((rel, None))
+
+
+def _record_package_imports(
+    mod_name: str,
+    rel: str,
+    names: list[ast.alias],
+    exact_files: set[str],
+    dir_prefixes: set[str],
+    visited: set[str],
+    queue: list[tuple[str, ast.Module | None]],
+) -> None:
+    """Resolve and queue symbols imported from a package ``__init__.py``."""
+    pkg_prefix = mod_name.replace(".", "/") + "/"
+    for alias in names:
+        if alias.name == "*":
+            dir_prefixes.add(pkg_prefix)
+            continue
+        target_rel, needs_prefix = _resolve_symbol_from_package(mod_name, rel, alias.name, {rel})
+        if needs_prefix:
+            dir_prefixes.add(
+                f"{pkg_prefix}{alias.name}/"
+                if target_rel and target_rel.endswith(_INIT_SUFFIX)
+                else pkg_prefix
+            )
+        if target_rel is None:
+            continue
+        exact_files.add(target_rel)
+        if not target_rel.endswith(_INIT_SUFFIX) and target_rel not in visited:
+            queue.append((target_rel, None))
+
+
+def _walk_import_from_node(
+    cur: str,
+    node: ast.ImportFrom,
+    exact_files: set[str],
+    dir_prefixes: set[str],
+    visited: set[str],
+    queue: list[tuple[str, ast.Module | None]],
+) -> None:
+    """Record dependencies for a ``from ... import ...`` statement."""
+    mod_name = _resolve_relative_module(cur, node.module, node.level)
+    if not mod_name or mod_name.split(".")[0] not in _LOCAL_PACKAGES:
+        return
+    if mod_name == "pysad" or mod_name.startswith("pysad."):
+        exact_files.add("pysad/__init__.py")
+    rel = _mod_to_rel_file(mod_name)
+    if rel is None:
+        return
+    exact_files.add(rel)
+    if rel in _GLOBAL_TRIGGERS:
+        return
+    if not rel.endswith(_INIT_SUFFIX):
+        if rel not in visited:
+            queue.append((rel, None))
+        return
+    _record_package_imports(mod_name, rel, node.names, exact_files, dir_prefixes, visited, queue)
 
 
 def source_dependencies(source: str, rel_path: str) -> tuple[frozenset[str], frozenset[str]]:
@@ -305,54 +405,9 @@ def source_dependencies(source: str, rel_path: str) -> tuple[frozenset[str], fro
             continue
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
-                for alias in node.names:
-                    if alias.name == "pysad" or alias.name.startswith("pysad."):
-                        exact_files.add("pysad/__init__.py")
-                    rel = _mod_to_rel_file(alias.name)
-                    if rel is None:
-                        continue
-                    exact_files.add(rel)
-                    if rel in _GLOBAL_TRIGGERS:
-                        continue
-                    if rel.endswith("/__init__.py"):
-                        if "." in alias.name:
-                            dir_prefixes.add(alias.name.replace(".", "/") + "/")
-                    elif rel not in visited:
-                        queue.append((rel, None))
+                _walk_import_node(node, exact_files, dir_prefixes, visited, queue)
             elif isinstance(node, ast.ImportFrom):
-                mod_name = _resolve_relative_module(cur, node.module, node.level)
-                if not mod_name or mod_name.split(".")[0] not in _LOCAL_PACKAGES:
-                    continue
-                if mod_name == "pysad" or mod_name.startswith("pysad."):
-                    exact_files.add("pysad/__init__.py")
-                rel = _mod_to_rel_file(mod_name)
-                if rel is None:
-                    continue
-                exact_files.add(rel)
-                if rel in _GLOBAL_TRIGGERS:
-                    continue
-                if not rel.endswith("/__init__.py"):
-                    if rel not in visited:
-                        queue.append((rel, None))
-                    continue
-                pkg_prefix = mod_name.replace(".", "/") + "/"
-                for alias in node.names:
-                    if alias.name == "*":
-                        dir_prefixes.add(pkg_prefix)
-                        continue
-                    target_rel, needs_prefix = _resolve_symbol_from_package(
-                        mod_name, rel, alias.name, {rel}
-                    )
-                    if needs_prefix:
-                        dir_prefixes.add(
-                            f"{pkg_prefix}{alias.name}/"
-                            if target_rel and target_rel.endswith("/__init__.py")
-                            else pkg_prefix
-                        )
-                    if target_rel is not None:
-                        exact_files.add(target_rel)
-                        if not target_rel.endswith("/__init__.py") and target_rel not in visited:
-                            queue.append((target_rel, None))
+                _walk_import_from_node(cur, node, exact_files, dir_prefixes, visited, queue)
 
     return frozenset(exact_files), frozenset(dir_prefixes)
 
@@ -386,7 +441,7 @@ def matches_dependencies(
     if exact_files & changed:
         return True
     for prefix in dir_prefixes:
-        if ignore_model_prefix and prefix == "pysad/models/":
+        if ignore_model_prefix and prefix == _MODELS_DIR:
             continue
         if any(f.startswith(prefix) for f in changed):
             return True
@@ -409,7 +464,7 @@ def _all_model_dependency_files() -> frozenset[str]:
 def _models_active_conservative(changed: frozenset[str]) -> bool:
     if _SHARED_MODEL_CONFTEST_TRIGGERS & changed:
         return True
-    if any(f.startswith("pysad/models/") for f in changed):
+    if any(f.startswith(_MODELS_DIR) for f in changed):
         return True
     return bool(_all_model_dependency_files() & changed)
 
@@ -467,7 +522,7 @@ def _parse_documented_example_outputs(text: str) -> dict[str, tuple[str, str]]:
         if inc is None:
             continue
         match = re.search(
-            r"(It prints:|The script ends with:)\n\n\.\.\s+code-block::\s+text\n\n((?:   .+\n?)+)",
+            r"(It prints:|The script ends with:)\n\n\.\.\s+code-block::\s+text\n\n((?: {3}.+\n?)+)",
             section,
         )
         if match is None:
@@ -519,12 +574,12 @@ def examples_plan(base: str) -> dict[str, object]:
         return {"count": len(all_targets), "files": all_targets}
 
     head_outputs = _parse_documented_example_outputs(
-        (ROOT / "docs" / "examples.rst").read_text(encoding="utf-8")
+        (ROOT / _EXAMPLES_RST).read_text(encoding="utf-8")
     )
     base_outputs: dict[str, tuple[str, str]] = {}
-    if "docs/examples.rst" in changed:
+    if _EXAMPLES_RST in changed:
         proc = subprocess.run(
-            [_git_executable(), "-C", str(ROOT), "show", f"{base}:docs/examples.rst"],
+            [_git_executable(), "-C", str(ROOT), "show", f"{base}:{_EXAMPLES_RST}"],
             check=False,
             capture_output=True,
             text=True,
@@ -535,7 +590,7 @@ def examples_plan(base: str) -> dict[str, object]:
 
     affected: list[str] = []
     for name in example_scripts:
-        if "docs/examples.rst" in changed and head_outputs.get(name) != base_outputs.get(name):
+        if _EXAMPLES_RST in changed and head_outputs.get(name) != base_outputs.get(name):
             affected.append(name)
             continue
         code = (examples_dir / name).read_text(encoding="utf-8")

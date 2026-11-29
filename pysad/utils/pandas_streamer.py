@@ -1,13 +1,12 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from typing import TYPE_CHECKING, Any, overload
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from numpy.typing import NDArray
 
-from pysad.core.base_streamer import BaseStreamer
-from pysad.utils.array_streamer import ArrayStreamer
+from pysad.utils._dataframe_streamer import _DataFrameStreamer
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -31,7 +30,7 @@ def _iter_rows(data: pd.DataFrame | pd.Series) -> Iterator[NDArray[Any]]:
             yield chunk[i]
 
 
-class PandasStreamer(BaseStreamer["pd.DataFrame", "pd.DataFrame | pd.Series"]):
+class PandasStreamer(_DataFrameStreamer["pd.DataFrame", "pd.DataFrame | pd.Series"]):
     """Stream DataFrame rows as NumPy arrays.
 
     If shuffle is False, convert rows using bounded buffers.
@@ -42,44 +41,5 @@ class PandasStreamer(BaseStreamer["pd.DataFrame", "pd.DataFrame | pd.Series"]):
         random_state (int, np.random.RandomState or None): Seed or random number generator for the shuffling. None draws from NumPy's global random state, which `pysad.utils.fix_seed` seeds (Default=None).
     """
 
-    def __init__(
-        self, shuffle: bool = False, random_state: int | np.random.RandomState | None = None
-    ) -> None:
-        super().__init__(shuffle=shuffle)
-
-        self.array_iterator = ArrayStreamer(shuffle=shuffle, random_state=random_state)
-
-    @overload
-    def iter(self, X: pd.DataFrame, y: None = None) -> Iterator[NDArray[Any]]: ...
-
-    @overload
-    def iter(
-        self, X: pd.DataFrame, y: pd.DataFrame | pd.Series
-    ) -> Iterator[tuple[NDArray[Any], Any]]: ...
-
-    def iter(
-        self, X: pd.DataFrame, y: pd.DataFrame | pd.Series | None = None
-    ) -> Iterator[NDArray[Any] | tuple[NDArray[Any], Any]]:
-        """Yield feature rows and optional labels in positional order.
-
-        If shuffle is True, yield the rows in shuffled order.
-        Series labels give scalars. DataFrame labels give one-dimensional arrays.
-
-        Args:
-            X (pd.DataFrame): The features of the instances to iterate.
-            y (pd.DataFrame, pd.Series or None): If not None, the labels to iterate in the same order (Default=None).
-        """
-        if y is not None and len(X) != len(y):
-            raise ValueError("X and y must have the same length.")
-
-        if not self.shuffle:
-            if y is None:
-                yield from _iter_rows(X)
-            else:
-                yield from zip(_iter_rows(X), _iter_rows(y), strict=True)
-            return
-
-        if y is None:
-            yield from self.array_iterator.iter(X.to_numpy())
-        else:
-            yield from self.array_iterator.iter(X.to_numpy(), y.to_numpy())
+    def _iter_rows(self, data: pd.DataFrame | pd.Series) -> Iterator[NDArray[Any]]:
+        return _iter_rows(data)

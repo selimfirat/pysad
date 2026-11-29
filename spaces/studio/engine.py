@@ -266,8 +266,7 @@ def _is_float(value: str) -> bool:
         return False
 
 
-def parse_csv_stream(csv_input: str | bytes, max_points: int = 2500) -> StreamData:
-    """Parse uploaded CSV bytes into numeric features and optional label column."""
+def _parse_csv_rows(csv_input: str | bytes, max_points: int) -> tuple[list[str], list[list[str]]]:
     raw_text = (
         csv_input.decode("utf-8", errors="replace") if isinstance(csv_input, bytes) else csv_input
     )
@@ -282,7 +281,12 @@ def parse_csv_stream(csv_input: str | bytes, max_points: int = 2500) -> StreamDa
         else [f"feature_{i}" for i in range(len(first))]
     )
     data_rows = (rows[1:] if has_header else rows)[: int(max(10, max_points))]
+    return headers, data_rows
 
+
+def _detect_csv_columns(
+    headers: list[str], data_rows: list[list[str]]
+) -> tuple[list[int], int | None]:
     numeric_cols: list[int] = []
     label_col: int | None = None
     for idx, name in enumerate(headers):
@@ -297,7 +301,14 @@ def parse_csv_stream(csv_input: str | bytes, max_points: int = 2500) -> StreamDa
         numeric_cols.append(idx)
     if not numeric_cols:
         raise ValueError("Uploaded CSV has no numeric feature columns.")
+    return numeric_cols, label_col
 
+
+def _extract_csv_arrays(
+    data_rows: list[list[str]],
+    numeric_cols: list[int],
+    label_col: int | None,
+) -> tuple[np.ndarray, np.ndarray | None]:
     X = np.empty((len(data_rows), len(numeric_cols)), dtype=np.float64)
     for out_j, col_idx in enumerate(numeric_cols):
         last_val = 0.0
@@ -318,6 +329,14 @@ def parse_csv_stream(csv_input: str | bytes, max_points: int = 2500) -> StreamDa
             ],
             dtype=int,
         )
+    return X, y
+
+
+def parse_csv_stream(csv_input: str | bytes, max_points: int = 2500) -> StreamData:
+    """Parse uploaded CSV bytes into numeric features and optional label column."""
+    headers, data_rows = _parse_csv_rows(csv_input, max_points)
+    numeric_cols, label_col = _detect_csv_columns(headers, data_rows)
+    X, y = _extract_csv_arrays(data_rows, numeric_cols, label_col)
     return StreamData(
         name="Uploaded CSV",
         description=f"Uploaded CSV stream: {len(X)} rows, {len(numeric_cols)} features.",
@@ -388,6 +407,46 @@ def load_stream(
     raise ValueError(f"Unknown stream choice: {stream_name!r}")
 
 
+def _build_detector_kwargs(
+    name: str,
+    cls: Any,
+    X: np.ndarray,
+    warmup: int,
+    seasonal_period: int,
+    feat_idx: int | None,
+    mins_pad: np.ndarray,
+    maxes_pad: np.ndarray,
+) -> dict[str, Any]:
+    req = set(cls._required_init_params()) if hasattr(cls, "_required_init_params") else set()
+    sig = inspect.signature(cls.__init__)
+    defaults: dict[str, Any] = {
+        "feature_mins": mins_pad,
+        "feature_maxes": maxes_pad,
+        "min_val": float(mins_pad.min()),
+        "max_val": float(maxes_pad.max()),
+        "initial_X": X[: min(len(X), max(15, min(60, warmup)))],
+        "input_shape": int(X.shape[1]) if feat_idx is None else 1,
+        "probationary_period": max(50, min(warmup, len(X) // 3)),
+        "window_length": min(24, max(8, len(X) // 12)),
+        "subsequence_length": 10,
+    }
+    kwargs: dict[str, Any] = {k: v for k, v in defaults.items() if k in req}
+    if "period" in req or "period" in sig.parameters:
+        kwargs["period"] = max(4, min(seasonal_period, max(4, len(X) // 6)))
+    if "window_size" in sig.parameters and name in ("SeasonalESD", "SeasonalHybridESD"):
+        p = kwargs["period"]
+        kwargs["window_size"] = min(len(X) - 1, max(2 * p + 2, 4 * p))
+    elif "window_size" in req:
+        kwargs["window_size"] = min(200, max(50, warmup))
+    if name == "SAND" and "batch_size" in sig.parameters:
+        kwargs["batch_size"] = min(256, max(32, warmup))
+    if name == "MStream" and "log_transform" in sig.parameters and float(X.min()) <= -1.0:
+        kwargs["log_transform"] = False
+    if "random_state" in sig.parameters:
+        kwargs["random_state"] = 0
+    return kwargs
+
+
 def _build_detector(
     name: str,
     X: np.ndarray,
@@ -411,43 +470,9 @@ def _build_detector(
     mins, maxes = get_minmax_array(prefix_1d)
     span = np.where(maxes > mins, maxes - mins, 1.0)
     mins_pad, maxes_pad = mins - 0.1 * span, maxes + 0.1 * span
-
-    req = set(cls._required_init_params()) if hasattr(cls, "_required_init_params") else set()
-    sig = inspect.signature(cls.__init__)
-    kwargs: dict[str, Any] = {}
-    if "feature_mins" in req:
-        kwargs["feature_mins"] = mins_pad
-    if "feature_maxes" in req:
-        kwargs["feature_maxes"] = maxes_pad
-    if "min_val" in req:
-        kwargs["min_val"] = float(mins_pad.min())
-    if "max_val" in req:
-        kwargs["max_val"] = float(maxes_pad.max())
-    if "initial_X" in req:
-        init_len = min(len(X), max(15, min(60, warmup)))
-        kwargs["initial_X"] = X[:init_len]
-    if "input_shape" in req:
-        kwargs["input_shape"] = int(X.shape[1]) if feat_idx is None else 1
-    if "period" in req or "period" in sig.parameters:
-        kwargs["period"] = max(4, min(seasonal_period, max(4, len(X) // 6)))
-    if "probationary_period" in req:
-        kwargs["probationary_period"] = max(50, min(warmup, len(X) // 3))
-    if "window_length" in req:
-        kwargs["window_length"] = min(24, max(8, len(X) // 12))
-    if "subsequence_length" in req:
-        kwargs["subsequence_length"] = 10
-    if "window_size" in sig.parameters and name in ("SeasonalESD", "SeasonalHybridESD"):
-        p = kwargs["period"]
-        kwargs["window_size"] = min(len(X) - 1, max(2 * p + 2, 4 * p))
-    elif "window_size" in req:
-        kwargs["window_size"] = min(200, max(50, warmup))
-    if name == "SAND" and "batch_size" in sig.parameters:
-        kwargs["batch_size"] = min(256, max(32, warmup))
-    if name == "MStream" and "log_transform" in sig.parameters and float(X.min()) <= -1.0:
-        kwargs["log_transform"] = False
-    if "random_state" in sig.parameters:
-        kwargs["random_state"] = 0
-
+    kwargs = _build_detector_kwargs(
+        name, cls, X, warmup, seasonal_period, feat_idx, mins_pad, maxes_pad
+    )
     return cls(**kwargs), name, feat_idx
 
 
@@ -696,6 +721,86 @@ def run_explainability(
     }
 
 
+def _run_page_hinkley_drift(
+    stream: StreamData,
+    static_det: BaseModel,
+    make_base: Any,
+    meter_cls: Any,
+    base_detector_name: str,
+) -> tuple[np.ndarray, np.ndarray, list[int], list[str]]:
+    static_scores = np.empty(stream.num_points, dtype=np.float64)
+    adaptive_scores = np.empty(stream.num_points, dtype=np.float64)
+    drift_steps: list[int] = []
+    adaptive_det = DriftAdaptiveDetector(
+        model_factory=make_base,
+        drift_meter=meter_cls(),
+        threshold=15.0,
+    )
+    for t in range(stream.num_points):
+        static_scores[t] = float(static_det.fit_score_partial(stream.X[t]))
+        adaptive_scores[t] = float(adaptive_det.fit_score_partial(stream.X[t]))
+        if adaptive_det.drift_detected_:
+            drift_steps.append(t)
+    code_lines = [
+        f"from pysad.models import {base_detector_name}, DriftAdaptiveDetector",
+        "from pysad.statistics import PageHinkleyMeter",
+        "",
+        f"detector = DriftAdaptiveDetector(model_factory=lambda: {base_detector_name}(random_state=0), drift_meter=PageHinkleyMeter(), threshold=15.0)",
+    ]
+    return static_scores, adaptive_scores, drift_steps, code_lines
+
+
+def _run_generic_meter_drift(
+    stream: StreamData,
+    static_det: BaseModel,
+    make_base: Any,
+    meter_cls: Any,
+    meter_name: str,
+    base_detector_name: str,
+) -> tuple[np.ndarray, np.ndarray, list[int], list[str]]:
+    binary_meters = {
+        "DDMMeter",
+        "EDDMMeter",
+        "FHDDMMeter",
+        "FHDDMSAddMeter",
+        "FHDDMSMeter",
+        "HDDMAMeter",
+        "HDDMWMeter",
+    }
+    static_scores = np.empty(stream.num_points, dtype=np.float64)
+    adaptive_scores = np.empty(stream.num_points, dtype=np.float64)
+    drift_steps: list[int] = []
+    meter = meter_cls()
+    adaptive_model = make_base()
+    recent_scores: list[float] = []
+    for t in range(stream.num_points):
+        static_scores[t] = float(static_det.fit_score_partial(stream.X[t]))
+        score = float(adaptive_model.fit_score_partial(stream.X[t]))
+        adaptive_scores[t] = score
+        recent_scores.append(score)
+        if len(recent_scores) > 200:
+            recent_scores.pop(0)
+        if meter_name in binary_meters:
+            thresh = (
+                float(np.quantile(recent_scores, 0.90)) if len(recent_scores) >= 20 else score + 1.0
+            )
+            meter.update(1.0 if score > thresh else 0.0)
+        else:
+            meter.update(score)
+        if getattr(meter, "drift_detected", False):
+            drift_steps.append(t)
+            adaptive_model = make_base()
+            meter = meter_cls()
+    code_lines = [
+        f"from pysad.models import {base_detector_name}",
+        f"from pysad.statistics import {meter_name}",
+        "",
+        f"model = {base_detector_name}(random_state=0)",
+        f"meter = {meter_name}()",
+    ]
+    return static_scores, adaptive_scores, drift_steps, code_lines
+
+
 def run_drift_experiment(
     meter_name: str = "ADWINMeter",
     base_detector_name: str = "LODA",
@@ -712,67 +817,14 @@ def run_drift_experiment(
         return m
 
     static_det = make_base()
-    static_scores = np.empty(stream.num_points, dtype=np.float64)
-    adaptive_scores = np.empty(stream.num_points, dtype=np.float64)
-    drift_steps: list[int] = []
-
     if meter_name == "PageHinkleyMeter":
-        adaptive_det = DriftAdaptiveDetector(
-            model_factory=make_base,
-            drift_meter=meter_cls(),
-            threshold=15.0,
+        static_scores, adaptive_scores, drift_steps, code_lines = _run_page_hinkley_drift(
+            stream, static_det, make_base, meter_cls, base_detector_name
         )
-        for t in range(stream.num_points):
-            static_scores[t] = float(static_det.fit_score_partial(stream.X[t]))
-            adaptive_scores[t] = float(adaptive_det.fit_score_partial(stream.X[t]))
-            if adaptive_det.drift_detected_:
-                drift_steps.append(t)
-        code_lines = [
-            f"from pysad.models import {base_detector_name}, DriftAdaptiveDetector",
-            "from pysad.statistics import PageHinkleyMeter",
-            "",
-            f"detector = DriftAdaptiveDetector(model_factory=lambda: {base_detector_name}(random_state=0), drift_meter=PageHinkleyMeter(), threshold=15.0)",
-        ]
     else:
-        binary_meters = {
-            "DDMMeter",
-            "EDDMMeter",
-            "FHDDMMeter",
-            "FHDDMSAddMeter",
-            "FHDDMSMeter",
-            "HDDMAMeter",
-            "HDDMWMeter",
-        }
-        meter = meter_cls()
-        adaptive_model = make_base()
-        recent_scores: list[float] = []
-        for t in range(stream.num_points):
-            static_scores[t] = float(static_det.fit_score_partial(stream.X[t]))
-            score = float(adaptive_model.fit_score_partial(stream.X[t]))
-            adaptive_scores[t] = score
-            recent_scores.append(score)
-            if len(recent_scores) > 200:
-                recent_scores.pop(0)
-            if meter_name in binary_meters:
-                thresh = (
-                    float(np.quantile(recent_scores, 0.90))
-                    if len(recent_scores) >= 20
-                    else score + 1.0
-                )
-                meter.update(1.0 if score > thresh else 0.0)
-            else:
-                meter.update(score)
-            if getattr(meter, "drift_detected", False):
-                drift_steps.append(t)
-                adaptive_model = make_base()
-                meter = meter_cls()
-        code_lines = [
-            f"from pysad.models import {base_detector_name}",
-            f"from pysad.statistics import {meter_name}",
-            "",
-            f"model = {base_detector_name}(random_state=0)",
-            f"meter = {meter_name}()",
-        ]
+        static_scores, adaptive_scores, drift_steps, code_lines = _run_generic_meter_drift(
+            stream, static_det, make_base, meter_cls, meter_name, base_detector_name
+        )
 
     warmup = 150
     m_static, m_adapt = AUROCMetric(), AUROCMetric()

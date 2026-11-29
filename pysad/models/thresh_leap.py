@@ -4,7 +4,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from pysad.core.base_model import BaseModel
-from pysad.models._window import _RadiusCalibrator
+from pysad.models._window import _fit_window_point, _RadiusCalibrator
 from pysad.utils.window import RingBuffer
 
 
@@ -52,10 +52,7 @@ class ThreshLEAP(BaseModel):
         Returns:
             object: self.
         """
-        x = np.asarray(X, dtype=np.float64)
-        self._buffer.append(x)
-        if self._calibrator.active:
-            self.radius_ = self._calibrator.update(x)
+        self.radius_ = _fit_window_point(self._buffer, self._calibrator, self.radius_, X)
 
         return self
 

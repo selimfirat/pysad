@@ -130,6 +130,46 @@ class _BucketScoreEnsembler(PYODScoreEnsembler):
         self.bootstrap_estimators = bootstrap_estimators
         self.random_state = random_state
 
+    def _combine_static(
+        self, scores: NDArray[np.float64], rng: np.random.RandomState
+    ) -> NDArray[np.float64]:
+        n_estimators = scores.shape[1]
+        if n_estimators % self.n_buckets != 0:
+            raise ValueError(
+                "n_estimators / n_buckets has a remainder. Not allowed in static mode."
+            )
+        bucket_size = n_estimators // self.n_buckets
+        if not self.bootstrap_estimators:
+            idx = rng.permutation(n_estimators).reshape(self.n_buckets, bucket_size)
+        else:
+            idx = np.array(
+                [
+                    rng.choice(n_estimators, size=bucket_size, replace=False)
+                    for _ in range(self.n_buckets)
+                ]
+            )
+        grouped = scores[:, idx]  # (num_instances, n_buckets, bucket_size)
+        if self._aom:
+            return np.asarray(grouped.max(axis=2).mean(axis=1), dtype=np.float64)
+        return np.asarray(grouped.mean(axis=2).max(axis=1), dtype=np.float64)
+
+    def _combine_dynamic(
+        self, scores: NDArray[np.float64], rng: np.random.RandomState
+    ) -> NDArray[np.float64]:
+        n_estimators = scores.shape[1]
+        high = n_estimators // 2
+        bucket_scores = np.empty((scores.shape[0], self.n_buckets), dtype=np.float64)
+        for b in range(self.n_buckets):
+            size = int(rng.randint(2, high))
+            ind = rng.choice(n_estimators, size=size, replace=False)
+            bucket_scores[:, b] = (
+                scores[:, ind].max(axis=1) if self._aom else scores[:, ind].mean(axis=1)
+            )
+        return np.asarray(
+            bucket_scores.mean(axis=1) if self._aom else bucket_scores.max(axis=1),
+            dtype=np.float64,
+        )
+
     def _combine(self, scores: NDArray[np.float64]) -> NDArray[np.float64]:
         n_estimators = scores.shape[1]
         if not 2 <= self.n_buckets <= n_estimators:
@@ -139,38 +179,9 @@ class _BucketScoreEnsembler(PYODScoreEnsembler):
         rng = check_random_state(self.random_state)
 
         if self.method == "static":
-            if n_estimators % self.n_buckets != 0:
-                raise ValueError(
-                    "n_estimators / n_buckets has a remainder. Not allowed in static mode."
-                )
-            bucket_size = n_estimators // self.n_buckets
-            if not self.bootstrap_estimators:
-                idx = rng.permutation(n_estimators).reshape(self.n_buckets, bucket_size)
-            else:
-                idx = np.array(
-                    [
-                        rng.choice(n_estimators, size=bucket_size, replace=False)
-                        for _ in range(self.n_buckets)
-                    ]
-                )
-            grouped = scores[:, idx]  # (num_instances, n_buckets, bucket_size)
-            if self._aom:
-                return np.asarray(grouped.max(axis=2).mean(axis=1), dtype=np.float64)
-            return np.asarray(grouped.mean(axis=2).max(axis=1), dtype=np.float64)
-
+            return self._combine_static(scores, rng)
         if self.method == "dynamic":
-            high = n_estimators // 2
-            bucket_scores = np.empty((scores.shape[0], self.n_buckets), dtype=np.float64)
-            for b in range(self.n_buckets):
-                size = int(rng.randint(2, high))
-                ind = rng.choice(n_estimators, size=size, replace=False)
-                bucket_scores[:, b] = (
-                    scores[:, ind].max(axis=1) if self._aom else scores[:, ind].mean(axis=1)
-                )
-            return np.asarray(
-                bucket_scores.mean(axis=1) if self._aom else bucket_scores.max(axis=1),
-                dtype=np.float64,
-            )
+            return self._combine_dynamic(scores, rng)
 
         raise NotImplementedError(f"{self.method} is not implemented")
 

@@ -1,59 +1,11 @@
 from __future__ import annotations
 
-from collections import deque
-
 import numpy as np
 from numpy.typing import NDArray
-from scipy.linalg import toeplitz
 
 from pysad.core.base_model import BaseModel
+from pysad.models._sdar import _SDAR
 from pysad.utils.validation import _finite_float, _int_at_least, check_univariate
-
-
-class _StreamingAR:
-    """A univariate autoregressive model learned online with the SDAR algorithm :cite:`takeuchi2006unifying`.
-
-    The model maintains an exponentially discounted mean, autocovariances, and AR coefficients.
-    For each value ``x_t``, it updates the mean ``mu = (1 - r) mu + r x_t`` and the
-    autocovariances ``C_j = (1 - r) C_j + r (x_t - mu)(x_{t-j} - mu)`` for ``j = 0, ..., k``,
-    solves the Yule-Walker equations for the AR coefficients ``omega``, and updates the
-    variance ``sigma^2 = (1 - r) sigma^2 + r (x_t - x_hat_t)^2`` with the prediction
-    ``x_hat_t = sum_i omega_i (x_{t-i} - mu) + mu``.
-    """
-
-    def __init__(self, order: int, discount: float) -> None:
-        self.discount = discount
-        self.history: deque[float] = deque(maxlen=order)  # The last values, oldest first.
-        self.mean = 0.0
-        self.autocovariances: NDArray[np.float64] = np.zeros(order + 1)  # C_0, ..., C_k
-        self.coefficients: NDArray[np.float64] = np.zeros(order)  # omega_1, ..., omega_k
-        self.variance = 1.0
-
-    def _prediction(self) -> float:
-        """Returns the one-step forecast of the next value."""
-        past = np.array(self.history)[::-1]  # x_{t-1}, ..., x_{t-k}
-        return float(self.coefficients @ (past - self.mean)) + self.mean
-
-    def residual(self, x: float) -> float | None:
-        """Returns the forecasting residual ``x - x_hat`` of ``x`` under the current model, or None until the model holds ``order`` values."""
-        if len(self.history) < len(self.coefficients):
-            return None
-        return x - self._prediction()
-
-    def update(self, x: float) -> None:
-        """One SDAR step on ``x``. The model only stores ``x`` until it holds ``order`` values."""
-        if len(self.history) == len(self.coefficients):
-            r = self.discount
-            self.mean = (1.0 - r) * self.mean + r * x
-            lagged = np.array([x, *reversed(self.history)]) - self.mean  # x_t, ..., x_{t-k}
-            self.autocovariances = (1.0 - r) * self.autocovariances + r * lagged[0] * lagged
-            # The Yule-Walker equations. Least squares gives a solution when the matrix is singular.
-            self.coefficients = np.linalg.lstsq(
-                toeplitz(self.autocovariances[:-1]), self.autocovariances[1:], rcond=None
-            )[0]
-            self.variance = (1.0 - r) * self.variance + r * (x - self._prediction()) ** 2
-
-        self.history.append(x)
 
 
 class StreamingAutoregressiveDetector(BaseModel):
@@ -104,7 +56,7 @@ class StreamingAutoregressiveDetector(BaseModel):
         if not 0.0 < self.discount < 1.0:
             raise ValueError(f"discount must be in (0, 1), got {self.discount}.")
 
-        self._model = _StreamingAR(self.order, self.discount)
+        self._model = _SDAR(self.order, self.discount)
 
     def fit_partial(
         self, X: NDArray[np.float64], y: int | None = None

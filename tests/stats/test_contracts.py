@@ -17,6 +17,7 @@ import math
 from typing import Any
 
 import pytest
+from scipy.stats import norm
 
 import pysad.statistics
 from pysad.statistics import AverageMeter
@@ -34,6 +35,8 @@ STATISTIC_PARAMS: dict[str, dict[str, Any]] = {
     "OnlinePeriodicityMeter": {"window_size": 8},
     "RelativeErrorQuantileMeter": {"random_state": 7},
     "RunningStatistic": {"statistic_cls": AverageMeter, "window_size": 6},
+    # SPRT needs two fixed reference distributions.
+    "SPRTMeter": {"log_prob_null": norm.logpdf, "log_prob_alternative": norm(loc=1).logpdf},
 }
 
 

@@ -157,12 +157,23 @@ match.rules = ["bandit:B403", "bandit:B301"]
 match.file_patterns = ["examples/example_kafka_consumer.py"]
 set.ignored = true
 
-[smells]
-mode = "monitor"
+# Standalone Hugging Face Space engines are staged independently and cannot cross-import DetectorTrace.
+[[triage]]
+match.rules = ["qlty:similar-code"]
+match.file_patterns = ["spaces/pysad_space/engine.py", "spaces/studio/engine.py"]
+set.ignored = true
 
-# Detector constructors take their hyperparameters as keyword arguments, scikit-learn style.
+[smells]
+mode = "block"
+
+# Detector constructors, plotting helpers, and Space/benchmark entrypoints take scikit-learn style kwargs.
 [smells.function_parameters]
-threshold = 7
+enabled = false
+
+# Per-function complexity is enforced by function_complexity and radarlint-python:S3776;
+# file-level sums penalize cohesive single-detector modules and benchmark CLIs.
+[smells.file_complexity]
+enabled = false
 
 [[source]]
 name = "default"
@@ -180,7 +191,7 @@ name = "osv-scanner"
 
 [[plugin]]
 name = "radarlint-python"
-mode = "monitor"
+mode = "block"
 
 [[plugin]]
 name = "ripgrep"

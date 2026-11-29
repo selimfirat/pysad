@@ -538,6 +538,43 @@ def _safe_feature_bounds(X_prefix: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return mins - 0.1 * span, maxes + 0.1 * span
 
 
+def _build_lop_preset(X: np.ndarray, warmup: int) -> tuple[BaseModel, int | None]:
+    init_len = min(len(X), max(15, min(60, warmup)))
+    return (
+        LocalOutlierProbability(
+            initial_X=X[:init_len], num_neighbors=min(10, max(1, init_len - 1))
+        ),
+        None,
+    )
+
+
+def _build_rshash_preset(prefix: np.ndarray) -> tuple[BaseModel, int | None]:
+    mins, maxes = _safe_feature_bounds(prefix)
+    return RSHash(feature_mins=mins, feature_maxes=maxes, random_state=0), None
+
+
+def _build_hst_preset(prefix: np.ndarray, warmup: int) -> tuple[BaseModel, int | None]:
+    mins, maxes = _safe_feature_bounds(prefix)
+    return (
+        HalfSpaceTrees(
+            feature_mins=mins,
+            feature_maxes=maxes,
+            window_size=min(200, max(50, warmup)),
+            num_trees=25,
+            random_state=0,
+        ),
+        None,
+    )
+
+
+def _build_seasonal_hybrid_esd_preset(
+    X: np.ndarray, seasonal_period: int, uni_idx: int
+) -> tuple[BaseModel, int | None]:
+    period = max(4, min(seasonal_period, max(4, len(X) // 6)))
+    win = min(len(X) - 1, max(2 * period + 2, 4 * period))
+    return SeasonalHybridESD(period=period, window_size=win, direction="both", alpha=0.01), uni_idx
+
+
 def _make_preset_detector(
     name: str,
     X: np.ndarray,
@@ -548,38 +585,16 @@ def _make_preset_detector(
     is_uni = X.shape[1] == 1
     uni_idx = 0 if is_uni else primary_feature_idx
     prefix = X[: max(10, warmup)]
-    if name == "LocalOutlierProbability":
-        init_len = min(len(X), max(15, min(60, warmup)))
-        model: BaseModel = LocalOutlierProbability(
-            initial_X=X[:init_len], num_neighbors=min(10, max(1, init_len - 1))
-        )
-        return model, name, None
-    if name == "RSHash":
-        mins, maxes = _safe_feature_bounds(prefix)
-        return RSHash(feature_mins=mins, feature_maxes=maxes, random_state=0), name, None
-    if name == "HalfSpaceTrees":
-        mins, maxes = _safe_feature_bounds(prefix)
-        model = HalfSpaceTrees(
-            feature_mins=mins,
-            feature_maxes=maxes,
-            window_size=min(200, max(50, warmup)),
-            num_trees=25,
-            random_state=0,
-        )
-        return model, name, None
-    if name == "SeasonalHybridESD":
-        period = max(4, min(seasonal_period, max(4, len(X) // 6)))
-        win = min(len(X) - 1, max(2 * period + 2, 4 * period))
-        return (
-            SeasonalHybridESD(period=period, window_size=win, direction="both", alpha=0.01),
-            name,
-            uni_idx,
-        )
-    simple_presets: dict[str, tuple[BaseModel, int | None]] = {
-        "SmartSifter": (SmartSifter(random_state=0), None),
-        "KNNCAD": (KNNCAD(probationary_period=max(20, min(warmup, len(X) // 3))), uni_idx),
-        "LODA": (LODA(random_state=0), None),
-        "RobustRandomCutForest": (
+
+    presets = {
+        "LocalOutlierProbability": lambda: _build_lop_preset(X, warmup),
+        "RSHash": lambda: _build_rshash_preset(prefix),
+        "HalfSpaceTrees": lambda: _build_hst_preset(prefix, warmup),
+        "SeasonalHybridESD": lambda: _build_seasonal_hybrid_esd_preset(X, seasonal_period, uni_idx),
+        "SmartSifter": lambda: (SmartSifter(random_state=0), None),
+        "KNNCAD": lambda: (KNNCAD(probationary_period=max(20, min(warmup, len(X) // 3))), uni_idx),
+        "LODA": lambda: (LODA(random_state=0), None),
+        "RobustRandomCutForest": lambda: (
             RobustRandomCutForest(
                 num_trees=20,
                 tree_size=128,
@@ -589,7 +604,7 @@ def _make_preset_detector(
             ),
             None,
         ),
-        "xStream": (
+        "xStream": lambda: (
             xStream(
                 num_components=min(60, max(16, X.shape[1] * 4)),
                 n_chains=40,
@@ -599,15 +614,16 @@ def _make_preset_detector(
             ),
             None,
         ),
-        "MedianAbsoluteDeviation": (
+        "MedianAbsoluteDeviation": lambda: (
             MedianAbsoluteDeviation(window_size=min(300, max(50, warmup))),
             uni_idx,
         ),
     }
-    entry = simple_presets.get(name)
-    if entry is not None:
-        return entry[0], name, entry[1]
-    return None
+    builder = presets.get(name)
+    if builder is None:
+        return None
+    model, feat_idx = builder()
+    return model, name, feat_idx
 
 
 def _apply_generic_detector_overrides(

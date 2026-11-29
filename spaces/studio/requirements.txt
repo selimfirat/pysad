@@ -1,6 +1,6 @@
-gradio>=5.0,<7
-plotly>=5.24
-fastapi>=0.115
-uvicorn[standard]>=0.32
-python-multipart>=0.0.12
+gradio==5.25.0
+plotly==5.24.1
+fastapi==0.115.0
+uvicorn[standard]==0.32.0
+python-multipart==0.0.12
 pysad @ git+https://github.com/selimfirat/pysad.git@15dbdfe396e549ab6e0fad90339603e14c927191

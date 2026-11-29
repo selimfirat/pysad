@@ -142,12 +142,9 @@ class _BucketScoreEnsembler(PYODScoreEnsembler):
         if not self.bootstrap_estimators:
             idx = rng.permutation(n_estimators).reshape(self.n_buckets, bucket_size)
         else:
-            idx = np.array(
-                [
-                    rng.choice(n_estimators, size=bucket_size, replace=False)
-                    for _ in range(self.n_buckets)
-                ]
-            )
+            idx = np.empty((self.n_buckets, bucket_size), dtype=int)
+            for b in range(self.n_buckets):
+                idx[b] = rng.choice(n_estimators, size=bucket_size, replace=False)
         grouped = scores[:, idx]  # (num_instances, n_buckets, bucket_size)
         if self._aom:
             return np.asarray(grouped.max(axis=2).mean(axis=1), dtype=np.float64)

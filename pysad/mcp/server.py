@@ -4,7 +4,7 @@ This module provides a Model Context Protocol (MCP) server that exposes PySAD's
 streaming anomaly detectors, drift meters, and explainability tools to AI assistants.
 
 It provides two interfaces:
-1. Session-based API (backward compatible): initialize_detector, score_point, etc.
+1. Session tools: initialize_detector, score_point, and related operations.
 2. Auto-discovered tools: One tool per detector/statistic with explicit parameters.
 
 Usage:
@@ -29,22 +29,12 @@ import numpy as np
 from mcp.server.mcpserver import Context, MCPServer
 from numpy.typing import NDArray
 
+from pysad.mcp._streams import load_stream
 from pysad.mcp.tools import register_all_tools
 from pysad.models import __all__ as MODEL_NAMES
-from pysad.utils import ArrayStreamer, CSVStreamer, Data, generate_stream
 from pysad.utils._naming import calibrator_alias, snake_case
 
 _CALIBRATION_MODULE = "pysad.transform.probability_calibration"
-_BUNDLED_STREAM_SOURCES: dict[str, tuple[str, bool]] = {
-    "nyc_taxi": ("nab/realKnownCause/nyc_taxi.csv", True),
-    "arrhythmia": ("arrhythmia.mat", False),
-    "creditcard": ("creditcard/creditcard.arff", False),
-}
-
-
-def _class_name_to_key(name: str) -> str:
-    """Convert a class name to its user-facing key, the lowercased class name."""
-    return name.lower()
 
 
 @dataclass
@@ -70,8 +60,10 @@ async def _log(ctx: Context[Any, Any] | None, message: str, level: str = "info")
         await getattr(ctx, level)(message)
 
 
-def _get_state(ctx: Context[Any, Any]) -> SessionState:
+def _get_state(ctx: Context[Any, Any] | None) -> SessionState:
     """Get or create session state from MCP context."""
+    if ctx is None:
+        return SessionState()
     context: Any = ctx
     if not hasattr(context, "_pysad_state"):
         context._pysad_state = SessionState()
@@ -86,38 +78,19 @@ def _build_detector_map() -> dict[str, tuple[str, str]]:
     for name in MODEL_NAMES:
         if name in skip_names or name.startswith("_"):
             continue
-        detectors[_class_name_to_key(name)] = ("pysad.models", name)
+        detectors[name.lower()] = ("pysad.models", name)
     return detectors
 
 
-def _set_stream_data(state: SessionState, X: NDArray[Any], y: NDArray[Any] | None) -> None:
-    """Populate session stream state from a feature matrix and an optional label vector."""
-    state.stream_data = [x for x in ArrayStreamer().iter(X)]
-    state.stream_labels = y.tolist() if y is not None else None
-    state.step = 0
-
-
-def _load_stream_data(
-    path: str, max_points: int | None, drop_first_column: bool = False
-) -> tuple[NDArray[Any], NDArray[Any] | None]:
-    """Load a bundled data source and trim it to *max_points* when given."""
-    data = Data()
-    X, y = data.get_data(path, download=True)
-    if drop_first_column:
-        X = X[:, 1:]
-    if max_points:
-        X = X[:max_points]
-        y = y[:max_points] if y is not None else None
-    return X, y
-
-
-def _calibrate(state: SessionState, score: float, thresh: float) -> dict[str, Any]:
-    """Calibrate *score* with the session calibrator and return result fields."""
-    calibrated = state.calibrator.fit_transform_partial(score)
-    return {
-        "calibrated_score": float(calibrated),
-        "alert": bool(calibrated > thresh),
-    }
+def _score_features(state: SessionState, x: NDArray[Any], threshold: float) -> dict[str, Any]:
+    """Score one feature vector and calibrate it when the session has a calibrator."""
+    score = state.detector.fit_score_partial(x)
+    result = {"step": state.step, "features": x.tolist(), "score": float(score)}
+    if state.calibrator is not None:
+        calibrated = state.calibrator.fit_transform_partial(score)
+        result.update(calibrated_score=float(calibrated), alert=bool(calibrated > threshold))
+    state.step += 1
+    return result
 
 
 def create_mcp_server(*, allow_local_csv: bool = True) -> MCPServer:
@@ -165,7 +138,7 @@ def create_mcp_server(*, allow_local_csv: bool = True) -> MCPServer:
             ctx=ctx,
         )
 
-    # Register session-based tools (backward compatible)
+    # Register session tools.
     mcp.add_tool(initialize_detector)
     mcp.add_tool(initialize_calibrator)
     mcp.add_tool(
@@ -185,7 +158,7 @@ def create_mcp_server(*, allow_local_csv: bool = True) -> MCPServer:
     return mcp
 
 
-# Session-based tool definitions (backward compatible)
+# Session tools.
 async def initialize_detector(
     detector_name: str = "loda",
     detector_kwargs: str = "{}",
@@ -206,10 +179,7 @@ async def initialize_detector(
     Returns:
         Dictionary with initialization status and detector info.
     """
-    if ctx:
-        state = _get_state(ctx)
-    else:
-        state = SessionState()
+    state = _get_state(ctx)
     await _log(ctx, f"Initializing detector: {detector_name}")
 
     detectors = _build_detector_map()
@@ -264,10 +234,7 @@ async def initialize_calibrator(
     Returns:
         Dictionary with initialization status and calibrator info.
     """
-    if ctx:
-        state = _get_state(ctx)
-    else:
-        state = SessionState()
+    state = _get_state(ctx)
     await _log(ctx, f"Initializing calibrator: {calibrator_name}")
 
     cal_mod = importlib.import_module(_CALIBRATION_MODULE)
@@ -309,52 +276,6 @@ async def initialize_calibrator(
         return {"success": False, "error": str(e)}
 
 
-def _load_csv_stream(
-    state: SessionState,
-    source: str,
-    feature_columns: str | None,
-    label_column: str | None,
-    max_points: int | None,
-) -> None:
-    """Populate session stream state from a CSV file path."""
-    csv_feature_columns = (
-        [int(c.strip()) for c in feature_columns.split(",")] if feature_columns else None
-    )
-    csv_label_column = int(label_column) if label_column else None
-    csv_streamer = CSVStreamer(
-        feature_columns=csv_feature_columns,
-        label_column=csv_label_column,
-        has_header=True,
-    )
-    state.stream_data = []
-    state.stream_labels = []
-    for item in csv_streamer.iter(source):
-        if max_points and len(state.stream_data) >= max_points:
-            break
-        if isinstance(item, tuple):
-            x_arr, y_val = item
-            state.stream_labels.append(int(y_val) if y_val is not None else 0)
-        else:
-            x_arr = item
-            state.stream_labels.append(0)
-        state.stream_data.append(x_arr)
-    state.step = 0
-
-
-def _populate_named_stream(state: SessionState, source: str, max_points: int | None) -> bool:
-    """Populate session stream state from a named synthetic or bundled source."""
-    if source == "synthetic":
-        X_syn, y_syn = generate_stream(num_instances=max(max_points or 1000, 200))
-        _set_stream_data(state, X_syn, y_syn)
-        return True
-    if source not in _BUNDLED_STREAM_SOURCES:
-        return False
-    path, drop_first = _BUNDLED_STREAM_SOURCES[source]
-    X_bun, y_bun = _load_stream_data(path, max_points, drop_first_column=drop_first)
-    _set_stream_data(state, X_bun, y_bun)
-    return True
-
-
 async def initialize_stream(
     source: str = "synthetic",
     max_points: int | None = None,
@@ -374,14 +295,15 @@ async def initialize_stream(
     Returns:
         Dictionary with initialization status and stream info.
     """
-    state = _get_state(ctx) if ctx else SessionState()
+    state = _get_state(ctx)
     await _log(ctx, f"Initializing stream from source: {source}")
 
     try:
-        if source.endswith(".csv"):
-            _load_csv_stream(state, source, feature_columns, label_column, max_points)
-        elif not _populate_named_stream(state, source, max_points):
+        stream = load_stream(source, max_points, feature_columns, label_column)
+        if stream is None:
             return {"success": False, "error": f"Unknown data source: {source}"}
+        state.stream_data, state.stream_labels = stream
+        state.step = 0
 
         await _log(ctx, f"Stream initialized with {len(state.stream_data)} points")
         return {
@@ -430,7 +352,7 @@ async def score_point(
     Returns:
         Dictionary with anomaly score, calibrated score, alert status, and metadata.
     """
-    state = _get_state(ctx) if ctx else SessionState()
+    state = _get_state(ctx)
     await _log(ctx, "Scoring data point")
 
     if state.detector is None:
@@ -442,31 +364,18 @@ async def score_point(
     try:
         x, label = _next_score_point(state, features, use_stream)
 
-        # Score the point
-        score = state.detector.fit_score_partial(x)
-
-        result = {
-            "success": True,
-            "step": state.step,
-            "features": x.tolist(),
-            "score": float(score),
-            "label": label,
-        }
-
-        # Apply calibrator if available
+        thresh = threshold if threshold is not None else state.threshold
+        result = _score_features(state, x, thresh)
+        result.update(success=True, label=label)
         if state.calibrator is not None:
-            thresh = threshold if threshold is not None else state.threshold
-            result.update(_calibrate(state, score, thresh))
             result["threshold"] = thresh
-
-        state.step += 1
 
         cal_msg = (
             f", Calibrated: {result.get('calibrated_score', 'N/A'):.4f}"
             if "calibrated_score" in result
             else ""
         )
-        await _log(ctx, f"Score: {score:.4f}{cal_msg}")
+        await _log(ctx, f"Score: {result['score']:.4f}{cal_msg}")
 
         return result
     except ValueError as e:
@@ -491,10 +400,7 @@ async def score_batch(
     Returns:
         Dictionary with list of results for each point.
     """
-    if ctx:
-        state = _get_state(ctx)
-    else:
-        state = SessionState()
+    state = _get_state(ctx)
     await _log(ctx, f"Scoring batch of {len(features_list)} points")
 
     if state.detector is None:
@@ -509,19 +415,7 @@ async def score_batch(
 
         for features in features_list:
             x = np.asarray(features, dtype=float)
-            score = state.detector.fit_score_partial(x)
-
-            result = {
-                "step": state.step,
-                "features": x.tolist(),
-                "score": float(score),
-            }
-
-            if state.calibrator is not None:
-                result.update(_calibrate(state, score, thresh))
-
-            results.append(result)
-            state.step += 1
+            results.append(_score_features(state, x, thresh))
 
         await _log(
             ctx,
@@ -547,10 +441,7 @@ async def get_status(ctx: Context[Any, Any] | None = None) -> dict[str, Any]:
     Returns:
         Dictionary with current session status.
     """
-    if ctx:
-        state = _get_state(ctx)
-    else:
-        state = SessionState()
+    state = _get_state(ctx)
 
     return {
         "success": True,
@@ -574,10 +465,7 @@ async def reset_session(ctx: Context[Any, Any] | None = None) -> dict[str, Any]:
     Returns:
         Dictionary with reset status.
     """
-    if ctx:
-        state = _get_state(ctx)
-    else:
-        state = SessionState()
+    state = _get_state(ctx)
     await _log(ctx, "Resetting session")
 
     state.detector = None

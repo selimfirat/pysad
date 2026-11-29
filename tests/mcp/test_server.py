@@ -312,6 +312,26 @@ async def test_score_batch_applies_calibration(mock_context) -> None:
     assert result["threshold"] == 0.5
 
 
+async def test_batch_matches_point_scores_and_session_position() -> None:
+    """Batch and point calls produce the same calibrated scores and session position."""
+    point_context = Context()
+    batch_context = Context()
+    features = [[1.0, 2.0], [3.0, 4.0], [8.0, 9.0]]
+    for ctx in (point_context, batch_context):
+        await initialize_detector(random_state=42, ctx=ctx)
+        await initialize_calibrator(ctx=ctx)
+
+    points = [await score_point(row, threshold=0.5, ctx=point_context) for row in features]
+    batch = await score_batch(features, threshold=0.5, ctx=batch_context)
+
+    assert batch["success"] is True
+    for point, result in zip(points, batch["results"], strict=True):
+        assert point["success"] is True
+        assert point["threshold"] == batch["threshold"]
+        assert {key: point[key] for key in result} == result
+    assert await get_status(point_context) == await get_status(batch_context)
+
+
 async def test_get_status_reports_session_state(mock_context) -> None:
     """Status reports the active detector, calibrator, and stream position."""
     await initialize_detector(ctx=mock_context)

@@ -22,7 +22,8 @@ After shortlisting candidates from the benchmark tables, compare them on your ow
 Protocol, kernels, and local runs
 ---------------------------------
 
-- :doc:`benchmarks/methodology`: prequential evaluation protocol, metric definitions, audit summary, and benchmark limitations.
+- :doc:`benchmarks/methodology`: prequential evaluation protocol, metric definitions, and benchmark limitations.
+- :doc:`benchmark_history`: saved snapshots, source changes, and reproducibility audits.
 - :doc:`benchmarks/kernels`: optional ``pysad_kernels`` PyO3 tree traversal timings.
 - :doc:`benchmarks/run`: local commands to rerun detectors, add custom models, check against ``master``, and regenerate tables.
 
@@ -30,5 +31,6 @@ Protocol, kernels, and local runs
    :hidden:
 
    benchmarks/methodology
+   benchmark_history
    benchmarks/kernels
    benchmarks/run

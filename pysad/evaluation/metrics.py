@@ -12,6 +12,21 @@ from pysad.core.base_metric import BaseMetric
 
 _BINARY_LABEL_ERROR = "y_true must be 0 or 1."
 _LENGTH_MISMATCH_ERROR = "y_true and y_pred must have the same length."
+_AUROC_CLASS_ERROR = "Only one class present in y_true. ROC AUC score is not defined in that case."
+
+__bibtex__ = r"""
+@article{dawid1984prequential,
+  author={Dawid, A. P.},
+  title={Present Position and Potential Developments: Some Personal Views:
+         Statistical Theory: The Prequential Approach},
+  journal={Journal of the Royal Statistical Society. Series A (General)},
+  volume={147},
+  number={2},
+  pages={278--292},
+  year={1984},
+  doi={10.2307/2981683}
+}
+"""
 
 
 def _validate_binary_probability(y_true: int, y_pred: float) -> None:
@@ -418,10 +433,56 @@ class AUROCMetric(BaseSKLearnMetric):
 
     def _evaluate(self, y_true: list[int], y_pred: list[float]) -> float:
         if len(set(y_true)) <= 1:
-            raise ValueError(
-                "Only one class present in y_true. ROC AUC score is not defined in that case."
-            )
+            raise ValueError(_AUROC_CLASS_ERROR)
         return cast(float, roc_auc_score(y_true, y_pred))
+
+
+class TimeDecayedAUROCMetric(BaseSKLearnMetric):
+    r"""Area under the ROC curve with exponential weights in stream order.
+
+    Observation i has weight ``decay_factor ** (n - 1 - i)`` after n updates.
+    Each positive-negative comparison uses the product of both weights.
+    Tied scores count as half a correct comparison. Higher scores mean more
+    anomalous instances. A decay factor of 1 gives ordinary AUROC.
+    If fewer than two classes exist, ``get()`` raises ``ValueError``.
+
+    Dawid defines prequential evaluation :cite:`dawid1984prequential`.
+    This metric adds exponential observation weights to standard AUROC.
+    Dawid does not define this weighting formula. Score each instance before
+    training on it to keep evaluation prequential.
+
+    Updates take amortized O(1) time. The metric stores all labels and scores,
+    which takes O(n) memory. Reading the score takes O(n log n) time.
+    Weights use each class's latest observation as their time origin.
+    This rescaling preserves AUROC and avoids losing a class to underflow
+    during long gaps. Very old observations can still underflow to zero.
+
+    Args:
+        decay_factor (float): Weight multiplier per new observation, in
+            (0, 1]. Smaller values give recent observations more weight
+            (Default=0.99).
+    """
+
+    def __init__(self, decay_factor: float = 0.99) -> None:
+        if not 0.0 < decay_factor <= 1.0:
+            raise ValueError("decay_factor must be in (0, 1].")
+        super().__init__()
+        self.decay_factor = decay_factor
+
+    def _evaluate(self, y_true: list[int], y_pred: list[float]) -> float:
+        classes = set(y_true)
+        if not classes <= {0, 1}:
+            raise ValueError(_BINARY_LABEL_ERROR)
+        if len(classes) < 2:
+            raise ValueError(_AUROC_CLASS_ERROR)
+        labels = np.asarray(y_true)
+        positions = np.arange(len(y_true))
+        weights = np.empty(len(y_true), dtype=np.float64)
+        for label in (0, 1):
+            mask = labels == label
+            class_positions = positions[mask]
+            weights[mask] = self.decay_factor ** (class_positions[-1] - class_positions)
+        return cast(float, roc_auc_score(y_true, y_pred, sample_weight=weights))
 
 
 class AUPRMetric(BaseSKLearnMetric):

@@ -3,7 +3,10 @@ Statistics
 
 .. module:: pysad.statistics
 
-This module holds running statistics. A running statistic changes as you add values with ``update``, and ``get`` returns its current value. Removable meters also support removing past values with ``remove`` (and can be windowed with :class:`RunningStatistic`); :class:`ADWINMeter`, :class:`CUSUMMeter`, :class:`DDMMeter`, :class:`EDDMMeter`, :class:`ExponentialMovingAverageMeter`, :class:`FHDDMMeter`, :class:`FHDDMSAddMeter`, :class:`FHDDMSMeter`, :class:`GeometricMovingAverageMeter`, :class:`HDDMAMeter`, :class:`HDDMWMeter`, :class:`KSWINMeter`, :class:`OnlinePeriodicityMeter`, :class:`PageHinkleyMeter`, and :class:`QuantileMeter` manage their own state without supporting ``remove``.
+This module holds running statistics. Call ``update`` to add a value, then call
+``get`` to read the statistic. Removable meters also support ``remove`` and can use
+:class:`RunningStatistic` for windowed summaries. Each meter's class documentation
+describes its supported operations.
 
 :class:`CUSUMMeter` tracks shifts from a fixed target mean. Its ``get()`` method
 returns the larger cumulative deviation. Its ``drift_detected`` flag reports
@@ -13,10 +16,14 @@ method returns the two-sided Page-Hinkley statistic. Its ``drift_detected``
 flag reports when this value exceeds ``threshold`` after at least
 ``min_instances`` observations. The next update restarts both sums and the
 running mean. Use :class:`CUSUMMeter` to track shifts from a fixed target mean.
-This module holds running statistics. Call ``update`` to add a value, then call
-``get`` to read the statistic. Removable meters also support ``remove`` and can use
-:class:`RunningStatistic` for windowed summaries. Each meter's class documentation
-describes its supported operations.
+
+:class:`SPRTMeter` tests two fixed reference distributions with Wald's sequential
+probability ratio test :cite:`wald1945sequential`. Pass log density or log mass
+functions for the null and alternative hypotheses. ``get()`` returns the cumulative
+log likelihood ratio. ``decision`` returns None while the test continues, 0 for the
+null, or 1 for the alternative. After either threshold crossing, updates stop
+changing the evidence. Call ``reset()`` to start another test. The meter does not
+support removal or a :class:`RunningStatistic` window.
 
 :class:`ExponentialMovingAverageMeter` and
 :class:`ExponentialMovingVarianceMeter` use the same weights. Both accept

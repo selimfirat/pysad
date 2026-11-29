@@ -271,6 +271,18 @@ def _init_info(init_rel: str) -> tuple[dict[str, str], frozenset[str], bool]:
     return reexports, frozenset(defs), has_wildcard
 
 
+def _resolve_reexported_symbol(
+    target_mod: str, init_rel: str, name: str, seen: set[str]
+) -> tuple[str | None, bool]:
+    target_rel = _mod_to_rel_file(target_mod)
+    if target_rel is None:
+        return None, True
+    if target_rel.endswith(_INIT_SUFFIX) and target_rel != init_rel and target_rel not in seen:
+        seen.add(target_rel)
+        return _resolve_symbol_from_package(target_mod, target_rel, name, seen)
+    return target_rel, False
+
+
 def _resolve_symbol_from_package(
     pkg_mod: str, init_rel: str, name: str, seen: set[str]
 ) -> tuple[str | None, bool]:
@@ -287,21 +299,10 @@ def _resolve_symbol_from_package(
     if sub_init in py_files:
         return sub_init, True
 
-    reexports, defs, has_wildcard = _init_info(init_rel)
+    reexports, defs, _ = _init_info(init_rel)
     if name in reexports:
-        target_mod = reexports[name]
-        target_rel = _mod_to_rel_file(target_mod)
-        if target_rel is None:
-            return None, True
-        if target_rel.endswith(_INIT_SUFFIX) and target_rel != init_rel and target_rel not in seen:
-            seen.add(target_rel)
-            return _resolve_symbol_from_package(target_mod, target_rel, name, seen)
-        return target_rel, False
-    if name in defs:
-        return None, False
-    if has_wildcard:
-        return None, True
-    return None, True
+        return _resolve_reexported_symbol(reexports[name], init_rel, name, seen)
+    return None, name not in defs
 
 
 def _walk_import_node(

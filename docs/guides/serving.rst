@@ -1,10 +1,10 @@
 .. meta::
-   :description: Run PySAD with Prometheus alerts, OpenTelemetry metrics, Kafka, FastAPI, the MCP server, and disk or Redis state checkpoints.
+   :description: Run PySAD with Pathway, Prometheus alerts, OpenTelemetry metrics, Kafka, FastAPI, the MCP server, and disk or Redis state checkpoints.
 
 Serve detectors in production
 =============================
 
-This guide covers Kafka consumers, FastAPI endpoints, disk and Redis checkpoints, Prometheus alerting, and OpenTelemetry metrics. External clients belong in your application environment, not in PySAD dependencies.
+This guide covers Pathway streams, Kafka consumers, FastAPI endpoints, disk and Redis checkpoints, Prometheus alerting, and OpenTelemetry metrics. External clients belong in your application environment, not in PySAD dependencies.
 
 .. code-block:: python
 
@@ -46,6 +46,73 @@ Install ``kafka-python`` or ``confluent-kafka``. Keep one detector per independe
            print(f"ALERT partition={p} score={score:.4f} prob={prob:.4f}")
 
 Deserialize payloads with a schema registry (Avro, Protobuf) or JSON with fixed feature order in production.
+
+Pathway streaming CSV
+---------------------
+
+Use a Pathway subscription to score new rows with one PySAD detector.
+Install ``pathway`` in your application environment.
+Create ``metrics.csv`` with this content:
+
+.. code-block:: text
+
+   sequence,cpu,memory
+   1,0.10,0.20
+   2,0.15,0.25
+   3,0.90,0.95
+
+Save this recipe as ``pathway_serving.py`` and run ``python pathway_serving.py``:
+
+.. code-block:: python
+
+   import numpy as np
+   import pathway as pw
+
+   from pysad.models import LODA
+
+   class MetricSchema(pw.Schema):
+       sequence: int
+       cpu: float
+       memory: float
+
+   model = LODA(random_state=0)
+
+   def score_row(
+       key: pw.Pointer,
+       row: dict,
+       time: int,
+       is_addition: bool,
+   ) -> None:
+       if not is_addition:
+           raise ValueError("This recipe requires append-only input.")
+       values = np.array([row["cpu"], row["memory"]], dtype=np.float64)
+       score = model.fit_score_partial(values)
+       print(row["sequence"], score, flush=True)
+
+   metrics = pw.io.csv.read(
+       "metrics.csv",
+       schema=MetricSchema,
+       mode="streaming",
+   )
+   pw.io.subscribe(metrics, on_change=score_row, sort_by=[metrics.sequence])
+   pw.run()
+
+Append new rows with increasing ``sequence`` values while the process runs.
+Keep the feature order fixed as ``cpu``, then ``memory``.
+``fit_score_partial`` scores each row before the detector learns from it.
+Higher scores mean more anomalous rows. See :doc:`alerts` for thresholds and calibration.
+
+The `CSV connector <https://pathway.com/developers/api-docs/pathway-io/csv/>`_
+tracks file changes. Do not edit, replace, or delete earlier input rows.
+PySAD cannot undo earlier model updates, so this recipe rejects deletions.
+The `subscription API <https://pathway.com/developers/api-docs/pathway-io/#pathway.io.subscribe>`_
+sorts rows by ``sequence`` within each batch only.
+It does not reorder late rows across batches.
+Use one Pathway worker and one ordered input stream for this recipe.
+Keep detector updates in the subscription callback rather than a table expression that can run again after input changes.
+The detector lives in Python memory. Pathway checkpoints do not save this model automatically.
+If the process restarts, replay the input to rebuild the detector.
+Printed scores can repeat after a restart.
 
 FastAPI streaming endpoints
 ---------------------------

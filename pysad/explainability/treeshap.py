@@ -226,26 +226,54 @@ def _treeshap_tree(
     return phi
 
 
-def _make_tree_arrays(
-    features: NDArray[np.intp],
-    thresholds: NDArray[np.float64],
-    left: NDArray[np.intp],
-    right: NDArray[np.intp],
-    values: NDArray[np.float64],
-    left_fracs: NDArray[np.float64] | None,
-) -> _TreeArrays:
-    """Wrap raw per-tree arrays and fill default cover fractions when omitted."""
-    resolved_fracs = (
-        np.full(len(features), 0.5, dtype=np.float64) if left_fracs is None else left_fracs
-    )
-    return _TreeArrays(
-        features=features,
-        thresholds=thresholds,
-        left_children=left,
-        right_children=right,
-        values=values,
-        left_fractions=resolved_fracs,
-    )
+_PackedTree = tuple[
+    NDArray[np.intp],
+    NDArray[np.float64],
+    NDArray[np.intp],
+    NDArray[np.intp],
+    NDArray[np.float64],
+]
+
+
+def _ensemble_shap(
+    x: NDArray[np.float64],
+    trees: Sequence[_PackedTree],
+    num_features: int,
+    left_fractions: Sequence[NDArray[np.float64] | None] | None,
+    weights: NDArray[np.float64] | None = None,
+) -> NDArray[np.float64]:
+    """Average tree contributions with optional weights and cover fractions."""
+    total_phi = np.zeros(num_features, dtype=np.float64)
+    num_trees = len(trees)
+    total_weight = num_trees if weights is None else float(weights.sum())
+    if math.isclose(total_weight, 0.0, abs_tol=0.0):
+        return total_phi
+
+    if left_fractions is None:
+        left_fractions = [None] * num_trees
+
+    tree_weights = [1.0] * num_trees if weights is None else weights
+    for (features, thresholds, left, right, values), fractions, weight in zip(
+        trees, left_fractions, tree_weights, strict=True
+    ):
+        if len(features) == 0 or math.isclose(float(weight), 0.0, abs_tol=0.0):
+            continue
+        tree = _TreeArrays(
+            features=features,
+            thresholds=thresholds,
+            left_children=left,
+            right_children=right,
+            values=values,
+            left_fractions=(
+                np.full(len(features), 0.5, dtype=np.float64) if fractions is None else fractions
+            ),
+        )
+        phi = _treeshap_tree(x, tree, num_features)
+        if weights is not None:
+            phi *= weight
+        total_phi += phi
+
+    return total_phi / total_weight
 
 
 def treeshap_ensemble(
@@ -273,29 +301,21 @@ def treeshap_ensemble(
     Returns:
         SHAP values for each feature, shape (num_features,).
     """
-    total_phi = np.zeros(num_features, dtype=np.float64)
-    num_trees = len(trees_features)
-    if num_trees == 0:
-        return total_phi
-
-    if trees_left_fractions is None:
-        trees_left_fractions = [None] * num_trees
-
-    for features, thresholds, left, right, values, left_fracs in zip(
-        trees_features,
-        trees_thresholds,
-        trees_left,
-        trees_right,
-        trees_values,
-        trees_left_fractions,
-        strict=True,
-    ):
-        if len(features) == 0:
-            continue
-        tree = _make_tree_arrays(features, thresholds, left, right, values, left_fracs)
-        total_phi += _treeshap_tree(x, tree, num_features)
-
-    return total_phi / num_trees
+    return _ensemble_shap(
+        x=x,
+        trees=list(
+            zip(
+                trees_features,
+                trees_thresholds,
+                trees_left,
+                trees_right,
+                trees_values,
+                strict=True,
+            )
+        ),
+        num_features=num_features,
+        left_fractions=trees_left_fractions,
+    )
 
 
 def treeshap_ensemble_weighted(
@@ -325,27 +345,19 @@ def treeshap_ensemble_weighted(
     Returns:
         SHAP values for each feature, shape (num_features,).
     """
-    total_phi = np.zeros(num_features, dtype=np.float64)
-    total_weight = float(tree_weights.sum())
-    if math.isclose(total_weight, 0.0, abs_tol=0.0):
-        return total_phi
-
-    if trees_left_fractions is None:
-        trees_left_fractions = [None] * len(trees_features)
-
-    for features, thresholds, left, right, values, weight, left_fracs in zip(
-        trees_features,
-        trees_thresholds,
-        trees_left,
-        trees_right,
-        trees_values,
-        tree_weights,
-        trees_left_fractions,
-        strict=True,
-    ):
-        if len(features) == 0 or math.isclose(float(weight), 0.0, abs_tol=0.0):
-            continue
-        tree = _make_tree_arrays(features, thresholds, left, right, values, left_fracs)
-        total_phi += _treeshap_tree(x, tree, num_features) * weight
-
-    return total_phi / total_weight
+    return _ensemble_shap(
+        x=x,
+        trees=list(
+            zip(
+                trees_features,
+                trees_thresholds,
+                trees_left,
+                trees_right,
+                trees_values,
+                strict=True,
+            )
+        ),
+        num_features=num_features,
+        left_fractions=trees_left_fractions,
+        weights=tree_weights,
+    )

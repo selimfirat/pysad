@@ -4,6 +4,7 @@ import math
 from itertools import combinations
 
 import numpy as np
+import pytest
 
 from pysad.explainability import treeshap_ensemble, treeshap_ensemble_weighted
 
@@ -582,3 +583,56 @@ def test_treeshap_depth_20_chain_tree():
 
     expected_each = (1.0 - 2.0**-depth) / depth
     np.testing.assert_allclose(phi, np.full(depth, expected_each), atol=1e-10)
+
+
+@pytest.mark.parametrize("weighted", [False, True])
+def test_empty_ensemble(weighted):
+    """An empty ensemble returns one zero for each output feature."""
+    x = np.array([0.3, 0.7])
+    if weighted:
+        phi = treeshap_ensemble_weighted(x, [], [], [], [], [], np.array([]), num_features=2)
+    else:
+        phi = treeshap_ensemble(x, [], [], [], [], [], num_features=2)
+    np.testing.assert_array_equal(phi, np.zeros(2))
+    assert phi.dtype == np.float64
+
+
+@pytest.mark.parametrize("weights", [[0.0, 0.0], [1.0, -1.0]])
+def test_zero_total_weight(weights):
+    """Zero total weight returns zero contributions."""
+    tree = _simple_tree()
+    phi = treeshap_ensemble_weighted(
+        np.array([0.3, 0.7]),
+        *[list(arrays) for arrays in zip(tree, tree, strict=True)],
+        np.array(weights),
+        num_features=2,
+    )
+    np.testing.assert_array_equal(phi, np.zeros(2))
+
+
+def test_weighted_covers_and_empty_trees():
+    """Empty trees retain their weight when the ensemble averages contributions."""
+    tree = _simple_tree()
+    reversed_tree = (*tree[:4], np.array([0.0, 0.0, 1.0]))
+    empty_tree = tuple(array[:0] for array in tree)
+    phi = treeshap_ensemble_weighted(
+        np.array([0.3, 0.7]),
+        *[list(arrays) for arrays in zip(tree, reversed_tree, empty_tree, tree, strict=True)],
+        np.array([1.0, 3.0, 2.0, 0.0]),
+        num_features=2,
+        trees_left_fractions=[np.array([0.25, 0.0, 0.0]), None, None, None],
+    )
+    np.testing.assert_allclose(phi, [-0.125, 0.0])
+
+
+@pytest.mark.parametrize("weights", [[1.0], [1.0, 1.0, 1.0]])
+def test_mismatched_tree_weights(weights):
+    """Each tree needs one weight when total weight is nonzero."""
+    tree = _simple_tree()
+    with pytest.raises(ValueError):
+        treeshap_ensemble_weighted(
+            np.array([0.3, 0.7]),
+            *[list(arrays) for arrays in zip(tree, tree, strict=True)],
+            np.array(weights),
+            num_features=2,
+        )

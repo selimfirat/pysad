@@ -1104,17 +1104,17 @@
     /* Notebooks tab */
     .notebook-cards {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-      gap: 12px;
-      margin-bottom: 14px;
+      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+      gap: 8px;
+      margin-bottom: 10px;
     }
     @media (max-width: 720px) { .notebook-cards { grid-template-columns: 1fr; } }
 
     .notebook-card {
       border: 1px solid var(--border);
-      border-radius: var(--radius-lg);
+      border-radius: var(--radius-md);
       background: var(--surface);
-      padding: 14px 16px;
+      padding: 8px 11px;
       cursor: pointer;
       text-align: left;
       transition: border-color 140ms var(--ease), background-color 140ms var(--ease);
@@ -1122,24 +1122,24 @@
     .notebook-card:hover { border-color: var(--accent); background: var(--surface-code); }
     .notebook-card.is-active {
       border: 2px solid var(--accent);
-      padding: 13px 15px;
+      padding: 7px 10px;
       background: var(--accent-soft);
     }
     .notebook-card-title {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 8px;
+      gap: 6px;
       font-weight: 700;
-      font-size: 0.92rem;
+      font-size: 0.84rem;
+      line-height: 1.25;
       color: var(--ink);
-      margin-bottom: 4px;
     }
-    .notebook-card p {
-      margin: 0;
-      font-size: 0.82rem;
+    .notebook-active-summary {
+      margin: 0 0 10px 0;
+      font-size: 0.84rem;
       color: var(--ink-secondary);
-      line-height: 1.45;
+      line-height: 1.4;
     }
     .notebook-frame-wrap {
       position: relative;
@@ -1147,11 +1147,11 @@
       border-radius: var(--radius-lg);
       overflow: hidden;
       background: var(--surface-code);
-      min-height: 700px;
+      min-height: 620px;
     }
     .notebook-frame {
       width: 100%;
-      height: 720px;
+      height: clamp(620px, 74vh, 840px);
       border: 0;
       display: block;
       background: var(--surface);
@@ -1989,10 +1989,11 @@
           </div>
 
           <div id="notebookCards" class="notebook-cards" role="group" aria-label="Choose example notebook"></div>
+          <p id="nbActiveSummary" class="notebook-active-summary"></p>
 
           <div class="notebook-frame-wrap">
             <div id="nbSkeleton" class="plot-skeleton">Loading JupyterLite notebook workspace...</div>
-            <iframe id="notebooksFrame" class="notebook-frame" title="PySAD JupyterLite Notebooks" loading="lazy"></iframe>
+            <iframe id="notebooksFrame" class="notebook-frame" title="PySAD JupyterLite Notebooks"></iframe>
           </div>
         </div>
       </section>
@@ -3458,15 +3459,17 @@
         .map((nb) => {
           const active = nb.path === activeNotebookPath;
           return `
-            <button type="button" class="notebook-card${active ? " is-active" : ""}" data-nb="${escapeHtml(nb.path)}">
+            <button type="button" class="notebook-card${active ? " is-active" : ""}" data-nb="${escapeHtml(nb.path)}" title="${escapeHtml(nb.summary)}">
               <div class="notebook-card-title">
                 <span>${escapeHtml(nb.title)}</span>
                 <span class="badge${active ? " badge-accent" : ""}">${escapeHtml(nb.category)}</span>
               </div>
-              <p>${escapeHtml(nb.summary)}</p>
             </button>`;
         })
         .join("");
+      const activeNb = DATA.notebooks.find((n) => n.path === activeNotebookPath);
+      const summaryEl = $("nbActiveSummary");
+      if (summaryEl) summaryEl.textContent = activeNb ? activeNb.summary : "";
       container.querySelectorAll(".notebook-card").forEach((card) => {
         card.addEventListener("click", () => {
           loadNotebookFrame(card.dataset.nb);
@@ -3486,6 +3489,9 @@
         const badge = card.querySelector(".badge");
         if (badge) badge.classList.toggle("badge-accent", active);
       });
+      const activeNb = DATA?.notebooks?.find((n) => n.path === activeNotebookPath);
+      const summaryEl = $("nbActiveSummary");
+      if (summaryEl) summaryEl.textContent = activeNb ? activeNb.summary : "";
       const frame = $("notebooksFrame");
       const skel = $("nbSkeleton");
       if (!notebooksLoaded || frame.getAttribute("src") !== targetUrl) {

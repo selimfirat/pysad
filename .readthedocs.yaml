@@ -9,31 +9,14 @@ build:
   os: ubuntu-22.04
   tools:
     python: "3.11"
-    # You can also specify other tool versions:
-    # nodejs: "20"
-    # rust: "1.70"
-    # golang: "1.20"
+  jobs:
+    install:
+      # Install the pinned runtime dependencies (Sphinx imports every model) and the
+      # Sphinx packages from pyproject.toml without locking the unpublished local
+      # `pysad[kernels]` extra, matching `.github/workflows/docs.yml`.
+      - python -m pip install uv
+      - VIRTUAL_ENV=$READTHEDOCS_VIRTUALENV_PATH uv pip install --group runtime --group docs
 
 # Build documentation in the "docs/" directory with Sphinx
 sphinx:
   configuration: docs/conf.py
-  # You can configure Sphinx to use a different builder, for instance use the dirhtml builder for simpler URLs
-  # builder: "dirhtml"
-  # Fail on all warnings to avoid broken references
-  # fail_on_warning: true
-
-# Optionally build your docs in additional formats such as PDF and ePub
-# formats:
-#    - pdf
-#    - epub
-
-# Install the pinned runtime dependencies (Sphinx imports every model, including the
-# optional ones) and the Sphinx packages from the dependency groups in pyproject.toml.
-# This runs `uv sync --group runtime --group docs`, the same groups .github/workflows/docs.yml installs.
-python:
-  install:
-    - method: uv
-      command: sync
-      groups:
-        - runtime
-        - docs

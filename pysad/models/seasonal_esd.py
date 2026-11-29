@@ -432,7 +432,7 @@ class SeasonalESD(BaseModel):
         # The window without the oldest item (which would be evicted when the new item arrives).
         window = self._window.window_view()
         if len(self._window) == self.window_size:
-            window = window[:-1]
+            window = window[1:]
         candidate = np.append(window, value)
         return self._score_window(candidate)
 

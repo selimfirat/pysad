@@ -104,6 +104,34 @@ def test_seasonal_esd_fit_score_does_not_double_append(monkeypatch):
     assert np.array_equal(seen_windows[0], np.array([0.0, 1.0, 2.0, 3.0, 3.0]))
 
 
+def test_seasonal_esd_score_partial_matches_fit_score_partial():
+    import numpy as np
+
+    from pysad.models import SeasonalESD
+
+    # score_partial then fit_partial must score the same window as fit_score_partial:
+    # the most recent window_size values ending with the new value. regression test for
+    # issue #1265, where score_partial dropped the newest value instead of the oldest.
+    rng = np.random.default_rng(0)
+    t = np.arange(200)
+    x = np.sin(2 * np.pi * t / 24) + rng.normal(0, 0.1, 200)
+    x[::40] += 1.5
+
+    model_a = SeasonalESD(period=24, window_size=73)
+    model_b = SeasonalESD(period=24, window_size=73)
+    scores_a = []
+    scores_b = []
+    for v in x:
+        p = np.array([v])
+        scores_a.append(model_a.fit_score_partial(p))
+        scores_b.append(model_b.score_partial(p))
+        model_b.fit_partial(p)
+
+    scores_a = np.array(scores_a, dtype=float)
+    scores_b = np.array(scores_b, dtype=float)
+    assert np.array_equal(scores_a, scores_b)
+
+
 def test_seasonal_esd_validates_configuration():
     from numpy.testing import assert_raises
 

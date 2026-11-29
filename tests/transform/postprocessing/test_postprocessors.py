@@ -64,18 +64,33 @@ def test_zscore_postprocessors_output_values():
     ]:
         postprocessed_scores = postprocessor.fit_transform(scores)
 
-        # A single observation has zero deviation from its own mean.
+        # A single observation has no previous scores, so its z-score is 0.
         assert postprocessed_scores[0] == 0.0
 
         expected = []
         for i in range(1, len(scores)):
-            start = 0 if window_size is None else max(0, i - window_size + 1)
-            values = scores[start : i + 1]
-            expected.append((scores[i] - np.mean(values)) / np.std(values, ddof=0))
+            start = 0 if window_size is None else max(0, i - window_size)
+            values = scores[start:i]
+            mean = float(np.mean(values))
+            std = float(np.std(values, ddof=0))
+            expected.append(0.0 if std == 0 else (scores[i] - mean) / std)
 
         np.testing.assert_allclose(
             postprocessed_scores[1:], expected, err_msg=type(postprocessor).__name__
         )
+
+
+def test_zscore_postprocessor_spike_is_not_capped_by_window_size():
+    import numpy as np
+
+    # The current score is normalized against the previous scores, so a spike is not
+    # capped by Samuelson's inequality sqrt(window_size - 1).
+    for window_size in [5, 10]:
+        postprocessor = ZScorePostprocessor(window_size=window_size)
+        for value in [0.0, 0.1] * 20:
+            postprocessor.fit_transform_partial(value)
+        z = postprocessor.fit_transform_partial(1e6)
+        assert z > np.sqrt(window_size - 1), (window_size, z)
 
 
 def test_postprocessors_return_zero_before_the_first_fit():

@@ -186,6 +186,11 @@ class MedianPostprocessor(_MeterPostprocessor):
 class ZScorePostprocessor(BasePostprocessor):
     """Normalizes scores via Z-score normalization over a sliding window or the full stream.
 
+    Each score is normalized against the mean and standard deviation of the previous scores
+    in the window, and then the score itself is added to the window. Because the current score
+    is not part of the window it is compared against, a large spike is not capped by
+    Samuelson's inequality and its z-score can exceed ``sqrt(window_size - 1)``.
+
     Args:
         window_size (int or None): Length of the sliding window of recent scores. If None, uses all previous scores (Default=None).
     """
@@ -215,6 +220,19 @@ class ZScorePostprocessor(BasePostprocessor):
         self.num_seen_ += 1
 
         return self
+
+    def fit_transform_partial(self, score: float) -> float:
+        """Normalizes ``score`` against the statistics of the previous scores, then fits the score.
+
+        Args:
+            score (float): Input score.
+
+        Returns:
+            float: Normalized score, or 0.0 before the first fit or when variance is zero.
+        """
+        transformed = self.transform_partial(score)
+        self.fit_partial(score)
+        return transformed
 
     def transform_partial(self, score: float) -> float:
         """Normalizes ``score`` using the tracked mean and standard deviation.

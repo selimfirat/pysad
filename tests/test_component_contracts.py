@@ -378,22 +378,36 @@ def test_non_model_random_state_determinism_and_global_isolation(name: str, cls:
         assert not np.array_equal(out_5a, out_6)
 
 
+def _assert_bounded_pickle_growth(
+    component: Any,
+    step_fn: Any,
+    warmup_count: int,
+    total_count: int,
+    slack_bytes: int,
+    name: str,
+) -> None:
+    for i in range(warmup_count):
+        step_fn(component, i)
+    size_after_warmup = len(pickle.dumps(component))
+    for i in range(warmup_count, total_count):
+        step_fn(component, i)
+    assert len(pickle.dumps(component)) <= size_after_warmup + slack_bytes, name
+
+
 def test_bounded_components_do_not_grow_memory_after_warmup() -> None:
     """Bounded meters, postprocessors, calibrators, and preprocessors keep O(1)/O(W) state."""
     for name, cls in STATISTIC_CLASSES:
         if name == "RelativeErrorQuantileMeter":
             # Its levels grow within max_items. Its dedicated test covers the memory limit.
             continue
-        if name == "MedianMeter":
-            meter = pysad.statistics.RunningStatistic(cls, window_size=20)
-        else:
-            meter = cls(**STATISTIC_PARAMS.get(name, {}))
-        for i in range(300):
-            meter.update(float((i * 7) % 11) / 10.0)
-        size_after_warmup = len(pickle.dumps(meter))
-        for i in range(300, 2300):
-            meter.update(float((i * 7) % 11) / 10.0)
-        assert len(pickle.dumps(meter)) <= size_after_warmup + 512, name
+        meter = (
+            pysad.statistics.RunningStatistic(cls, window_size=20)
+            if name == "MedianMeter"
+            else cls(**STATISTIC_PARAMS.get(name, {}))
+        )
+        _assert_bounded_pickle_growth(
+            meter, lambda obj, i: obj.update(float((i * 7) % 11) / 10.0), 300, 2300, 512, name
+        )
 
     for name, cls in POSTPROCESSOR_CLASSES:
         kwargs = (
@@ -401,19 +415,21 @@ def test_bounded_components_do_not_grow_memory_after_warmup() -> None:
             if name == "MedianPostprocessor"
             else POSTPROCESSOR_PARAMS.get(name, {})
         )
-        post = cls(**kwargs)
-        for i in range(200):
-            post.fit_transform_partial(float((i * 13) % 17) / 5.0)
-        size_after_warmup = len(pickle.dumps(post))
-        for i in range(200, 2000):
-            post.fit_transform_partial(float((i * 13) % 17) / 5.0)
-        assert len(pickle.dumps(post)) <= size_after_warmup + 256, name
+        _assert_bounded_pickle_growth(
+            cls(**kwargs),
+            lambda obj, i: obj.fit_transform_partial(float((i * 13) % 17) / 5.0),
+            200,
+            2000,
+            256,
+            name,
+        )
 
     for name, cls in CALIBRATOR_CLASSES:
-        cal = cls(**CALIBRATOR_PARAMS.get(name, {}))
-        for i in range(200):
-            cal.fit_transform_partial(float((i * 13) % 19) / 5.0)
-        size_after_warmup = len(pickle.dumps(cal))
-        for i in range(200, 2000):
-            cal.fit_transform_partial(float((i * 13) % 19) / 5.0)
-        assert len(pickle.dumps(cal)) <= size_after_warmup + 256, name
+        _assert_bounded_pickle_growth(
+            cls(**CALIBRATOR_PARAMS.get(name, {})),
+            lambda obj, i: obj.fit_transform_partial(float((i * 13) % 19) / 5.0),
+            200,
+            2000,
+            256,
+            name,
+        )

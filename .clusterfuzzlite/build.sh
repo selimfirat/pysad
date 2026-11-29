@@ -3,7 +3,7 @@
 uv pip install --system --no-cache --upgrade pyinstaller
 uv pip install --system --no-cache .
 
-for fuzzer in "$SRC"/pysad/fuzz/*_fuzzer.py; do
+for fuzzer in "$SRC"/pysad/scripts/*_fuzzer.py; do
   fuzzer_basename=$(basename -s .py "$fuzzer")
   fuzzer_package=${fuzzer_basename}.pkg
 

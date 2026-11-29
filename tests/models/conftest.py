@@ -58,6 +58,17 @@ def num_features_for(name: str, default: int = 3) -> int:
     return 1 if name in UNIVARIATE_MODELS else default
 
 
+def _module_pysad_names(module: ModuleType) -> list[str]:
+    names: list[str] = []
+    for value in vars(module).values():
+        mod_name = (
+            value.__name__ if isinstance(value, ModuleType) else getattr(value, "__module__", "")
+        )
+        if isinstance(mod_name, str) and mod_name.split(".")[0] == "pysad":
+            names.append(mod_name)
+    return names
+
+
 def _objects_pysad_files(objects: list[Any]) -> set[str]:
     """Returns the repository-relative pysad source files that `objects` depend on."""
     files: set[str] = set()
@@ -71,16 +82,8 @@ def _objects_pysad_files(objects: list[Any]) -> set[str]:
         if path in files:
             continue
         files.add(path)
-        if path.endswith("/__init__.py"):
-            continue
-        for value in vars(module).values():
-            mod_name = (
-                value.__name__
-                if isinstance(value, ModuleType)
-                else getattr(value, "__module__", "")
-            )
-            if isinstance(mod_name, str) and mod_name.split(".")[0] == "pysad":
-                todo.append(mod_name)
+        if not path.endswith("/__init__.py"):
+            todo.extend(_module_pysad_names(module))
     return files
 
 

@@ -92,9 +92,7 @@ async def api_tools(request: Request) -> JSONResponse:
     )
 
 
-async def api_try(request: Request) -> JSONResponse:
-    """Execute a bounded MCP tool call for interactive browser testing."""
-    raw_body = await request.body()
+def _parse_try_request(raw_body: bytes) -> tuple[str, dict[str, Any]] | JSONResponse:
     if len(raw_body) > MAX_TRY_BODY_BYTES:
         return JSONResponse({"error": "Request body exceeds 128 KB limit."}, status_code=413)
     try:
@@ -112,34 +110,46 @@ async def api_try(request: Request) -> JSONResponse:
         return JSONResponse(
             {"error": "Browser try workbench limits 'data' to 500 points."}, status_code=400
         )
+    return tool_name, arguments
 
-    try:
-        result = await mcp_server.call_tool(tool_name, arguments)
-    except Exception as exc:
-        return JSONResponse({"error": str(exc)}, status_code=400)
 
+def _decode_text_content(content: Any) -> Any:
+    if len(content) == 1 and hasattr(content[0], "text"):
+        try:
+            return json.loads(content[0].text)
+        except json.JSONDecodeError:
+            return content[0].text
+    return [c.model_dump() for c in content]
+
+
+def _format_tool_result(tool_name: str, result: Any) -> JSONResponse:
     structured = getattr(result, "structured_content", None)
     if structured is not None:
         return JSONResponse({"tool": tool_name, "result": structured})
 
     content = getattr(result, "content", None)
     if content is not None:
-        if len(content) == 1 and hasattr(content[0], "text"):
-            try:
-                return JSONResponse({"tool": tool_name, "result": json.loads(content[0].text)})
-            except json.JSONDecodeError:
-                return JSONResponse({"tool": tool_name, "result": content[0].text})
-        return JSONResponse({"tool": tool_name, "result": [c.model_dump() for c in content]})
+        return JSONResponse({"tool": tool_name, "result": _decode_text_content(content)})
 
     if isinstance(result, tuple) and len(result) == 2:
         items, struct = result
-        return JSONResponse(
-            {
-                "tool": tool_name,
-                "result": struct if struct is not None else [c.model_dump() for c in items],
-            }
-        )
+        formatted = struct if struct is not None else [c.model_dump() for c in items]
+        return JSONResponse({"tool": tool_name, "result": formatted})
     return JSONResponse({"tool": tool_name, "result": result})
+
+
+async def api_try(request: Request) -> JSONResponse:
+    """Execute a bounded MCP tool call for interactive browser testing."""
+    parsed = _parse_try_request(await request.body())
+    if isinstance(parsed, JSONResponse):
+        return parsed
+    tool_name, arguments = parsed
+
+    try:
+        result = await mcp_server.call_tool(tool_name, arguments)
+    except Exception as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    return _format_tool_result(tool_name, result)
 
 
 async def index(request: Request) -> HTMLResponse:

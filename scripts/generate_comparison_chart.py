@@ -273,30 +273,7 @@ def _marker_svg(point: BenchmarkPoint, highlighted: bool) -> str:
     return f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="4.5" class="m-pyod" opacity="0.9"/>'
 
 
-def render_svg(points: list[BenchmarkPoint], mode: str = "adaptive") -> str:
-    """Render the throughput-vs-AUROC comparison SVG for a given color mode."""
-    parts: list[str] = [
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {WIDTH} {HEIGHT}" '
-        f'width="{WIDTH}" height="{HEIGHT}" role="img" aria-labelledby="t d">',
-        '<title id="t">PySAD vs River, CapyMOA, and PyOD: throughput and AUROC on 17 ODDS datasets</title>',
-        '<desc id="d">Scatter plot comparing streaming multivariate anomaly detectors across PySAD, '
-        "River 0.26.1, CapyMOA 0.15.1, and PyOD 3.6.7 wrapped with ReferenceWindowModel on the same "
-        "hardware across 17 ODDS datasets. X-axis shows log-scale throughput in points per second; "
-        "Y-axis shows mean AUROC.</desc>",
-        f"<style>{_theme_css(mode)}</style>",
-    ]
-
-    # Header title and directional cue.
-    parts.append(
-        f'<text x="{MARGIN_LEFT:.0f}" y="22" class="title">'
-        "Streaming multivariate anomaly detection across 17 ODDS datasets</text>"
-    )
-    parts.append(
-        f'<text x="{WIDTH - MARGIN_RIGHT:.0f}" y="22" text-anchor="end" class="cue">'
-        "Faster &amp; more accurate &#x2197;</text>"
-    )
-
-    # Legend strip.
+def _render_legend(parts: list[str]) -> None:
     legend_y = 44.0
     legend_items = [
         ("pysad", "PySAD (26 detectors)", MARGIN_LEFT),
@@ -325,7 +302,8 @@ def render_svg(points: list[BenchmarkPoint], mode: str = "adaptive") -> str:
             f'<text x="{lx + 16:.1f}" y="{legend_y:.1f}" class="legend-text">{html.escape(text)}</text>'
         )
 
-    # Grid lines and axis ticks.
+
+def _render_axes(parts: list[str]) -> None:
     plot_x2 = WIDTH - MARGIN_RIGHT
     plot_y2 = HEIGHT - MARGIN_BOTTOM
     for auroc in (0.50, 0.60, 0.70, 0.80):
@@ -359,15 +337,12 @@ def render_svg(points: list[BenchmarkPoint], mode: str = "adaptive") -> str:
             f'<text x="{xp:.1f}" y="{plot_y2 + 18:.1f}" text-anchor="middle" class="tick">{tick_label}</text>'
         )
 
-    # Axis border lines (bottom + left).
     parts.append(
         f'<line x1="{MARGIN_LEFT:.1f}" y1="{plot_y2:.1f}" x2="{plot_x2:.1f}" y2="{plot_y2:.1f}" class="grid"/>'
     )
     parts.append(
         f'<line x1="{MARGIN_LEFT:.1f}" y1="{MARGIN_TOP:.1f}" x2="{MARGIN_LEFT:.1f}" y2="{plot_y2:.1f}" class="grid"/>'
     )
-
-    # Axis titles.
     parts.append(
         f'<text x="{(MARGIN_LEFT + plot_x2) / 2:.1f}" y="{HEIGHT - 12:.1f}" '
         'text-anchor="middle" class="axis-label">Throughput (points / second, log scale)</text>'
@@ -377,13 +352,8 @@ def render_svg(points: list[BenchmarkPoint], mode: str = "adaptive") -> str:
         f'transform="rotate(-90 20 {(MARGIN_TOP + plot_y2) / 2:.1f})" class="axis-label">Mean AUROC</text>'
     )
 
-    # PySAD Pareto frontier polyline.
-    frontier = _pysad_pareto_frontier(points)
-    if len(frontier) >= 2:
-        pts_attr = " ".join(f"{_x_px(p.throughput):.1f},{_y_px(p.auroc):.1f}" for p in frontier)
-        parts.append(f'<polyline points="{pts_attr}" class="frontier"/>')
 
-    # Draw unhighlighted PySAD markers underneath, then other libraries, then highlighted PySAD markers.
+def _render_markers(parts: list[str], points: list[BenchmarkPoint]) -> None:
     highlighted_keys = set(HIGHLIGHT_LABELS)
     for p in points:
         if p.library == "pysad" and (p.library, p.raw_name) not in highlighted_keys:
@@ -395,7 +365,8 @@ def render_svg(points: list[BenchmarkPoint], mode: str = "adaptive") -> str:
         if p.library == "pysad" and (p.library, p.raw_name) in highlighted_keys:
             parts.append(_marker_svg(p, highlighted=True))
 
-    # Draw direct labels and subtle leader lines when offset far from marker.
+
+def _render_labels(parts: list[str], points: list[BenchmarkPoint]) -> None:
     for p in points:
         spec = HIGHLIGHT_LABELS.get((p.library, p.raw_name))
         if spec is None:
@@ -415,6 +386,35 @@ def render_svg(points: list[BenchmarkPoint], mode: str = "adaptive") -> str:
             f'<text x="{tx:.1f}" y="{ty:.1f}" text-anchor="{spec.anchor}" class="{lbl_cls}">'
             f"{html.escape(spec.text)}</text>"
         )
+
+
+def render_svg(points: list[BenchmarkPoint], mode: str = "adaptive") -> str:
+    """Render the throughput-vs-AUROC comparison SVG for a given color mode."""
+    parts: list[str] = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {WIDTH} {HEIGHT}" '
+        f'width="{WIDTH}" height="{HEIGHT}" role="img" aria-labelledby="t d">',
+        '<title id="t">PySAD vs River, CapyMOA, and PyOD: throughput and AUROC on 17 ODDS datasets</title>',
+        '<desc id="d">Scatter plot comparing streaming multivariate anomaly detectors across PySAD, '
+        "River 0.26.1, CapyMOA 0.15.1, and PyOD 3.6.7 wrapped with ReferenceWindowModel on the same "
+        "hardware across 17 ODDS datasets. X-axis shows log-scale throughput in points per second; "
+        "Y-axis shows mean AUROC.</desc>",
+        f"<style>{_theme_css(mode)}</style>",
+        f'<text x="{MARGIN_LEFT:.0f}" y="22" class="title">'
+        "Streaming multivariate anomaly detection across 17 ODDS datasets</text>",
+        f'<text x="{WIDTH - MARGIN_RIGHT:.0f}" y="22" text-anchor="end" class="cue">'
+        "Faster &amp; more accurate &#x2197;</text>",
+    ]
+
+    _render_legend(parts)
+    _render_axes(parts)
+
+    frontier = _pysad_pareto_frontier(points)
+    if len(frontier) >= 2:
+        pts_attr = " ".join(f"{_x_px(p.throughput):.1f},{_y_px(p.auroc):.1f}" for p in frontier)
+        parts.append(f'<polyline points="{pts_attr}" class="frontier"/>')
+
+    _render_markers(parts, points)
+    _render_labels(parts, points)
 
     parts.append("</svg>\n")
     return "\n".join(parts)

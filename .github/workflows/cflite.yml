@@ -3,7 +3,7 @@ name: ClusterFuzzLite
 on:
   pull_request:
     paths:
-      - "fuzz/**"
+      - "scripts/*_fuzzer.py"
       - ".clusterfuzzlite/**"
       - ".github/workflows/cflite.yml"
   schedule:

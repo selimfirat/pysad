@@ -551,12 +551,87 @@
     .btn-subtle { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
     .btn-subtle:hover:not(:disabled) { background: var(--accent); border-color: var(--accent); color: #ffffff; }
 
+    /* Combined Playground split button (run solo | add/remove from Playground set) */
+    .pg-split {
+      display: inline-flex;
+      align-items: stretch;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-md);
+      overflow: hidden;
+      background: var(--surface);
+      transition: border-color 140ms var(--ease);
+    }
+    .pg-split:hover,
+    .pg-split.is-in-pg { border-color: var(--accent); }
+    .pg-split-run,
+    .pg-split-toggle {
+      border: 0;
+      margin: 0;
+      font-family: var(--font-sans);
+      font-size: 0.75rem;
+      font-weight: 600;
+      line-height: 1.3;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      white-space: nowrap;
+      transition: background-color 140ms var(--ease), color 140ms var(--ease), border-color 140ms var(--ease);
+    }
+    .pg-split-run {
+      background: transparent;
+      color: var(--ink);
+      padding: 3px 9px;
+    }
+    .pg-split-run:hover { background: var(--surface-rail); color: var(--accent); }
+    .pg-split-toggle {
+      border-left: 1px solid var(--border-strong);
+      background: var(--surface-rail);
+      color: var(--ink-secondary);
+      padding: 3px 8px;
+      min-width: 26px;
+      font-weight: 700;
+    }
+    .pg-split-toggle:hover { background: var(--accent-soft); color: var(--accent); }
+    .pg-split.is-in-pg .pg-split-toggle {
+      border-left-color: var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+    .pg-split.is-in-pg .pg-split-toggle:hover { background: var(--accent); color: #ffffff; }
+
+    .pg-split-primary { border-color: var(--accent); }
+    .pg-split-primary .pg-split-run {
+      background: var(--accent);
+      color: #ffffff;
+      padding: 4px 11px;
+    }
+    .pg-split-primary .pg-split-run:hover { background: var(--accent-hover); color: #ffffff; }
+    .pg-split-primary .pg-split-toggle {
+      border-left-color: var(--accent);
+      background: var(--surface);
+      color: var(--accent);
+      padding: 4px 10px;
+      font-weight: 600;
+    }
+    .pg-split-primary .pg-split-toggle:hover { background: var(--accent-soft); color: var(--accent); }
+    .pg-split-primary.is-in-pg .pg-split-toggle {
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+    .pg-split-primary.is-in-pg .pg-split-toggle:hover { background: var(--accent); color: #ffffff; }
+
     :root[data-theme="dark"] .btn-primary,
     :root[data-theme="dark"] .btn-subtle:hover:not(:disabled),
+    :root[data-theme="dark"] .pg-split-primary .pg-split-run,
+    :root[data-theme="dark"] .pg-split.is-in-pg .pg-split-toggle:hover,
     :root[data-theme="dark"] .copy-box.is-copied .copy-pill { color: #0b1519; }
     @media (prefers-color-scheme: dark) {
       :root:not([data-theme="light"]) .btn-primary,
       :root:not([data-theme="light"]) .btn-subtle:hover:not(:disabled),
+      :root:not([data-theme="light"]) .pg-split-primary .pg-split-run,
+      :root:not([data-theme="light"]) .pg-split.is-in-pg .pg-split-toggle:hover,
       :root:not([data-theme="light"]) .copy-box.is-copied .copy-pill { color: #0b1519; }
     }
 
@@ -1316,6 +1391,16 @@
 
   <main class="main-shell">
     <div class="wrap">
+      <div id="playgroundTrayBar" class="tray-bar" aria-label="Detectors selected for Playground">
+        <div class="tray-left">
+          <span class="tray-label">In Playground (<span id="trayCount">3</span>/3):</span>
+          <div id="trayChips" class="tray-chips"></div>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+          <button id="trayOpenPlaygroundBtn" type="button" class="btn btn-primary">Open in Playground</button>
+        </div>
+      </div>
+
       <!-- SECTION 1: BENCHMARKS -->
       <section id="tab-benchmarks" class="tab-panel">
         <div id="kpiStrip" class="kpi-grid"></div>
@@ -1341,7 +1426,7 @@
           <div class="panel">
             <div class="panel-head">
               <h2 class="panel-title">ODDS Summary Leaderboard</h2>
-              <span class="panel-meta">Click column headers to sort, test a detector in Playground, or inspect API docs.</span>
+              <span class="panel-meta">Click column headers to sort, open a detector in Playground, or use + to compare up to 3 together.</span>
             </div>
             <div class="controls-row">
               <input id="oddsSearch" type="search" placeholder="Filter detectors..." aria-label="Filter ODDS detectors" />
@@ -1496,16 +1581,6 @@
 
       <!-- SECTION 2: CHOOSING ANOMALY DETECTOR -->
       <section id="tab-selector" class="tab-panel hidden">
-        <div class="tray-bar" aria-label="Playground comparison tray">
-          <div class="tray-left">
-            <span class="tray-label">Playground tray (<span id="trayCount">3</span>/3):</span>
-            <div id="trayChips" class="tray-chips"></div>
-          </div>
-          <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
-            <button id="trayOpenPlaygroundBtn" type="button" class="btn btn-primary">Open in Playground</button>
-          </div>
-        </div>
-
         <div class="two-col-layout">
           <aside class="filter-rail" aria-label="Detector selection filters">
             <div class="group-head" style="margin-bottom:12px;">
@@ -1565,7 +1640,7 @@
                 </div>
                 <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
                   <a id="selPlaygroundLink" class="btn btn-primary" href="?tab=playground">Run in Playground</a>
-                  <button id="selCompareTop3Btn" type="button" class="btn btn-subtle">Compare Top 3</button>
+                  <button id="selCompareTop3Btn" type="button" class="btn btn-subtle" title="Open the top 3 matching detectors side by side in Playground">Compare Top 3</button>
                   <a id="selDocsLink" class="btn" href="https://pysad.readthedocs.io/en/stable/api/models.html" target="_blank" rel="noopener">API Docs</a>
                 </div>
               </div>
@@ -2325,6 +2400,10 @@
       document.querySelectorAll(".tab-panel").forEach((panel) => {
         panel.classList.toggle("hidden", panel.id !== `tab-${target}`);
       });
+      const trayBar = $("playgroundTrayBar");
+      if (trayBar) {
+        trayBar.classList.toggle("hidden", target !== "benchmarks" && target !== "selector");
+      }
       if (subtabOverride && BENCHMARK_SUBTABS.includes(subtabOverride)) {
         activateBenchSubtab(subtabOverride, false);
       }
@@ -2332,6 +2411,7 @@
         syncUrlForTab();
       }
       if (target === "benchmarks") {
+        renderTray();
         renderActiveBenchPlots(currentBenchSubtab);
       } else if (target === "selector") {
         renderTray();
@@ -2422,16 +2502,19 @@
           showToast("Keep at least 1 detector in Playground");
           return;
         }
-        setPlaygroundDetectors(current.filter((n) => n !== detName));
-        showToast(`Removed ${detName} from Playground tray`);
+        const next = current.filter((n) => n !== detName);
+        setPlaygroundDetectors(next);
+        showToast(`Removed ${detName} from Playground (${next.length}/3)`);
         return;
       }
       if (current.length >= 3) {
+        const removed = current[0];
         setPlaygroundDetectors([...current.slice(1), detName]);
-        showToast(`Replaced oldest slot with ${detName}`);
+        showToast(`Replaced ${removed} with ${detName} in Playground (3/3)`);
       } else {
-        setPlaygroundDetectors([...current, detName]);
-        showToast(`Added ${detName} to Playground tray`);
+        const next = [...current, detName];
+        setPlaygroundDetectors(next);
+        showToast(`Added ${detName} to Playground (${next.length}/3)`);
       }
     }
 
@@ -2461,6 +2544,27 @@
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
 
+    function syncTrayButtons(selectedSet) {
+      document.querySelectorAll("[data-tray-det]").forEach((btn) => {
+        const detName = btn.dataset.trayDet;
+        const inPg = selectedSet.has(detName);
+        btn.setAttribute("aria-pressed", inPg ? "true" : "false");
+        btn.setAttribute("aria-label", inPg ? `Remove ${detName} from Playground` : `Add ${detName} to Playground`);
+        btn.title = inPg ? "In Playground (click to remove)" : `Add ${detName} to Playground (up to 3)`;
+        btn.textContent = inPg ? "\u2713" : "+";
+        btn.closest(".pg-split")?.classList.toggle("is-in-pg", inPg);
+      });
+      document.querySelectorAll("[data-sel-compare]").forEach((btn) => {
+        const detName = btn.dataset.selCompare;
+        const inPg = selectedSet.has(detName);
+        btn.setAttribute("aria-pressed", inPg ? "true" : "false");
+        btn.setAttribute("aria-label", inPg ? `Remove ${detName} from Playground` : `Add ${detName} to Playground`);
+        btn.title = inPg ? "In Playground (click to remove)" : `Add ${detName} to Playground (up to 3)`;
+        btn.textContent = inPg ? "\u2713 Added" : "+ Add";
+        btn.closest(".pg-split")?.classList.toggle("is-in-pg", inPg);
+      });
+    }
+
     function renderTray() {
       const tray = $("trayChips");
       const countEl = $("trayCount");
@@ -2469,6 +2573,7 @@
       const pal = getPlotPalette();
       if (countEl) countEl.textContent = String(selected.length);
       if (navCount) navCount.textContent = `${selected.length}/3`;
+      syncTrayButtons(new Set(selected));
       if (!tray) return;
 
       tray.innerHTML = selected.map((name, idx) => {
@@ -2665,8 +2770,10 @@
             const docUrl = `${DATA.links.docs}api/models.html#pysad.models.${encodeURIComponent(detName)}`;
             actionTd = `<td><div class="row-actions">
               ${canPg
-                ? `<button type="button" class="btn btn-sm" data-run-pg="${escapeHtml(detName)}">Playground</button>
-                   <button type="button" class="btn btn-sm ${inTray ? "btn-subtle" : ""}" data-tray-det="${escapeHtml(detName)}" title="Toggle in Playground comparison tray">${inTray ? "In tray" : "+ Compare"}</button>`
+                ? `<div class="pg-split ${inTray ? "is-in-pg" : ""}">
+                     <button type="button" class="pg-split-run" data-run-pg="${escapeHtml(detName)}" title="Open ${escapeHtml(detName)} in Playground">Playground</button>
+                     <button type="button" class="pg-split-toggle" data-tray-det="${escapeHtml(detName)}" aria-pressed="${inTray ? "true" : "false"}" aria-label="${inTray ? `Remove ${escapeHtml(detName)} from Playground` : `Add ${escapeHtml(detName)} to Playground`}" title="${inTray ? "In Playground (click to remove)" : `Add ${escapeHtml(detName)} to Playground (up to 3)`}">${inTray ? "&#10003;" : "+"}</button>
+                   </div>`
                 : `<a class="btn btn-sm" href="${escapeHtml(DATA.links.studio)}" target="_blank" rel="noopener">Studio</a>`}
               <a class="btn btn-sm" href="${docUrl}" target="_blank" rel="noopener">API</a>
             </div></td>`;
@@ -2693,7 +2800,6 @@
       container.querySelectorAll("[data-tray-det]").forEach((btn) => {
         btn.addEventListener("click", () => {
           toggleDetectorInTray(btn.dataset.trayDet);
-          renderSortableSummaryTable(containerId, rows, columns, searchQuery, withActions);
         });
       });
     }
@@ -3288,8 +3394,10 @@
           const citeText = formatCitation(det.citations);
 
           const pgActionHtml = det.playground_supported
-            ? `<button type="button" class="btn btn-sm btn-primary" data-sel-test="${escapeHtml(det.name)}">Test in Playground</button>
-               <button type="button" class="btn btn-sm ${inTray ? "btn-subtle" : ""}" data-sel-compare="${escapeHtml(det.name)}">${inTray ? "In Playground" : "+ Compare"}</button>`
+            ? `<div class="pg-split pg-split-primary ${inTray ? "is-in-pg" : ""}">
+                 <button type="button" class="pg-split-run" data-sel-test="${escapeHtml(det.name)}" title="Open ${escapeHtml(det.name)} in Playground">Run in Playground</button>
+                 <button type="button" class="pg-split-toggle" data-sel-compare="${escapeHtml(det.name)}" aria-pressed="${inTray ? "true" : "false"}" aria-label="${inTray ? `Remove ${escapeHtml(det.name)} from Playground` : `Add ${escapeHtml(det.name)} to Playground`}" title="${inTray ? "In Playground (click to remove)" : `Add ${escapeHtml(det.name)} to Playground (up to 3)`}">${inTray ? "&#10003; Added" : "+ Add"}</button>
+               </div>`
             : `<a class="btn btn-sm" href="${escapeHtml(det.studio_url)}" target="_blank" rel="noopener">Run in Studio (server)</a>`;
 
           return `<div class="rec-card${active}" role="button" tabindex="0" aria-pressed="${isSelected}" data-det="${escapeHtml(det.name)}">

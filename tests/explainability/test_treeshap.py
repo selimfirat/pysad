@@ -313,6 +313,40 @@ def test_treeshap_repeated_feature_different_branches():
     assert phi[1] > 0.0  # Feature 1 pushed left
 
 
+def _walk_treeshap_subset(node, subset, x, features, thresholds, left, right, values, left_fracs):
+    feat = int(features[node])
+    if feat < 0:
+        return float(values[node])
+    if feat in subset:
+        nxt = int(left[node]) if x[feat] < thresholds[node] else int(right[node])
+        return _walk_treeshap_subset(
+            nxt, subset, x, features, thresholds, left, right, values, left_fracs
+        )
+    r_left = float(left_fracs[node])
+    res = 0.0
+    if r_left != 0.0:
+        res += r_left * _walk_treeshap_subset(
+            int(left[node]), subset, x, features, thresholds, left, right, values, left_fracs
+        )
+    if 1.0 - r_left != 0.0:
+        res += (1.0 - r_left) * _walk_treeshap_subset(
+            int(right[node]), subset, x, features, thresholds, left, right, values, left_fracs
+        )
+    return res
+
+
+def _feature_shapley_contrib(feat, used_features, exp_cache, m_fact):
+    others = [f for f in used_features if f != feat]
+    m = len(used_features)
+    contrib = 0.0
+    for size in range(m):
+        weight = math.factorial(size) * math.factorial(m - 1 - size) / m_fact
+        for comb in combinations(others, size):
+            subset = frozenset(comb)
+            contrib += weight * (exp_cache[subset | {feat}] - exp_cache[subset])
+    return contrib
+
+
 def _brute_force_treeshap(
     x,
     features,
@@ -333,40 +367,17 @@ def _brute_force_treeshap(
     if m == 0:
         return phi
 
-    def _eval_subset(subset):
-        def _walk(node):
-            feat = int(features[node])
-            if feat < 0:
-                return float(values[node])
-            if feat in subset:
-                nxt = int(left[node]) if x[feat] < thresholds[node] else int(right[node])
-                return _walk(nxt)
-            r_left = float(left_fracs[node])
-            res = 0.0
-            if r_left != 0.0:
-                res += r_left * _walk(int(left[node]))
-            if 1.0 - r_left != 0.0:
-                res += (1.0 - r_left) * _walk(int(right[node]))
-            return res
-
-        return _walk(0)
-
     m_fact = math.factorial(m)
-    exp_cache = {}
-    for size in range(m + 1):
-        for comb in combinations(used_features, size):
-            subset = frozenset(comb)
-            exp_cache[subset] = _eval_subset(subset)
+    exp_cache = {
+        frozenset(comb): _walk_treeshap_subset(
+            0, frozenset(comb), x, features, thresholds, left, right, values, left_fracs
+        )
+        for size in range(m + 1)
+        for comb in combinations(used_features, size)
+    }
 
     for feat in used_features:
-        others = [f for f in used_features if f != feat]
-        contrib = 0.0
-        for size in range(m):
-            weight = math.factorial(size) * math.factorial(m - 1 - size) / m_fact
-            for comb in combinations(others, size):
-                subset = frozenset(comb)
-                contrib += weight * (exp_cache[subset | {feat}] - exp_cache[subset])
-        phi[feat] = contrib
+        phi[feat] = _feature_shapley_contrib(feat, used_features, exp_cache, m_fact)
     return phi
 
 
@@ -392,62 +403,69 @@ def test_treeshap_dummy_feature_returns_zero():
     np.testing.assert_allclose(phi, [0.0, 5.0], atol=1e-12)
 
 
+def _build_random_treeshap_tree(rng, num_features, max_depth):
+    feat_list, thr_list, left_list, right_list, val_list, frac_list = [], [], [], [], [], []
+
+    def _add_node(depth):
+        idx = len(feat_list)
+        feat_list.append(-1)
+        thr_list.append(0.0)
+        left_list.append(idx)
+        right_list.append(idx)
+        val_list.append(0.0)
+        frac_list.append(0.5)
+
+        if depth >= max_depth or (depth > 0 and rng.rand() < 0.3):
+            val_list[idx] = float(rng.uniform(-5.0, 5.0))
+            return idx
+
+        feat_list[idx] = int(rng.randint(0, num_features))
+        thr_list[idx] = float(rng.uniform(-1.0, 1.0))
+        frac_list[idx] = float(rng.uniform(0.1, 0.9))
+        left_list[idx] = _add_node(depth + 1)
+        right_list[idx] = _add_node(depth + 1)
+        return idx
+
+    _add_node(0)
+    return (
+        np.array(feat_list, dtype=np.intp),
+        np.array(thr_list, dtype=np.float64),
+        np.array(left_list, dtype=np.intp),
+        np.array(right_list, dtype=np.intp),
+        np.array(val_list, dtype=np.float64),
+        np.array(frac_list, dtype=np.float64),
+    )
+
+
+def _expected_treeshap_value(node, features, left, right, values, left_fracs):
+    if features[node] < 0:
+        return float(values[node])
+    r = 0.5 if left_fracs is None else float(left_fracs[node])
+    return r * _expected_treeshap_value(
+        int(left[node]), features, left, right, values, left_fracs
+    ) + (1.0 - r) * _expected_treeshap_value(
+        int(right[node]), features, left, right, values, left_fracs
+    )
+
+
+def _tree_prediction(x, features, thresholds, left, right, values):
+    node = 0
+    while features[node] >= 0:
+        node = left[node] if x[features[node]] < thresholds[node] else right[node]
+    return float(values[node])
+
+
 def test_treeshap_matches_brute_force_on_random_trees():
     """Algorithm 2 matches brute-force Algorithm 1 and satisfies local accuracy."""
     rng = np.random.RandomState(42)
     num_features = 4
 
-    def _build_random_tree(max_depth):
-        feat_list = []
-        thr_list = []
-        left_list = []
-        right_list = []
-        val_list = []
-        frac_list = []
-
-        def _add_node(depth):
-            idx = len(feat_list)
-            feat_list.append(-1)
-            thr_list.append(0.0)
-            left_list.append(idx)
-            right_list.append(idx)
-            val_list.append(0.0)
-            frac_list.append(0.5)
-
-            if depth >= max_depth or (depth > 0 and rng.rand() < 0.3):
-                val_list[idx] = float(rng.uniform(-5.0, 5.0))
-                return idx
-
-            feat_list[idx] = int(rng.randint(0, num_features))
-            thr_list[idx] = float(rng.uniform(-1.0, 1.0))
-            frac_list[idx] = float(rng.uniform(0.1, 0.9))
-            left_list[idx] = _add_node(depth + 1)
-            right_list[idx] = _add_node(depth + 1)
-            return idx
-
-        _add_node(0)
-        return (
-            np.array(feat_list, dtype=np.intp),
-            np.array(thr_list, dtype=np.float64),
-            np.array(left_list, dtype=np.intp),
-            np.array(right_list, dtype=np.intp),
-            np.array(val_list, dtype=np.float64),
-            np.array(frac_list, dtype=np.float64),
-        )
-
-    def _expected_tree_value(node, features, left, right, values, left_fracs):
-        if features[node] < 0:
-            return float(values[node])
-        r = 0.5 if left_fracs is None else float(left_fracs[node])
-        return r * _expected_tree_value(
-            int(left[node]), features, left, right, values, left_fracs
-        ) + (1.0 - r) * _expected_tree_value(
-            int(right[node]), features, left, right, values, left_fracs
-        )
-
     for _ in range(10):
-        features, thresholds, left, right, values, left_fracs = _build_random_tree(max_depth=5)
+        features, thresholds, left, right, values, left_fracs = _build_random_treeshap_tree(
+            rng, num_features, max_depth=5
+        )
         x = rng.uniform(-1.5, 1.5, size=num_features)
+        pred = _tree_prediction(x, features, thresholds, left, right, values)
 
         for pass_fracs in (None, left_fracs):
             fracs_arg = [pass_fracs] if pass_fracs is not None else None
@@ -462,23 +480,10 @@ def test_treeshap_matches_brute_force_on_random_trees():
                 trees_left_fractions=fracs_arg,
             )
             expected = _brute_force_treeshap(
-                x,
-                features,
-                thresholds,
-                left,
-                right,
-                values,
-                num_features,
-                pass_fracs,
+                x, features, thresholds, left, right, values, num_features, pass_fracs
             )
             np.testing.assert_allclose(phi, expected, atol=1e-10)
-
-            # Check local accuracy against tree output minus expected output.
-            node = 0
-            while features[node] >= 0:
-                node = left[node] if x[features[node]] < thresholds[node] else right[node]
-            pred = float(values[node])
-            expected_val = _expected_tree_value(0, features, left, right, values, pass_fracs)
+            expected_val = _expected_treeshap_value(0, features, left, right, values, pass_fracs)
             np.testing.assert_allclose(phi.sum(), pred - expected_val, atol=1e-10)
 
 

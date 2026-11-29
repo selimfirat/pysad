@@ -1,6 +1,57 @@
 import pytest
 
 
+def _oesnn_firing_order(x_val, window, num_input_neurons):
+    import math
+
+    scale = window.max() - window.min()
+    position = (x_val - window.min()) / scale if scale > 0 else 0.0
+    width = 1 / (num_input_neurons - 2)
+    excitations = [
+        math.exp(-0.5 * ((position - (2 * j - 3) / 2 * width) / width) ** 2)
+        for j in range(num_input_neurons)
+    ]
+    firing = sorted(range(num_input_neurons), key=lambda j, exc=excitations: -exc[j])
+    return firing, {j: k for k, j in enumerate(firing)}
+
+
+def _oesnn_winner_and_score(x_val, neurons, firing, order, mod, gamma, normal_errors, np):
+    potentials = [0.0] * len(neurons)
+    fired = None
+    for j in firing:
+        for i, neuron in enumerate(neurons):
+            potentials[i] += neuron[0][j] * mod ** order[j]
+        to_fire = [i for i in range(len(neurons)) if potentials[i] > gamma]
+        if to_fire:
+            fired = max(to_fire, key=lambda i: potentials[i])
+            break
+    full = [sum(n[0][j] * mod ** order[j] for j in range(len(order))) for n in neurons]
+    if not neurons:
+        return fired, 0.0
+    predicted = fired if fired is not None else int(np.argmax(full))
+    error = abs(x_val - neurons[predicted][1])
+    std = normal_errors.std() if normal_errors.size else 0.0
+    score = (error - normal_errors.mean()) / std if std > 0 else 0.0
+    return fired, score
+
+
+def _oesnn_update_neurons(neurons, weights, output, t, sim, num_output_neurons, np):
+    distances = [np.linalg.norm(weights - n[0]) for n in neurons]
+    if neurons and min(distances) <= sim:
+        n = neurons[int(np.argmin(distances))]
+        m = n[3]
+        n[:] = [
+            (weights + m * n[0]) / (m + 1),
+            (output + m * n[1]) / (m + 1),
+            (t + m * n[2]) / (m + 1),
+            m + 1,
+        ]
+    elif len(neurons) < num_output_neurons:
+        neurons.append([weights, output, t, 1])
+    else:
+        neurons[int(np.argmin([n[2] for n in neurons]))] = [weights, output, t, 1]
+
+
 def _reference_scores(x, window_size, num_output_neurons, seed):
     """Scores of Algorithms 1 to 7 of the paper, with the score rules of OeSNNUAD, one neuron at a time."""
     import math
@@ -24,38 +75,12 @@ def _reference_scores(x, window_size, num_output_neurons, seed):
             scores.append(0.0)
             continue
 
-        # Algorithm 2: the receptive fields and the firing order of the input neurons, on the window
-        # range scaled to [0, 1].
-        scale = window.max() - window.min()
-        position = (x[t - 1] - window.min()) / scale if scale > 0 else 0.0
-        width = 1 / (num_input_neurons - 2)
-        excitations = []
-        for j in range(num_input_neurons):
-            center = (2 * j - 3) / 2 * width
-            excitations.append(math.exp(-0.5 * ((position - center) / width) ** 2))
-        firing = sorted(range(num_input_neurons), key=lambda j, exc=excitations: -exc[j])
-        order = {j: k for k, j in enumerate(firing)}
-
-        # Algorithm 3: the potentials grow as the input neurons fire.
-        potentials = [0.0] * len(neurons)
-        fired = None
-        for j in firing:
-            for i, neuron in enumerate(neurons):
-                potentials[i] += neuron[0][j] * mod ** order[j]
-            to_fire = [i for i in range(len(neurons)) if potentials[i] > gamma]
-            if to_fire:
-                fired = max(to_fire, key=lambda i: potentials[i])
-                break
-        full = [sum(n[0][j] * mod ** order[j] for j in range(num_input_neurons)) for n in neurons]
-
+        firing, order = _oesnn_firing_order(x[t - 1], window, num_input_neurons)
         normal_errors = np.array([e for e, a in zip(errors, anomalies, strict=True) if not a])
-        if not neurons:
-            scores.append(0.0)
-        else:
-            predicted = fired if fired is not None else int(np.argmax(full))
-            error = abs(x[t - 1] - neurons[predicted][1])
-            std = normal_errors.std() if normal_errors.size else 0.0
-            scores.append((error - normal_errors.mean()) / std if std > 0 else 0.0)
+        fired, score = _oesnn_winner_and_score(
+            x[t - 1], neurons, firing, order, mod, gamma, normal_errors, np
+        )
+        scores.append(score)
 
         # Algorithm 4: the decision of the paper.
         if fired is None:
@@ -72,20 +97,7 @@ def _reference_scores(x, window_size, num_output_neurons, seed):
         output = rng.normal(window.mean(), window.std())
         if not anomaly:
             output += (x[t - 1] - output) * xi
-        distances = [np.linalg.norm(weights - n[0]) for n in neurons]
-        if neurons and min(distances) <= sim:
-            n = neurons[int(np.argmin(distances))]
-            m = n[3]
-            n[:] = [
-                (weights + m * n[0]) / (m + 1),
-                (output + m * n[1]) / (m + 1),
-                (t + m * n[2]) / (m + 1),
-                m + 1,
-            ]
-        elif len(neurons) < num_output_neurons:
-            neurons.append([weights, output, t, 1])
-        else:
-            neurons[int(np.argmin([n[2] for n in neurons]))] = [weights, output, t, 1]
+        _oesnn_update_neurons(neurons, weights, output, t, sim, num_output_neurons, np)
 
     return np.array(scores)
 

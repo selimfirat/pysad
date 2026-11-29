@@ -13,69 +13,24 @@ Build the Rust extension before running this script:
 from __future__ import annotations
 
 import argparse
-import importlib.machinery
-import importlib.util
 import sys
-import time
-import tracemalloc
-from collections.abc import Callable
-from importlib import import_module
 from pathlib import Path
-from statistics import median
-from types import ModuleType
+from typing import Any
 
 import numpy as np
 
-from pysad.models import RobustRandomCutForest
+_HERE = str(Path(__file__).resolve().parent)
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
 
-_MODULE_NAME = "pysad_kernels"
-_ARTIFACT_NAMES = (
-    "libpysad_kernels.dylib",
-    "libpysad_kernels.so",
-    "pysad_kernels.dll",
+from _common import (  # noqa: E402
+    add_common_kernel_args,
+    load_rust_kernels,
+    measure_memory,
+    time_calls,
 )
 
-
-def _find_release_artifact() -> Path:
-    """Return the release artifact from the local Cargo build."""
-    release_dir = Path(__file__).resolve().parents[1] / "rust" / "target" / "release"
-    for name in _ARTIFACT_NAMES:
-        artifact = release_dir / name
-        if artifact.exists():
-            return artifact
-    return release_dir / _ARTIFACT_NAMES[0]
-
-
-def load_rust_kernels(extension: Path | None = None) -> ModuleType:
-    """Load the PyO3 module from an installed package or a Cargo artifact.
-
-    Args:
-        extension: Optional path to a compiled extension.
-
-    Returns:
-        The imported `pysad_kernels` module.
-
-    Raises:
-        FileNotFoundError: If the requested extension does not exist.
-        ImportError: If Python cannot load the extension.
-    """
-    if extension is None:
-        try:
-            return import_module(_MODULE_NAME)
-        except ImportError:
-            extension = _find_release_artifact()
-
-    if not extension.exists():
-        raise FileNotFoundError(f"Rust extension does not exist: {extension}")
-
-    loader = importlib.machinery.ExtensionFileLoader(_MODULE_NAME, str(extension))
-    spec = importlib.util.spec_from_file_location(_MODULE_NAME, extension, loader=loader)
-    if spec is None:
-        raise ImportError(f"Python cannot load the Rust extension: {extension}")
-
-    module = importlib.util.module_from_spec(spec)
-    loader.exec_module(module)
-    return module
+from pysad.models import RobustRandomCutForest  # noqa: E402
 
 
 def _create_model(
@@ -93,28 +48,125 @@ def _create_model(
     )
 
 
-def _time_calls(call: Callable[[], None], repeats: int, num_points: int) -> float:
-    """Return the median time per point in milliseconds."""
-    durations = []
-    for _ in range(repeats):
-        start = time.perf_counter()
-        call()
-        durations.append(time.perf_counter() - start)
-    return median(durations) * 1000.0 / num_points
+def _prepare_rrcf_context(
+    num_features: int,
+    num_trees: int,
+    tree_size: int,
+    num_points: int,
+    seed: int,
+) -> tuple[np.ndarray, dict[str, Any]]:
+    model = _create_model(num_trees, tree_size, seed)
+    rng = np.random.default_rng(seed)
+
+    fit_points = rng.random((tree_size * 2, num_features), dtype=np.float64)
+    for x in fit_points:
+        model.fit_partial(x)
+
+    test_points = rng.random((num_points, num_features), dtype=np.float64)
+    arena = model._arena
+    ctx: dict[str, Any] = {
+        "bbox_low": arena.bbox_low,
+        "roots": arena.roots.astype(np.int32, copy=False),
+        "dim": arena.dim.astype(np.int32, copy=False),
+        "cut": arena.cut.astype(np.float64, copy=False),
+        "left": arena.left.astype(np.int32, copy=False),
+        "right": arena.right.astype(np.int32, copy=False),
+        "parent": arena.parent.astype(np.int32, copy=False),
+        "sibling": arena.sibling.astype(np.int32, copy=False),
+        "count": arena.count.astype(np.int32, copy=False),
+        "num_trees": num_trees,
+    }
+    return test_points, ctx
 
 
-def _measure_memory(call: Callable[[], None], repeats: int) -> tuple[float, float]:
-    """Return the median current and peak memory in MiB across repeats."""
-    current_samples = []
-    peak_samples = []
-    for _ in range(repeats):
-        tracemalloc.start()
-        call()
-        current, peak = tracemalloc.get_traced_memory()
-        tracemalloc.stop()
-        current_samples.append(current / (1024 * 1024))
-        peak_samples.append(peak / (1024 * 1024))
-    return median(current_samples), median(peak_samples)
+def _partition_leaves(
+    leaves: np.ndarray,
+    point: np.ndarray,
+    bbox_low: np.ndarray,
+    count: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray, int]:
+    is_dup = (bbox_low[leaves] == point).all(axis=1)
+    final_slots = np.empty(len(leaves), dtype=np.int32)
+    init_counts = np.empty(len(leaves), dtype=np.int32)
+    n_done = 0
+
+    if is_dup.any():
+        dup_slots = leaves[is_dup]
+        n_done = len(dup_slots)
+        final_slots[:n_done] = dup_slots
+        init_counts[:n_done] = 0
+        leaves = leaves[~is_dup]
+
+    if len(leaves) > 0:
+        end = n_done + len(leaves)
+        final_slots[n_done:end] = leaves
+        init_counts[n_done:end] = count[leaves]
+        n_done = end
+    return final_slots, init_counts, n_done
+
+
+def _numpy_leaf_slots(point: np.ndarray, ctx: dict[str, Any]) -> np.ndarray:
+    non_empty_roots = ctx["roots"][ctx["roots"] >= 0]
+    if len(non_empty_roots) == 0:
+        return non_empty_roots
+    dim, cut, left, right = ctx["dim"], ctx["cut"], ctx["left"], ctx["right"]
+    cand_leaves = non_empty_roots.copy()
+    for k in range(len(cand_leaves)):
+        slot = int(cand_leaves[k])
+        while (d := int(dim[slot])) >= 0:
+            slot = int(left[slot]) if point[d] <= cut[slot] else int(right[slot])
+        cand_leaves[k] = slot
+    return cand_leaves
+
+
+def _tree_codisp(
+    leaf: int, init_count: float, parent: np.ndarray, sibling: np.ndarray, count: np.ndarray
+) -> float:
+    best = init_count
+    curr = leaf
+    while (p := int(parent[curr])) >= 0:
+        sib = int(sibling[curr])
+        if sib >= 0:
+            ratio = float(count[sib]) / (float(count[curr]) + 1.0)
+            if ratio > best:
+                best = ratio
+        curr = p
+    return best
+
+
+def _numpy_route_and_codisp(point: np.ndarray, ctx: dict[str, Any]) -> float:
+    cand_leaves = _numpy_leaf_slots(point, ctx)
+    if len(cand_leaves) == 0:
+        return 0.0
+    final_slots, init_counts, n_done = _partition_leaves(
+        cand_leaves, point, ctx["bbox_low"], ctx["count"]
+    )
+    parent, sibling, count = ctx["parent"], ctx["sibling"], ctx["count"]
+    total = sum(
+        _tree_codisp(int(final_slots[i]), float(init_counts[i]), parent, sibling, count)
+        for i in range(n_done)
+        if final_slots[i] >= 0
+    )
+    return float(total / ctx["num_trees"])
+
+
+def _rust_route_and_codisp(
+    point: np.ndarray, ctx: dict[str, Any], rust_route: Any, rust_codisp: Any
+) -> float:
+    roots = ctx["roots"]
+    leaves = np.asarray(rust_route(point, roots, ctx["dim"], ctx["cut"], ctx["left"], ctx["right"]))
+    leaves = leaves[roots >= 0]
+    if len(leaves) == 0:
+        return 0.0
+    final_slots, init_counts, n_done = _partition_leaves(
+        leaves, point, ctx["bbox_low"], ctx["count"]
+    )
+    total = float(
+        rust_codisp(
+            final_slots[:n_done], init_counts[:n_done], ctx["parent"], ctx["sibling"], ctx["count"]
+        )
+    )
+    return total / ctx["num_trees"]
 
 
 def run_benchmark(
@@ -148,132 +200,11 @@ def run_benchmark(
     rust_route = rust_module.rrcf_route_to_leaf
     rust_codisp = rust_module.rrcf_codisp_sum
 
-    model = _create_model(num_trees, tree_size, seed)
-    rng = np.random.default_rng(seed)
+    test_points, ctx = _prepare_rrcf_context(num_features, num_trees, tree_size, num_points, seed)
 
-    # Fit some data first to build trees
-    fit_points = rng.random((tree_size * 2, num_features), dtype=np.float64)
-    for x in fit_points:
-        model.fit_partial(x)
-
-    # Generate test points
-    test_points = rng.random((num_points, num_features), dtype=np.float64)
-
-    # Get arena arrays for Rust kernels
-    arena = model._arena
-    roots = arena.roots.astype(np.int32, copy=False)
-    dim = arena.dim.astype(np.int32, copy=False)
-    cut = arena.cut.astype(np.float64, copy=False)
-    left = arena.left.astype(np.int32, copy=False)
-    right = arena.right.astype(np.int32, copy=False)
-    parent = arena.parent.astype(np.int32, copy=False)
-    sibling = arena.sibling.astype(np.int32, copy=False)
-    count = arena.count.astype(np.int32, copy=False)
-
-    def run_numpy_route_and_codisp(point: np.ndarray) -> float:
-        """NumPy implementation of route_to_leaf + codisp_sum."""
-        # Route to leaf (similar to score_partial logic)
-        non_empty_roots = roots[roots >= 0]
-        if len(non_empty_roots) == 0:
-            return 0.0
-
-        # Find leaf for each tree
-        cand_leaves = non_empty_roots.copy()
-        for k in range(len(cand_leaves)):
-            s = int(cand_leaves[k])
-            while (d := int(dim[s])) >= 0:
-                s = int(left[s]) if point[d] <= cut[s] else int(right[s])
-            cand_leaves[k] = s
-
-        # Check for duplicates
-        is_dup = (arena.bbox_low[cand_leaves] == point).all(axis=1)
-
-        final_slots = np.empty(len(non_empty_roots), dtype=np.int32)
-        init_counts = np.empty(len(non_empty_roots), dtype=np.int32)
-        n_done = 0
-
-        if is_dup.any():
-            dup_slots = cand_leaves[is_dup]
-            nd = len(dup_slots)
-            final_slots[:nd] = dup_slots
-            init_counts[:nd] = 0
-            n_done = nd
-            non_dup_leaves = cand_leaves[~is_dup]
-        else:
-            non_dup_leaves = cand_leaves
-
-        if len(non_dup_leaves) > 0:
-            final_slots[n_done : n_done + len(non_dup_leaves)] = non_dup_leaves
-            init_counts[n_done : n_done + len(non_dup_leaves)] = count[non_dup_leaves]
-            n_done += len(non_dup_leaves)
-
-        # Compute CoDisp sum
-        total = 0.0
-        for i in range(n_done):
-            leaf = final_slots[i]
-            if leaf < 0:
-                continue
-            init_count = float(init_counts[i])
-            best = init_count
-            curr = leaf
-            while (p := int(parent[curr])) >= 0:
-                sib = int(sibling[curr])
-                if sib >= 0:
-                    ratio = float(count[sib]) / (float(count[curr]) + 1.0)
-                    if ratio > best:
-                        best = ratio
-                curr = p
-            total += best
-
-        return total / num_trees
-
-    def run_rust_route_and_codisp(point: np.ndarray) -> float:
-        """Rust implementation of route_to_leaf + codisp_sum."""
-        leaves = np.asarray(rust_route(point, roots, dim, cut, left, right))
-        # Filter to non-empty trees
-        non_empty_mask = roots >= 0
-        leaves = leaves[non_empty_mask]
-        if len(leaves) == 0:
-            return 0.0
-
-        # Check for duplicates
-        is_dup = (arena.bbox_low[leaves] == point).all(axis=1)
-
-        final_slots = np.empty(len(leaves), dtype=np.int32)
-        init_counts = np.empty(len(leaves), dtype=np.int32)
-        n_done = 0
-
-        if is_dup.any():
-            dup_slots = leaves[is_dup]
-            nd = len(dup_slots)
-            final_slots[:nd] = dup_slots
-            init_counts[:nd] = 0
-            n_done = nd
-            leaves = leaves[~is_dup]
-
-        # For non-duplicates, we need to route further using existing cuts
-        # The Rust route_to_leaf already routes to leaf using existing cuts
-        # So leaves already contains the final leaf nodes
-        if len(leaves) > 0:
-            final_slots[n_done : n_done + len(leaves)] = leaves
-            init_counts[n_done : n_done + len(leaves)] = count[leaves]
-            n_done += len(leaves)
-
-        total: float = float(
-            rust_codisp(
-                final_slots[:n_done],
-                init_counts[:n_done],
-                parent,
-                sibling,
-                count,
-            )
-        )
-        return total / num_trees
-
-    # Verify results match
     for point in test_points[:10]:
-        numpy_score = run_numpy_route_and_codisp(point)
-        rust_score = run_rust_route_and_codisp(point)
+        numpy_score = _numpy_route_and_codisp(point, ctx)
+        rust_score = _rust_route_and_codisp(point, ctx, rust_route, rust_codisp)
         if not np.isclose(numpy_score, rust_score, rtol=1e-10, atol=1e-12):
             raise RuntimeError(
                 f"Rust and NumPy scores differ: numpy={numpy_score}, rust={rust_score}"
@@ -281,22 +212,16 @@ def run_benchmark(
 
     def run_numpy() -> None:
         for point in test_points:
-            run_numpy_route_and_codisp(point)
+            _numpy_route_and_codisp(point, ctx)
 
     def run_rust() -> None:
         for point in test_points:
-            run_rust_route_and_codisp(point)
+            _rust_route_and_codisp(point, ctx, rust_route, rust_codisp)
 
-    # Warmup
-    for point in test_points[:10]:
-        run_numpy_route_and_codisp(point)
-        run_rust_route_and_codisp(point)
-
-    numpy_ms = _time_calls(run_numpy, repeats, num_points)
-    rust_ms = _time_calls(run_rust, repeats, num_points)
-
-    numpy_current_mib, numpy_peak_mib = _measure_memory(run_numpy, repeats)
-    rust_current_mib, rust_peak_mib = _measure_memory(run_rust, repeats)
+    numpy_ms = time_calls(run_numpy, repeats, num_points)
+    rust_ms = time_calls(run_rust, repeats, num_points)
+    numpy_current_mib, numpy_peak_mib = measure_memory(run_numpy, repeats)
+    rust_current_mib, rust_peak_mib = measure_memory(run_rust, repeats)
 
     return {
         "numpy_ms_per_point": numpy_ms,
@@ -318,24 +243,9 @@ def run_benchmark(
 def _parse_args() -> argparse.Namespace:
     """Parse the command-line arguments."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--features", type=int, default=10, help="Number of features")
-    parser.add_argument("--trees", type=int, default=50, help="Number of trees")
+    add_common_kernel_args(parser, default_trees=50)
     parser.add_argument(
         "--tree-size", type=int, default=256, help="Tree size (max instances per tree)"
-    )
-    parser.add_argument("--points", type=int, default=1000, help="Points per timing run")
-    parser.add_argument("--repeats", type=int, default=10, help="Number of timing runs")
-    parser.add_argument("--seed", type=int, default=42, help="Random seed")
-    parser.add_argument(
-        "--extension",
-        type=Path,
-        default=None,
-        help="Path to a compiled pysad_kernels extension",
-    )
-    parser.add_argument(
-        "--numpy-only",
-        action="store_true",
-        help="Run only the NumPy path (skip Rust extension check)",
     )
     return parser.parse_args()
 
@@ -390,90 +300,19 @@ def main() -> int:
 
 def _run_numpy_only(args: argparse.Namespace) -> int:
     """Run benchmark with NumPy path only."""
-    model = _create_model(args.trees, args.tree_size, args.seed)
-    rng = np.random.default_rng(args.seed)
-
-    # Fit some data first to build trees
-    fit_points = rng.random((args.tree_size * 2, args.features), dtype=np.float64)
-    for x in fit_points:
-        model.fit_partial(x)
-
-    # Generate test points
-    test_points = rng.random((args.points, args.features), dtype=np.float64)
-
-    # Get arena arrays for NumPy path
-    arena = model._arena
-    roots = arena.roots.astype(np.int32, copy=False)
-    dim = arena.dim.astype(np.int32, copy=False)
-    cut = arena.cut.astype(np.float64, copy=False)
-    left = arena.left.astype(np.int32, copy=False)
-    right = arena.right.astype(np.int32, copy=False)
-    parent = arena.parent.astype(np.int32, copy=False)
-    sibling = arena.sibling.astype(np.int32, copy=False)
-    count = arena.count.astype(np.int32, copy=False)
-
-    def run_numpy_route_and_codisp(point: np.ndarray) -> float:
-        """NumPy implementation of route_to_leaf + codisp_sum."""
-        non_empty_roots = roots[roots >= 0]
-        if len(non_empty_roots) == 0:
-            return 0.0
-
-        cand_leaves = non_empty_roots.copy()
-        for k in range(len(cand_leaves)):
-            s = int(cand_leaves[k])
-            while (d := int(dim[s])) >= 0:
-                s = int(left[s]) if point[d] <= cut[s] else int(right[s])
-            cand_leaves[k] = s
-
-        is_dup = (arena.bbox_low[cand_leaves] == point).all(axis=1)
-
-        final_slots = np.empty(len(non_empty_roots), dtype=np.int32)
-        init_counts = np.empty(len(non_empty_roots), dtype=np.int32)
-        n_done = 0
-
-        if is_dup.any():
-            dup_slots = cand_leaves[is_dup]
-            nd = len(dup_slots)
-            final_slots[:nd] = dup_slots
-            init_counts[:nd] = 0
-            n_done = nd
-            non_dup_leaves = cand_leaves[~is_dup]
-        else:
-            non_dup_leaves = cand_leaves
-
-        if len(non_dup_leaves) > 0:
-            final_slots[n_done : n_done + len(non_dup_leaves)] = non_dup_leaves
-            init_counts[n_done : n_done + len(non_dup_leaves)] = count[non_dup_leaves]
-            n_done += len(non_dup_leaves)
-
-        total = 0.0
-        for i in range(n_done):
-            leaf = final_slots[i]
-            if leaf < 0:
-                continue
-            init_count = float(init_counts[i])
-            best = init_count
-            curr = leaf
-            while (p := int(parent[curr])) >= 0:
-                sib = int(sibling[curr])
-                if sib >= 0:
-                    ratio = float(count[sib]) / (float(count[curr]) + 1.0)
-                    if ratio > best:
-                        best = ratio
-                curr = p
-            total += best
-
-        return float(total / args.trees)
+    test_points, ctx = _prepare_rrcf_context(
+        args.features, args.trees, args.tree_size, args.points, args.seed
+    )
 
     def run_numpy() -> None:
         for point in test_points:
-            run_numpy_route_and_codisp(point)
+            _numpy_route_and_codisp(point, ctx)
 
     for point in test_points[:10]:
-        run_numpy_route_and_codisp(point)
+        _numpy_route_and_codisp(point, ctx)
 
-    numpy_ms = _time_calls(run_numpy, args.repeats, args.points)
-    numpy_current_mib, numpy_peak_mib = _measure_memory(run_numpy, args.repeats)
+    numpy_ms = time_calls(run_numpy, args.repeats, args.points)
+    numpy_current_mib, numpy_peak_mib = measure_memory(run_numpy, args.repeats)
 
     print(f"Features: {args.features}")
     print(f"Trees: {args.trees}")

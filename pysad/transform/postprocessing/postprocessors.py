@@ -319,31 +319,13 @@ class NonparametricDynamicThresholdPostprocessor(BasePostprocessor):
 
         return self
 
-    def transform_partial(self, score: float | None = None) -> float:
-        """Gives the anomaly score of the last fitted score. This method should be used immediately after the fit_partial method with same score.
-
-        Args:
-            score (float): Ignored, the method uses the last fitted score.
-
-        Returns:
-            float: The score of the anomalous sequence that contains the last fitted score.
-                Returns 0 if that score is nominal or before the first fit.
-        """
-        if self.num_seen_ == 0:
-            return 0.0
-        raw = self._buffer.window_view()
-        approx_thresh = raw.mean() + self._z[0] * raw.std()
-        cutoff = approx_thresh - 1e-12 * abs(approx_thresh) - 1e-15
-        if np.isnan(self._current) or np.isnan(cutoff) or self._current <= cutoff:
-            return 0.0
-
-        window = self._buffer.window_view()
-        mean = window.mean()
-        std = window.std()
-        thresholds = mean + self._z * std
-        if np.isnan(window[-1]) or np.isnan(thresholds[0]) or window[-1] <= thresholds[0]:
-            return 0.0
-
+    def _score_anomalous_window(
+        self,
+        window: NDArray[np.float64],
+        mean: float,
+        std: float,
+        thresholds: NDArray[np.float64],
+    ) -> float:
         thresholds = thresholds[thresholds < window.max()]  # candidates with anomalies
         above = window > thresholds[:, None]  # (num_z, window)
         num_anomalies = above.sum(axis=1)
@@ -370,6 +352,33 @@ class NonparametricDynamicThresholdPostprocessor(BasePostprocessor):
             return 0.0
 
         return float((sequence_max[-1] - thresholds[best]) / (mean + std))
+
+    def transform_partial(self, score: float | None = None) -> float:
+        """Gives the anomaly score of the last fitted score. This method should be used immediately after the fit_partial method with same score.
+
+        Args:
+            score (float): Ignored, the method uses the last fitted score.
+
+        Returns:
+            float: The score of the anomalous sequence that contains the last fitted score.
+                Returns 0 if that score is nominal or before the first fit.
+        """
+        if self.num_seen_ == 0:
+            return 0.0
+        raw = self._buffer.window_view()
+        approx_thresh = raw.mean() + self._z[0] * raw.std()
+        cutoff = approx_thresh - 1e-12 * abs(approx_thresh) - 1e-15
+        if np.isnan(self._current) or np.isnan(cutoff) or self._current <= cutoff:
+            return 0.0
+
+        window = self._buffer.window_view()
+        mean = window.mean()
+        std = window.std()
+        thresholds = mean + self._z * std
+        if np.isnan(window[-1]) or np.isnan(thresholds[0]) or window[-1] <= thresholds[0]:
+            return 0.0
+
+        return self._score_anomalous_window(window, mean, std, thresholds)
 
     def _decide_from_score(self, score: float) -> int:
         return 1 if score > 0.0 else 0

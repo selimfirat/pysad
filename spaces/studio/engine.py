@@ -348,58 +348,70 @@ def parse_csv_stream(csv_input: str | bytes, max_points: int = 2500) -> StreamDa
     )
 
 
+def _load_nyc_taxi_stream(max_points: int) -> StreamData:
+    X_full, y_full, ts_full = _load_full_nyc_taxi()
+    n = min(int(max(300, max_points)), len(X_full))
+    anom = np.flatnonzero(y_full == 1)
+    start = max(0, min(int(anom[0]) - min(450, n // 3), len(X_full) - n)) if len(anom) else 0
+    return StreamData(
+        name=STREAM_NYC_TAXI,
+        description=f"NYC Taxi passenger counts: {n} steps ({ts_full[start]} to {ts_full[start + n - 1]}).",
+        X=X_full[start : start + n].copy(),
+        y=y_full[start : start + n].copy(),
+        feature_names=["passengers"],
+        timestamps=ts_full[start : start + n],
+        seasonal_period=48,
+    )
+
+
+def _load_arrhythmia_stream(max_points: int) -> StreamData:
+    X_full, y_full = _load_full_arrhythmia()
+    n = min(int(max(300, max_points)), len(X_full))
+    return StreamData(
+        name=STREAM_ARRHYTHMIA,
+        description=f"ODDS Arrhythmia: {n} steps, {X_full.shape[1]} features.",
+        X=X_full[:n].copy(),
+        y=y_full[:n].copy(),
+        feature_names=[f"attr_{i + 1}" for i in range(X_full.shape[1])],
+        timestamps=None,
+        seasonal_period=24,
+    )
+
+
+def _load_creditcard_stream(max_points: int) -> StreamData:
+    X_full, y_full = _load_full_creditcard()
+    n = min(int(max(300, max_points)), len(X_full))
+    frauds = np.flatnonzero(y_full == 1)
+    start = (
+        max(0, min(int(frauds[min(2, len(frauds) - 1)]) - min(450, n // 3), len(X_full) - n))
+        if len(frauds)
+        else 0
+    )
+    return StreamData(
+        name=STREAM_CREDITCARD,
+        description=f"ULB Credit Card Fraud slice: {n} transactions, 30 features.",
+        X=X_full[start : start + n].copy(),
+        y=y_full[start : start + n].copy(),
+        feature_names=["Time", *[f"V{i}" for i in range(1, 29)], "Amount"],
+        timestamps=None,
+        seasonal_period=24,
+    )
+
+
 def load_stream(
     stream_name: str, max_points: int = 1200, csv_data: bytes | str | None = None
 ) -> StreamData:
     """Load the requested preset stream or uploaded CSV."""
-    if stream_name == STREAM_SYNTHETIC:
-        return make_synthetic_drift_stream(num_points=max_points)
-    if stream_name == STREAM_GRAPH_EDGES:
-        return make_synthetic_edge_stream(num_points=max_points)
-    if stream_name == STREAM_NYC_TAXI:
-        X_full, y_full, ts_full = _load_full_nyc_taxi()
-        n = min(int(max(300, max_points)), len(X_full))
-        anom = np.flatnonzero(y_full == 1)
-        start = max(0, min(int(anom[0]) - min(450, n // 3), len(X_full) - n)) if len(anom) else 0
-        return StreamData(
-            name=STREAM_NYC_TAXI,
-            description=f"NYC Taxi passenger counts: {n} steps ({ts_full[start]} to {ts_full[start + n - 1]}).",
-            X=X_full[start : start + n].copy(),
-            y=y_full[start : start + n].copy(),
-            feature_names=["passengers"],
-            timestamps=ts_full[start : start + n],
-            seasonal_period=48,
-        )
-    if stream_name == STREAM_ARRHYTHMIA:
-        X_full, y_full = _load_full_arrhythmia()
-        n = min(int(max(300, max_points)), len(X_full))
-        return StreamData(
-            name=STREAM_ARRHYTHMIA,
-            description=f"ODDS Arrhythmia: {n} steps, {X_full.shape[1]} features.",
-            X=X_full[:n].copy(),
-            y=y_full[:n].copy(),
-            feature_names=[f"attr_{i + 1}" for i in range(X_full.shape[1])],
-            timestamps=None,
-            seasonal_period=24,
-        )
-    if stream_name == STREAM_CREDITCARD:
-        X_full, y_full = _load_full_creditcard()
-        n = min(int(max(300, max_points)), len(X_full))
-        frauds = np.flatnonzero(y_full == 1)
-        start = (
-            max(0, min(int(frauds[min(2, len(frauds) - 1)]) - min(450, n // 3), len(X_full) - n))
-            if len(frauds)
-            else 0
-        )
-        return StreamData(
-            name=STREAM_CREDITCARD,
-            description=f"ULB Credit Card Fraud slice: {n} transactions, 30 features.",
-            X=X_full[start : start + n].copy(),
-            y=y_full[start : start + n].copy(),
-            feature_names=["Time", *[f"V{i}" for i in range(1, 29)], "Amount"],
-            timestamps=None,
-            seasonal_period=24,
-        )
+    loaders = {
+        STREAM_SYNTHETIC: lambda: make_synthetic_drift_stream(num_points=max_points),
+        STREAM_GRAPH_EDGES: lambda: make_synthetic_edge_stream(num_points=max_points),
+        STREAM_NYC_TAXI: lambda: _load_nyc_taxi_stream(max_points),
+        STREAM_ARRHYTHMIA: lambda: _load_arrhythmia_stream(max_points),
+        STREAM_CREDITCARD: lambda: _load_creditcard_stream(max_points),
+    }
+    loader = loaders.get(stream_name)
+    if loader is not None:
+        return loader()
     if stream_name == STREAM_CSV:
         if csv_data is None:
             raise ValueError("Upload a CSV file to run in 'Upload CSV' mode.")

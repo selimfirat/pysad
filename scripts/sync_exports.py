@@ -9,12 +9,14 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+_MODELS_PKG = "pysad/models"
+_INIT_PY = "__init__.py"
 
 # Subpackages whose __init__.py consists solely of a docstring, relative imports, and __all__.
 PURE_REEXPORT_PACKAGES: tuple[str, ...] = (
     "pysad/core",
     "pysad/evaluation",
-    "pysad/models",
+    _MODELS_PKG,
     "pysad/statistics",
     "pysad/transform/ensemble",
     "pysad/transform/postprocessing",
@@ -32,7 +34,7 @@ EXCLUDED_SYMBOLS: dict[str, frozenset[str]] = {
 
 # Nested single-detector modules exported by a parent package.
 NESTED_MODULES: dict[str, tuple[tuple[str, str], ...]] = {
-    "pysad/models": (("htm.htm", "pysad/models/htm/htm.py"),),
+    _MODELS_PKG: (("htm.htm", "pysad/models/htm/htm.py"),),
 }
 
 # Private helpers intentionally re-exported by a subpackage.
@@ -71,7 +73,7 @@ def _discover_module_exports(pkg: str) -> dict[str, list[str]]:
     sources: list[tuple[str, Path]] = [
         (py_file.stem, py_file)
         for py_file in sorted(pkg_dir.glob("*.py"))
-        if py_file.name != "__init__.py" and not py_file.name.startswith("_")
+        if py_file.name != _INIT_PY and not py_file.name.startswith("_")
     ]
     for mod_name, rel_path in NESTED_MODULES.get(pkg, ()):
         sources.append((mod_name, ROOT / rel_path))
@@ -136,7 +138,7 @@ def _extract_docstring_block(text: str) -> str:
 
 
 def _render_pure_package(pkg: str) -> str:
-    init_path = ROOT / pkg / "__init__.py"
+    init_path = ROOT / pkg / _INIT_PY
     doc_block = _extract_docstring_block(init_path.read_text(encoding="utf-8"))
     by_module = _discover_module_exports(pkg)
     imports = "\n".join(_format_import(mod, names) for mod, names in by_module.items())
@@ -148,7 +150,7 @@ def _render_pure_package(pkg: str) -> str:
 
 def _render_utils_package() -> str:
     pkg = "pysad/utils"
-    init_path = ROOT / pkg / "__init__.py"
+    init_path = ROOT / pkg / _INIT_PY
     text = init_path.read_text(encoding="utf-8")
     lines = text.splitlines()
     tree = ast.parse(text)
@@ -184,7 +186,7 @@ def _render_utils_package() -> str:
 
 def _render_integrations_package() -> str:
     pkg = "pysad/integrations"
-    init_path = ROOT / pkg / "__init__.py"
+    init_path = ROOT / pkg / _INIT_PY
     text = init_path.read_text(encoding="utf-8")
     lines = text.splitlines()
     tree = ast.parse(text)
@@ -352,12 +354,12 @@ def _class_attr_const(node: ast.ClassDef, attr_name: str) -> ast.AST | None:
 
 def _discover_detectors() -> dict[str, tuple[bool, str, str]]:
     """Returns ``{class_name: (is_detector, input_kind, raw_summary)}`` for models in AST order."""
-    pkg = "pysad/models"
+    pkg = _MODELS_PKG
     pkg_dir = ROOT / pkg
     sources: list[Path] = [
         py_file
         for py_file in sorted(pkg_dir.glob("*.py"))
-        if py_file.name != "__init__.py" and not py_file.name.startswith("_")
+        if py_file.name != _INIT_PY and not py_file.name.startswith("_")
     ]
     sources.extend(ROOT / rel_path for _, rel_path in NESTED_MODULES.get(pkg, ()))
 
@@ -499,10 +501,7 @@ def _render_readme_detectors() -> str:
 def sync_all(check: bool = False) -> list[str]:
     changed: list[str] = []
     targets: list[tuple[Path, str]] = [
-        *(
-            (ROOT / pkg / "__init__.py", _render_pure_package(pkg))
-            for pkg in PURE_REEXPORT_PACKAGES
-        ),
+        *((ROOT / pkg / _INIT_PY, _render_pure_package(pkg)) for pkg in PURE_REEXPORT_PACKAGES),
         (ROOT / "pysad/utils/__init__.py", _render_utils_package()),
         (ROOT / "pysad/integrations/__init__.py", _render_integrations_package()),
         (ROOT / "README.md", _render_readme_detectors()),

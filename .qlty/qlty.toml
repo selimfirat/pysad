@@ -86,10 +86,51 @@ match.rules = ["radarlint-python:python:S101"]
 match.file_patterns = ["pysad/models/xstream.py"]
 set.ignored = true
 
-# Tests compare exact expected values, and LODA checks for a bin width of exactly zero.
+# Exact 0.0 / 0.50 / 1.0 denominator and boundary guards and exact test value assertions.
 [[triage]]
 match.rules = ["radarlint-python:python:S1244"]
-match.file_patterns = ["tests/**", "pysad/models/loda.py"]
+set.ignored = true
+
+# PySAD uses sklearn.utils.check_random_state (RandomState) across tests, benchmarks, examples, and FeedbackHST.
+[[triage]]
+match.rules = ["radarlint-python:python:S6711"]
+match.file_patterns = ["tests/**", "benchmarks/**", "examples/**", "pysad/models/feedback_hst.py"]
+set.ignored = true
+
+# Intentional invalid pipe-operator combinations inside pytest.raises(TypeError).
+[[triage]]
+match.rules = ["radarlint-python:python:S5607"]
+match.file_patterns = ["tests/test_core_base_classes.py"]
+set.ignored = true
+
+# FeedbackHST.__init__ exposes its paper-defined hyperparameters.
+[[triage]]
+match.rules = ["radarlint-python:python:S107"]
+match.file_patterns = ["pysad/models/feedback_hst.py"]
+set.ignored = true
+
+# Public compute_conformal_bounds(..., score, ...) signature and forecaster forecast(horizon=1) protocol.
+[[triage]]
+match.rules = ["radarlint-python:python:S1172"]
+match.file_patterns = ["pysad/live/terminal.py", "benchmarks/bench_residual_adapter.py"]
+set.ignored = true
+
+# Minimal streaming pipeline example/test intentionally omits disk cache memory.
+[[triage]]
+match.rules = ["radarlint-python:python:S6969"]
+match.file_patterns = ["examples/example_sklearn_pipeline.py", "tests/models/test_pysad_to_sklearn_adapter.py"]
+set.ignored = true
+
+# Shape-only StreamhashProjector test is intentionally unseeded per project policy.
+[[triage]]
+match.rules = ["radarlint-python:python:S6709"]
+match.file_patterns = ["tests/transform/projection/test_streamhash_projector.py"]
+set.ignored = true
+
+# main() intentionally returns exit code 0 for SystemExit(main()) and unit tests.
+[[triage]]
+match.rules = ["radarlint-python:python:S3516"]
+match.file_patterns = ["benchmarks/compare_river_adapter.py"]
 set.ignored = true
 
 # Test names and docstrings, not credentials.

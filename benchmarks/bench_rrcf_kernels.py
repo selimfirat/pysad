@@ -79,7 +79,6 @@ def load_rust_kernels(extension: Path | None = None) -> ModuleType:
 
 
 def _create_model(
-    num_features: int,
     num_trees: int,
     tree_size: int,
     seed: int,
@@ -149,7 +148,7 @@ def run_benchmark(
     rust_route = rust_module.rrcf_route_to_leaf
     rust_codisp = rust_module.rrcf_codisp_sum
 
-    model = _create_model(num_features, num_trees, tree_size, seed)
+    model = _create_model(num_trees, tree_size, seed)
     rng = np.random.default_rng(seed)
 
     # Fit some data first to build trees
@@ -391,7 +390,7 @@ def main() -> int:
 
 def _run_numpy_only(args: argparse.Namespace) -> int:
     """Run benchmark with NumPy path only."""
-    model = _create_model(args.features, args.trees, args.tree_size, args.seed)
+    model = _create_model(args.trees, args.tree_size, args.seed)
     rng = np.random.default_rng(args.seed)
 
     # Fit some data first to build trees

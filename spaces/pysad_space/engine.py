@@ -378,13 +378,10 @@ def _is_float(value: str) -> bool:
         return False
 
 
-def parse_csv_stream(csv_input: str | bytes, max_points: int = 2500) -> StreamData:
-    """Parse an uploaded CSV file into a clean numeric StreamData object."""
-    if isinstance(csv_input, bytes):
-        raw_text = csv_input.decode("utf-8", errors="replace")
-    else:
-        raw_text = csv_input
-
+def _parse_csv_rows(csv_input: str | bytes, max_points: int) -> tuple[list[str], list[list[str]]]:
+    raw_text = (
+        csv_input.decode("utf-8", errors="replace") if isinstance(csv_input, bytes) else csv_input
+    )
     rows = [row for row in csv.reader(io.StringIO(raw_text)) if any(cell.strip() for cell in row)]
     if len(rows) < 10:
         raise ValueError("Uploaded CSV must contain at least 10 non-empty data rows.")
@@ -400,9 +397,12 @@ def parse_csv_stream(csv_input: str | bytes, max_points: int = 2500) -> StreamDa
 
     if len(data_rows) < 10:
         raise ValueError("Uploaded CSV must contain at least 10 data rows after the header.")
+    return headers, data_rows[: int(max(10, max_points))]
 
-    data_rows = data_rows[: int(max(10, max_points))]
 
+def _detect_csv_columns(
+    headers: list[str], data_rows: list[list[str]]
+) -> tuple[list[int], int | None]:
     # Identify columns that parse cleanly as numeric across at least half the rows.
     numeric_cols: list[int] = []
     label_col: int | None = None
@@ -417,33 +417,50 @@ def parse_csv_stream(csv_input: str | bytes, max_points: int = 2500) -> StreamDa
                 label_col = col_idx
                 continue
         numeric_cols.append(col_idx)
-
     if not numeric_cols:
         raise ValueError("Uploaded CSV has no numeric feature columns.")
+    return numeric_cols, label_col
 
-    X = np.empty((len(data_rows), len(numeric_cols)), dtype=np.float64)
-    for out_j, col_idx in enumerate(numeric_cols):
-        last_val = 0.0
-        for row_i, row in enumerate(data_rows):
-            raw_cell = row[col_idx].strip() if col_idx < len(row) else ""
-            val = float(raw_cell) if raw_cell != "" and _is_float(raw_cell) else np.nan
-            if not np.isfinite(val):
-                val = last_val
-            else:
-                last_val = val
-            X[row_i, out_j] = val
 
-    y: np.ndarray | None = None
-    if label_col is not None:
-        y = np.array(
-            [
-                int(float(row[label_col].strip()))
-                if label_col < len(row) and _is_float(row[label_col].strip())
-                else 0
-                for row in data_rows
-            ],
-            dtype=int,
-        )
+def _parse_float_column(data_rows: list[list[str]], col_idx: int) -> np.ndarray:
+    col = np.empty(len(data_rows), dtype=np.float64)
+    last_val = 0.0
+    for row_i, row in enumerate(data_rows):
+        raw_cell = row[col_idx].strip() if col_idx < len(row) else ""
+        val = float(raw_cell) if raw_cell != "" and _is_float(raw_cell) else np.nan
+        if np.isfinite(val):
+            last_val = val
+        else:
+            val = last_val
+        col[row_i] = val
+    return col
+
+
+def _parse_label_column(data_rows: list[list[str]], label_col: int) -> np.ndarray:
+    labels = np.zeros(len(data_rows), dtype=int)
+    for row_i, row in enumerate(data_rows):
+        if label_col < len(row):
+            raw_cell = row[label_col].strip()
+            if _is_float(raw_cell):
+                labels[row_i] = int(float(raw_cell))
+    return labels
+
+
+def _extract_csv_arrays(
+    data_rows: list[list[str]],
+    numeric_cols: list[int],
+    label_col: int | None,
+) -> tuple[np.ndarray, np.ndarray | None]:
+    X = np.column_stack([_parse_float_column(data_rows, col_idx) for col_idx in numeric_cols])
+    y = _parse_label_column(data_rows, label_col) if label_col is not None else None
+    return X, y
+
+
+def parse_csv_stream(csv_input: str | bytes, max_points: int = 2500) -> StreamData:
+    """Parse an uploaded CSV file into a clean numeric StreamData object."""
+    headers, data_rows = _parse_csv_rows(csv_input, max_points)
+    numeric_cols, label_col = _detect_csv_columns(headers, data_rows)
+    X, y = _extract_csv_arrays(data_rows, numeric_cols, label_col)
 
     feature_names = [headers[idx] for idx in numeric_cols]
     label_note = f"{int(y.sum())} labeled anomalies" if y is not None else "no label column"
@@ -521,56 +538,48 @@ def _safe_feature_bounds(X_prefix: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return mins - 0.1 * span, maxes + 0.1 * span
 
 
-def _make_detector(
+def _make_preset_detector(
     name: str,
     X: np.ndarray,
     warmup: int,
     seasonal_period: int,
     primary_feature_idx: int,
-) -> tuple[BaseModel, str, int | None]:
-    """Instantiate a detector and return `(model, display_name, univariate_feature_idx)`."""
+) -> tuple[BaseModel, str, int | None] | None:
     is_uni = X.shape[1] == 1
+    uni_idx = 0 if is_uni else primary_feature_idx
+    prefix = X[: max(10, warmup)]
     if name == "LocalOutlierProbability":
         init_len = min(len(X), max(15, min(60, warmup)))
-        num_neighbors = min(10, max(1, init_len - 1))
-        return (
-            LocalOutlierProbability(initial_X=X[:init_len], num_neighbors=num_neighbors),
-            "LocalOutlierProbability",
-            None,
+        model: BaseModel = LocalOutlierProbability(
+            initial_X=X[:init_len], num_neighbors=min(10, max(1, init_len - 1))
         )
+        return model, name, None
     if name == "RSHash":
-        mins, maxes = _safe_feature_bounds(X[: max(10, warmup)])
-        return (
-            RSHash(feature_mins=mins, feature_maxes=maxes, random_state=0),
-            "RSHash",
-            None,
-        )
-    if name == "SmartSifter":
-        return SmartSifter(random_state=0), "SmartSifter", None
-    if name == "KNNCAD":
-        feat_idx = 0 if is_uni else primary_feature_idx
-        return (
-            KNNCAD(probationary_period=max(20, min(warmup, len(X) // 3))),
-            "KNNCAD",
-            feat_idx,
-        )
-    if name == "LODA":
-        return LODA(random_state=0), "LODA", None
+        mins, maxes = _safe_feature_bounds(prefix)
+        return RSHash(feature_mins=mins, feature_maxes=maxes, random_state=0), name, None
     if name == "HalfSpaceTrees":
-        mins, maxes = _safe_feature_bounds(X[: max(10, warmup)])
-        return (
-            HalfSpaceTrees(
-                feature_mins=mins,
-                feature_maxes=maxes,
-                window_size=min(200, max(50, warmup)),
-                num_trees=25,
-                random_state=0,
-            ),
-            "HalfSpaceTrees",
-            None,
+        mins, maxes = _safe_feature_bounds(prefix)
+        model = HalfSpaceTrees(
+            feature_mins=mins,
+            feature_maxes=maxes,
+            window_size=min(200, max(50, warmup)),
+            num_trees=25,
+            random_state=0,
         )
-    if name == "RobustRandomCutForest":
+        return model, name, None
+    if name == "SeasonalHybridESD":
+        period = max(4, min(seasonal_period, max(4, len(X) // 6)))
+        win = min(len(X) - 1, max(2 * period + 2, 4 * period))
         return (
+            SeasonalHybridESD(period=period, window_size=win, direction="both", alpha=0.01),
+            name,
+            uni_idx,
+        )
+    simple_presets: dict[str, tuple[BaseModel, int | None]] = {
+        "SmartSifter": (SmartSifter(random_state=0), None),
+        "KNNCAD": (KNNCAD(probationary_period=max(20, min(warmup, len(X) // 3))), uni_idx),
+        "LODA": (LODA(random_state=0), None),
+        "RobustRandomCutForest": (
             RobustRandomCutForest(
                 num_trees=20,
                 tree_size=128,
@@ -578,11 +587,9 @@ def _make_detector(
                 time_decay=0.01,
                 random_state=0,
             ),
-            "RobustRandomCutForest",
             None,
-        )
-    if name == "xStream":
-        return (
+        ),
+        "xStream": (
             xStream(
                 num_components=min(60, max(16, X.shape[1] * 4)),
                 n_chains=40,
@@ -590,62 +597,30 @@ def _make_detector(
                 window_size=50,
                 random_state=0,
             ),
-            "xStream",
             None,
-        )
-    if name == "SeasonalHybridESD":
-        period = max(4, min(seasonal_period, max(4, len(X) // 6)))
-        win = min(len(X) - 1, max(2 * period + 2, 4 * period))
-        feat_idx = 0 if is_uni else primary_feature_idx
-        return (
-            SeasonalHybridESD(period=period, window_size=win, direction="both", alpha=0.01),
-            "SeasonalHybridESD",
-            feat_idx,
-        )
-    if name == "MedianAbsoluteDeviation":
-        feat_idx = 0 if is_uni else primary_feature_idx
-        return (
+        ),
+        "MedianAbsoluteDeviation": (
             MedianAbsoluteDeviation(window_size=min(300, max(50, warmup))),
-            "MedianAbsoluteDeviation",
-            feat_idx,
-        )
+            uni_idx,
+        ),
+    }
+    entry = simple_presets.get(name)
+    if entry is not None:
+        return entry[0], name, entry[1]
+    return None
 
-    cls = getattr(pysad.models, name, None)
-    if cls is None or not getattr(cls, "_is_detector", True):
-        raise ValueError(f"Unsupported detector: {name!r}")
 
-    kind = cls._effective_input_kind()
-    req = set(cls._required_init_params()) if hasattr(cls, "_required_init_params") else set()
-    sig = inspect.signature(cls.__init__)
-    feat_idx: int | None = None
-    if kind in ("univariate", "timestamped"):
-        feat_idx = 0 if is_uni else primary_feature_idx
-
-    prefix = X[: max(10, warmup)]
-    prefix_1d = prefix[:, feat_idx : feat_idx + 1] if feat_idx is not None else prefix
-    mins, maxes = _safe_feature_bounds(prefix_1d)
-    kwargs: dict[str, Any] = {}
-    if "feature_mins" in req:
-        kwargs["feature_mins"] = mins
-    if "feature_maxes" in req:
-        kwargs["feature_maxes"] = maxes
-    if "min_val" in req:
-        kwargs["min_val"] = float(mins.min())
-    if "max_val" in req:
-        kwargs["max_val"] = float(maxes.max())
-    if "initial_X" in req:
-        init_len = min(len(X), max(15, min(60, warmup)))
-        kwargs["initial_X"] = X[:init_len]
-    if "input_shape" in req:
-        kwargs["input_shape"] = int(X.shape[1]) if feat_idx is None else 1
+def _apply_generic_detector_overrides(
+    name: str,
+    sig: inspect.Signature,
+    req: set[str],
+    X: np.ndarray,
+    warmup: int,
+    seasonal_period: int,
+    kwargs: dict[str, Any],
+) -> None:
     if "period" in req or "period" in sig.parameters:
         kwargs["period"] = max(4, min(seasonal_period, max(4, len(X) // 6)))
-    if "probationary_period" in req:
-        kwargs["probationary_period"] = max(50, min(warmup, len(X) // 3))
-    if "window_length" in req:
-        kwargs["window_length"] = min(24, max(8, len(X) // 12))
-    if "subsequence_length" in req:
-        kwargs["subsequence_length"] = 10
     if "window_size" in sig.parameters and name in ("SeasonalESD", "SeasonalHybridESD"):
         period_val = kwargs["period"]
         kwargs["window_size"] = min(len(X) - 1, max(2 * period_val + 2, 4 * period_val))
@@ -658,7 +633,67 @@ def _make_detector(
     if "random_state" in sig.parameters:
         kwargs["random_state"] = 0
 
+
+def _build_generic_detector_kwargs(
+    name: str,
+    cls: Any,
+    X: np.ndarray,
+    warmup: int,
+    seasonal_period: int,
+    feat_idx: int | None,
+) -> dict[str, Any]:
+    req = set(cls._required_init_params()) if hasattr(cls, "_required_init_params") else set()
+    sig = inspect.signature(cls.__init__)
+    prefix = X[: max(10, warmup)]
+    prefix_1d = prefix[:, feat_idx : feat_idx + 1] if feat_idx is not None else prefix
+    mins, maxes = _safe_feature_bounds(prefix_1d)
+    defaults: dict[str, Any] = {
+        "feature_mins": mins,
+        "feature_maxes": maxes,
+        "min_val": float(mins.min()),
+        "max_val": float(maxes.max()),
+        "initial_X": X[: min(len(X), max(15, min(60, warmup)))],
+        "input_shape": int(X.shape[1]) if feat_idx is None else 1,
+        "probationary_period": max(50, min(warmup, len(X) // 3)),
+        "window_length": min(24, max(8, len(X) // 12)),
+        "subsequence_length": 10,
+    }
+    kwargs: dict[str, Any] = {k: v for k, v in defaults.items() if k in req}
+    _apply_generic_detector_overrides(name, sig, req, X, warmup, seasonal_period, kwargs)
+    return kwargs
+
+
+def _make_generic_detector(
+    name: str,
+    X: np.ndarray,
+    warmup: int,
+    seasonal_period: int,
+    primary_feature_idx: int,
+) -> tuple[BaseModel, str, int | None]:
+    cls = getattr(pysad.models, name, None)
+    if cls is None or not getattr(cls, "_is_detector", True):
+        raise ValueError(f"Unsupported detector: {name!r}")
+
+    kind = cls._effective_input_kind()
+    feat_idx: int | None = None
+    if kind in ("univariate", "timestamped"):
+        feat_idx = 0 if X.shape[1] == 1 else primary_feature_idx
+    kwargs = _build_generic_detector_kwargs(name, cls, X, warmup, seasonal_period, feat_idx)
     return cls(**kwargs), name, feat_idx
+
+
+def _make_detector(
+    name: str,
+    X: np.ndarray,
+    warmup: int,
+    seasonal_period: int,
+    primary_feature_idx: int,
+) -> tuple[BaseModel, str, int | None]:
+    """Instantiate a detector and return `(model, display_name, univariate_feature_idx)`."""
+    preset = _make_preset_detector(name, X, warmup, seasonal_period, primary_feature_idx)
+    if preset is not None:
+        return preset
+    return _make_generic_detector(name, X, warmup, seasonal_period, primary_feature_idx)
 
 
 def _make_calibrator(
@@ -783,6 +818,91 @@ def _explain_step(
     )
 
 
+def _calibrator_code_snippet(
+    calibrator_name: str,
+    calibrator_window: int,
+    threshold: float,
+    warmup: int,
+) -> tuple[str, str]:
+    if calibrator_name == CALIBRATOR_CONFORMAL:
+        return (
+            "ConformalProbabilityCalibrator",
+            f"ConformalProbabilityCalibrator(window_size={int(calibrator_window)})",
+        )
+    if calibrator_name in (CALIBRATOR_SPOT, "SPOTProbabilityCalibrator"):
+        level = min(0.95, max(0.80, threshold - 0.02))
+        q = max(1e-4, min(1.0 - level - 1e-4, 1.0 - threshold))
+        return (
+            "SPOTProbabilityCalibrator",
+            f"SPOTProbabilityCalibrator(q={q:.4g}, num_init={int(warmup)}, level={level:.2f})",
+        )
+    cal_type = getattr(prob_cal, calibrator_name, None)
+    if cal_type is not None and "window_size" in inspect.signature(cal_type.__init__).parameters:
+        return calibrator_name, f"{calibrator_name}(window_size={int(calibrator_window)})"
+    return calibrator_name, f"{calibrator_name}()"
+
+
+def _dataset_code_snippet(stream_name: str) -> tuple[str, bool]:
+    presets = {
+        STREAM_NYC_TAXI: 'X, y = Data().get_data("nab/realKnownCause/nyc_taxi.csv")',
+        STREAM_ARRHYTHMIA: 'X, y = Data().get_data("arrhythmia.mat")',
+        STREAM_CREDITCARD: 'X, y = Data().get_data("creditcard/creditcard.arff")',
+    }
+    if stream_name in presets:
+        return presets[stream_name], True
+    data_line = "# Stream rows of shape (num_features,) in arrival order"
+    if stream_name == STREAM_SYNTHETIC:
+        return data_line + "\nX = np.random.default_rng(42).normal(size=(1200, 4))\ny = None", False
+    return data_line + "\nX = np.loadtxt('stream.csv', delimiter=',', skiprows=1)\ny = None", False
+
+
+def _detector_code_snippet(primary: str, warmup: int) -> tuple[str, Any]:
+    presets = {
+        "LocalOutlierProbability": f"LocalOutlierProbability(initial_X=X[:{min(60, warmup)}])",
+        "RSHash": (
+            f"RSHash(feature_mins=X[:{warmup}].min(axis=0), "
+            f"feature_maxes=X[:{warmup}].max(axis=0), random_state=0)"
+        ),
+        "HalfSpaceTrees": (
+            f"HalfSpaceTrees(feature_mins=X[:{warmup}].min(axis=0), "
+            f"feature_maxes=X[:{warmup}].max(axis=0), random_state=0)"
+        ),
+        "SeasonalHybridESD": "SeasonalHybridESD(period=48, window_size=192, direction='both')",
+        "MedianAbsoluteDeviation": (
+            f"MedianAbsoluteDeviation(window_size={min(300, max(50, warmup))})"
+        ),
+        "KNNCAD": f"KNNCAD(probationary_period={warmup})",
+    }
+    cls = getattr(pysad.models, primary, None)
+    if primary in presets:
+        return presets[primary], cls
+
+    req = (
+        set(cls._required_init_params()) if cls and hasattr(cls, "_required_init_params") else set()
+    )
+    sig = inspect.signature(cls.__init__) if cls else None
+    param_exprs = [
+        ("feature_mins", f"feature_mins=X[:{warmup}].min(axis=0)"),
+        ("feature_maxes", f"feature_maxes=X[:{warmup}].max(axis=0)"),
+        ("min_val", f"min_val=float(X[:{warmup}].min())"),
+        ("max_val", f"max_val=float(X[:{warmup}].max())"),
+        ("initial_X", f"initial_X=X[:{min(60, warmup)}]"),
+        ("input_shape", "input_shape=X.shape[1]"),
+    ]
+    args = [expr for param, expr in param_exprs if param in req]
+    if "period" in req or (sig is not None and "period" in sig.parameters):
+        args.append("period=24")
+    if "probationary_period" in req:
+        args.append(f"probationary_period={max(50, warmup)}")
+    if "window_length" in req:
+        args.append("window_length=24")
+    if "subsequence_length" in req:
+        args.append("subsequence_length=10")
+    if sig is not None and "random_state" in sig.parameters:
+        args.append("random_state=0")
+    return f"{primary}({', '.join(args)})", cls
+
+
 def generate_pipeline_code(
     stream_name: str,
     detectors: list[str],
@@ -793,116 +913,36 @@ def generate_pipeline_code(
 ) -> str:
     """Build a reproducible PySAD pipeline snippet matching the active configuration."""
     primary = detectors[0]
+    cal_cls, cal_init = _calibrator_code_snippet(
+        calibrator_name, calibrator_window, threshold, warmup
+    )
+    data_line, needs_data = _dataset_code_snippet(stream_name)
+    model_expr, primary_cls = _detector_code_snippet(primary, warmup)
+
     imports: list[str] = []
-    if stream_name not in (STREAM_NYC_TAXI, STREAM_ARRHYTHMIA, STREAM_CREDITCARD):
+    if not needs_data:
         imports.append("import numpy as np")
-    imports.append(f"from pysad.models import {primary}")
-    if calibrator_name == CALIBRATOR_CONFORMAL:
-        cal_cls = "ConformalProbabilityCalibrator"
-        cal_init = f"ConformalProbabilityCalibrator(window_size={int(calibrator_window)})"
-    elif calibrator_name in (CALIBRATOR_SPOT, "SPOTProbabilityCalibrator"):
-        cal_cls = "SPOTProbabilityCalibrator"
-        level = min(0.95, max(0.80, threshold - 0.02))
-        q = max(1e-4, min(1.0 - level - 1e-4, 1.0 - threshold))
-        cal_init = (
-            f"SPOTProbabilityCalibrator(q={q:.4g}, num_init={int(warmup)}, level={level:.2f})"
-        )
-    else:
-        cal_cls = calibrator_name
-        cal_type = getattr(prob_cal, cal_cls, None)
-        if (
-            cal_type is not None
-            and "window_size" in inspect.signature(cal_type.__init__).parameters
-        ):
-            cal_init = f"{cal_cls}(window_size={int(calibrator_window)})"
-        else:
-            cal_init = f"{cal_cls}()"
-    imports.append(f"from pysad.transform.probability_calibration import {cal_cls}")
-    if stream_name in (STREAM_NYC_TAXI, STREAM_ARRHYTHMIA, STREAM_CREDITCARD):
-        imports.append("from pysad.utils import ArrayStreamer, Data")
-    else:
-        imports.append("from pysad.utils import ArrayStreamer")
-
-    if stream_name == STREAM_NYC_TAXI:
-        data_line = 'X, y = Data().get_data("nab/realKnownCause/nyc_taxi.csv")'
-    elif stream_name == STREAM_ARRHYTHMIA:
-        data_line = 'X, y = Data().get_data("arrhythmia.mat")'
-    elif stream_name == STREAM_CREDITCARD:
-        data_line = 'X, y = Data().get_data("creditcard/creditcard.arff")'
-    else:
-        data_line = "# Stream rows of shape (num_features,) in arrival order"
-        if stream_name == STREAM_SYNTHETIC:
-            data_line += "\nX = np.random.default_rng(42).normal(size=(1200, 4))\ny = None"
-        else:
-            data_line += "\nX = np.loadtxt('stream.csv', delimiter=',', skiprows=1)\ny = None"
-
-    primary = detectors[0]
-    if primary == "LocalOutlierProbability":
-        model_expr = f"LocalOutlierProbability(initial_X=X[:{min(60, warmup)}])"
-    elif primary == "RSHash":
-        model_expr = (
-            f"RSHash(feature_mins=X[:{warmup}].min(axis=0), "
-            f"feature_maxes=X[:{warmup}].max(axis=0), random_state=0)"
-        )
-    elif primary == "HalfSpaceTrees":
-        model_expr = (
-            f"HalfSpaceTrees(feature_mins=X[:{warmup}].min(axis=0), "
-            f"feature_maxes=X[:{warmup}].max(axis=0), random_state=0)"
-        )
-    elif primary == "SeasonalHybridESD":
-        model_expr = "SeasonalHybridESD(period=48, window_size=192, direction='both')"
-    elif primary == "MedianAbsoluteDeviation":
-        model_expr = f"MedianAbsoluteDeviation(window_size={min(300, max(50, warmup))})"
-    elif primary == "KNNCAD":
-        model_expr = f"KNNCAD(probationary_period={warmup})"
-    else:
-        cls = getattr(pysad.models, primary, None)
-        req = (
-            set(cls._required_init_params())
-            if cls and hasattr(cls, "_required_init_params")
-            else set()
-        )
-        sig = inspect.signature(cls.__init__) if cls else None
-        args: list[str] = []
-        if "feature_mins" in req:
-            args.append(f"feature_mins=X[:{warmup}].min(axis=0)")
-        if "feature_maxes" in req:
-            args.append(f"feature_maxes=X[:{warmup}].max(axis=0)")
-        if "min_val" in req:
-            args.append(f"min_val=float(X[:{warmup}].min())")
-        if "max_val" in req:
-            args.append(f"max_val=float(X[:{warmup}].max())")
-        if "initial_X" in req:
-            args.append(f"initial_X=X[:{min(60, warmup)}]")
-        if "input_shape" in req:
-            args.append("input_shape=X.shape[1]")
-        if "period" in req or (sig is not None and "period" in sig.parameters):
-            args.append("period=24")
-        if "probationary_period" in req:
-            args.append(f"probationary_period={max(50, warmup)}")
-        if "window_length" in req:
-            args.append("window_length=24")
-        if "subsequence_length" in req:
-            args.append("subsequence_length=10")
-        if sig is not None and "random_state" in sig.parameters:
-            args.append("random_state=0")
-        model_expr = f"{primary}({', '.join(args)})"
+    imports.extend(
+        [
+            f"from pysad.models import {primary}",
+            f"from pysad.transform.probability_calibration import {cal_cls}",
+            "from pysad.utils import ArrayStreamer, Data"
+            if needs_data
+            else "from pysad.utils import ArrayStreamer",
+        ]
+    )
 
     explain_block = ""
-    primary_cls = getattr(pysad.models, primary, None)
     if primary == "LODA" or (primary_cls is not None and hasattr(primary_cls, "explain_partial")):
         explain_block = (
             "\n        # Rank features contributing to this alert\n"
             "        top = pipeline.model.explain_partial(x).argsort()[::-1][:3]"
         )
 
-    is_timestamped = (
-        primary_cls is not None and primary_cls._effective_input_kind() == "timestamped"
-    )
-    is_uni = primary_cls is not None and primary_cls._effective_input_kind() == "univariate"
-    if is_timestamped:
+    kind = primary_cls._effective_input_kind() if primary_cls is not None else "multivariate"
+    if kind == "timestamped":
         loop_input = "np.array([float(t * 1800), float(x[0])])"
-    elif is_uni:
+    elif kind == "univariate":
         loop_input = "x[:1]"
     else:
         loop_input = "x"

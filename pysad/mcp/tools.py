@@ -339,6 +339,62 @@ def register_explainability_tools(mcp: MCPServer) -> None:
     )(explain_tool)
 
 
+def _build_stream_calibrator(
+    calibrator_name: str | None,
+    calibrator_kwargs: dict[str, Any] | None,
+) -> Any:
+    """Instantiate an optional probability calibrator by name."""
+    if not calibrator_name:
+        return None
+    import pysad.transform.probability_calibration as calibration
+
+    if calibrator_name not in calibration.__all__:
+        return None
+    return getattr(calibration, calibrator_name)(**(calibrator_kwargs or {}))
+
+
+def _execute_stream_pipeline(
+    detector_name: str,
+    data: list[list[float]] | list[float],
+    calibrator_name: str | None,
+    detector_kwargs: dict[str, Any] | None,
+    calibrator_kwargs: dict[str, Any] | None,
+    threshold: float,
+) -> dict[str, Any]:
+    """Run a streaming detector and optional calibrator over ``data``."""
+    try:
+        model_class = _get_model_class(detector_name)
+        det_defaults = _default_kwargs(model_class)
+        detector = _instantiate_with_defaults(model_class, detector_kwargs or {}, det_defaults)
+
+        X = np.array(data, dtype=np.float64)
+        if X.ndim == 1:
+            X = X.reshape(1, -1)
+
+        calibrator = _build_stream_calibrator(calibrator_name, calibrator_kwargs)
+        results = []
+        for x in X:
+            score = detector.fit_score_partial(x)
+            result = {"raw_score": float(score), "features": x.tolist()}
+
+            if calibrator:
+                calibrated = calibrator.fit_transform_partial(score)
+                result["calibrated_score"] = float(calibrated)
+                result["alert"] = calibrated > threshold
+
+            results.append(result)
+
+        return {
+            "detector": detector_name,
+            "calibrator": calibrator_name,
+            "threshold": threshold,
+            "results": results,
+            "num_alerts": sum(1 for r in results if r.get("alert", False)),
+        }
+    except Exception as e:
+        return {"error": str(e), "detector": detector_name}
+
+
 def register_stream_tool(mcp: MCPServer) -> None:
     """Register a tool for running a full streaming pipeline."""
 
@@ -363,43 +419,14 @@ def register_stream_tool(mcp: MCPServer) -> None:
         Returns:
             Dictionary with raw scores, calibrated scores, alerts, and metadata.
         """
-        try:
-            model_class = _get_model_class(detector_name)
-            det_defaults = _default_kwargs(model_class)
-            detector = _instantiate_with_defaults(model_class, detector_kwargs or {}, det_defaults)
-
-            X = np.array(data, dtype=np.float64)
-            if X.ndim == 1:
-                X = X.reshape(1, -1)
-
-            calibrator = None
-            if calibrator_name:
-                import pysad.transform.probability_calibration as calibration
-
-                if calibrator_name in calibration.__all__:
-                    calibrator = getattr(calibration, calibrator_name)(**(calibrator_kwargs or {}))
-
-            results = []
-            for x in X:
-                score = detector.fit_score_partial(x)
-                result = {"raw_score": float(score), "features": x.tolist()}
-
-                if calibrator:
-                    calibrated = calibrator.fit_transform_partial(score)
-                    result["calibrated_score"] = float(calibrated)
-                    result["alert"] = calibrated > threshold
-
-                results.append(result)
-
-            return {
-                "detector": detector_name,
-                "calibrator": calibrator_name,
-                "threshold": threshold,
-                "results": results,
-                "num_alerts": sum(1 for r in results if r.get("alert", False)),
-            }
-        except Exception as e:
-            return {"error": str(e), "detector": detector_name}
+        return _execute_stream_pipeline(
+            detector_name=detector_name,
+            data=data,
+            calibrator_name=calibrator_name,
+            detector_kwargs=detector_kwargs,
+            calibrator_kwargs=calibrator_kwargs,
+            threshold=threshold,
+        )
 
     mcp.tool(name="pysad_stream", description="Run a streaming anomaly detection pipeline")(
         stream_tool

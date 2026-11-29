@@ -919,6 +919,16 @@ def _inject_detector_defaults(
     if "initial_X" in required:
         kwargs.setdefault("initial_X", np.zeros((16, num_features), dtype=np.float64))
 
+    _apply_detector_special_defaults(detector_class, class_name, mins, kwargs)
+
+
+def _apply_detector_special_defaults(
+    detector_class: Any,
+    class_name: str,
+    mins: NDArray[Any],
+    kwargs: dict[str, Any],
+) -> None:
+    """Apply detector-specific parameter defaults and strip unsupported ``random_state``."""
     sig = inspect.signature(detector_class.__init__)
     if "period" in sig.parameters and "period" not in kwargs:
         kwargs["period"] = 24

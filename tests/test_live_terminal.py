@@ -411,3 +411,55 @@ def test_conformal_bounds_use_window_quantiles(confidence, expected):
     for score in range(10):
         calibrator.fit_partial(float(score))
     assert compute_conformal_bounds(calibrator, 5.0, confidence=confidence) == expected
+
+
+def test_ribbon_chars_width_and_position_branches():
+    from pysad.live.terminal import RESET, RIBBON_COLOR, TerminalDashboard
+
+    upper_char = f"{RIBBON_COLOR}═{RESET}"
+    # width <= 0 yields blank columns
+    assert TerminalDashboard._ribbon_chars(0, 0, 0, 0) == (" ", " ")
+    # lower position to the right of the upper position yields a blank lower char
+    upper, lower = TerminalDashboard._ribbon_chars(5, 2, 3, 10)
+    assert upper == upper_char
+    assert lower == " "
+
+
+def test_render_ribbon_returns_empty_without_bounds():
+    from io import StringIO
+
+    from pysad.live.terminal import TerminalConfig, TerminalDashboard
+
+    dash = TerminalDashboard(config=TerminalConfig(show_ribbon=True), output=StringIO())
+    assert dash._render_ribbon(50) == ""
+
+
+def test_csv_stream_target_column_without_timestamp(tmp_path):
+    path = tmp_path / "stream.csv"
+    path.write_text("f1,f2,label\n1.0,2.0,0\n3.0,4.0,1\n", encoding="utf-8")
+
+    rows = list(create_data_stream(str(path), target_column="label"))
+
+    assert rows[0][1] == 0
+    assert rows[1][1] == 1
+    np.testing.assert_allclose(rows[0][0], [1.0, 2.0])
+    np.testing.assert_allclose(rows[1][0], [3.0, 4.0])
+
+
+@pytest.mark.parametrize("name", ["flux_ev", "seasonal_esd", "mstream"])
+def test_detector_factory_applies_special_defaults(name):
+    detector = get_detector(name, random_state=3)
+    features = np.array([0.5])
+    score = detector.fit_score_partial(features)
+    assert type(score) is float
+    assert np.isfinite(score)
+
+
+def test_available_detectors_returns_detector_names():
+    from pysad.live.terminal import available_detectors
+
+    names = available_detectors()
+    assert isinstance(names, list)
+    assert all(isinstance(name, str) for name in names)
+    assert "HalfSpaceTrees" in names
+    assert "LODA" in names

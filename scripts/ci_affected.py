@@ -551,12 +551,11 @@ def _code_matches(code: str, rel_path: str, changed: frozenset[str]) -> bool:
 
 
 def examples_plan(base: str) -> dict[str, object]:
-    """Return `{count, files}` of examples/notebooks affected by changes since `base`."""
+    """Return `{count, files}` of example notebooks affected by changes since `base`."""
     changed = _changed_files_since(base)
     examples_dir = ROOT / "examples"
-    example_scripts = sorted(p.name for p in examples_dir.glob("example_*.py"))
-    notebooks = ["quickstart.ipynb", "nyc_taxi_alerts.ipynb"]
-    all_targets = [*example_scripts, *notebooks]
+    notebooks = sorted(p.name for p in examples_dir.glob("*.ipynb"))
+    all_targets = list(notebooks)
 
     if (
         {
@@ -569,29 +568,7 @@ def examples_plan(base: str) -> dict[str, object]:
     ) or _runtime_toml_changed_since(base):
         return {"count": len(all_targets), "files": all_targets}
 
-    head_outputs = _parse_documented_example_outputs(
-        (ROOT / _EXAMPLES_RST).read_text(encoding="utf-8")
-    )
-    base_outputs: dict[str, tuple[str, str]] = {}
-    if _EXAMPLES_RST in changed:
-        proc = subprocess.run(
-            [_git_executable(), "-C", str(ROOT), "show", f"{base}:{_EXAMPLES_RST}"],
-            check=False,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-        )
-        if proc.returncode == 0:
-            base_outputs = _parse_documented_example_outputs(proc.stdout)
-
     affected: list[str] = []
-    for name in example_scripts:
-        if _EXAMPLES_RST in changed and head_outputs.get(name) != base_outputs.get(name):
-            affected.append(name)
-            continue
-        code = (examples_dir / name).read_text(encoding="utf-8")
-        if _code_matches(code, f"examples/{name}", changed):
-            affected.append(name)
     for nb in notebooks:
         code = _notebook_code(examples_dir / nb)
         if _code_matches(code, f"examples/{nb}", changed):

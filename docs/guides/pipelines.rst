@@ -307,7 +307,7 @@ The first dictionary fixes feature order and mapping size. Later dictionaries ca
 
 Pass a model class, such as ``PySADToRiverAdapter(LODA)``, or a zero-argument factory as above. Access the model as ``model_``. River’s ``clone()`` resets training and inferred feature names, retaining explicit names. ``clone(include_attributes=True)`` copies learned state and feature mapping, including in pipelines.
 
-See ``examples/example_river_pipeline.py`` for a complete evaluation loop.
+See ``examples/pipelines_and_ensembles.ipynb`` and ``examples/ecosystem_integrations.ipynb`` in :doc:`../examples` for complete pipeline examples.
 
 Combine several detectors
 -------------------------

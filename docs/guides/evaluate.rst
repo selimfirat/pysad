@@ -175,7 +175,7 @@ Updates take O(1) time, and storage holds at most ``window_size`` pairs.
 Each ``get()`` creates a fresh metric, replays the window, and reads its result.
 AUROC and AUPR reads take O(window_size * log(window_size)) time because they sort scores.
 Read less often to reduce this cost.
-See ``examples/example_rolling_metric.py`` for a complete stream example.
+See ``examples/prequential_evaluation.ipynb`` in :doc:`../examples` for a complete stream example.
 
 Choose between WindowedMetric and RollingMetric
 -----------------------------------------------

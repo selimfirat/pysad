@@ -489,12 +489,12 @@ def test_runtime_toml_ignores_tool_and_dev_sections():
 
 def test_example_pysad_files_isolates_example_imports():
     """Example dependency tracing only includes the pysad modules imported by that example."""
-    from pathlib import Path
-
     from tests.test_examples import _example_pysad_files
 
-    code = (Path(__file__).resolve().parents[1] / "examples" / "example_usage_short.py").read_text(
-        encoding="utf-8"
+    code = (
+        "from pysad.evaluation import AUROCMetric\n"
+        "from pysad.models import LODA\n"
+        "from pysad.utils import Data\n"
     )
     files = _example_pysad_files(code)
     assert "pysad/models/loda.py" in files

@@ -78,7 +78,7 @@ Configuration schema
        postprocessor=config.postprocessor,
    )
 
-See ``examples/example_evaluate_stream.py`` for an example with several metrics at once.
+See ``examples/prequential_evaluation.ipynb`` in :doc:`../examples` for an example with several metrics at once.
 
 Classification metrics
 ----------------------
@@ -121,7 +121,7 @@ Storage uses O(window_size) pairs, and updates take O(1) time. Each ``get()`` cr
 
 Unlike :class:`~pysad.evaluation.WindowedMetric`, which averages results from consecutive windows that do not overlap, a rolling window always covers the most recent pairs.
 
-See ``examples/example_rolling_metric.py`` for a complete stream example.
+See ``examples/prequential_evaluation.ipynb`` in :doc:`../examples` for a complete rolling evaluation example.
 
 Windowed metrics
 ----------------

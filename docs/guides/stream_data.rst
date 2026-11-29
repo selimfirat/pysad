@@ -170,8 +170,21 @@ Choose the window and threshold together using :doc:`alerts`.
 The example skips alerts for 128 points, covering one model window and one calibration window.
 This warm-up is an example choice. The model learns from all points, including alerts.
 
-.. literalinclude:: ../../examples/example_one_dimensional_integration.py
-   :language: python
+.. code-block:: python
+
+   import numpy as np
+   from pysad.models import LODA
+   from pysad.transform.probability_calibration import ConformalProbabilityCalibrator
+
+   model = LODA(random_state=0) | ConformalProbabilityCalibrator(window_size=64)
+   rng = np.random.default_rng(0)
+   series = rng.normal(0.0, 1.0, size=300)
+   series[200] = 8.0
+
+   for t, value in enumerate(series):
+       prob = model.fit_score_partial(np.array([value]))
+       if t >= 128 and prob >= 0.95:
+           print(f"Step {t}: alert (p={prob:.3f})")
 
 Replace the generated values with your stream.
 For benchmark data from :class:`~pysad.utils.Data`, select one feature with ``X[:, :1]`` to preserve the batch shape for ``ArrayStreamer``.
@@ -238,8 +251,17 @@ The `OpenML metadata <https://www.openml.org/api/v1/json/data/1597>`_ lists the 
 
 The first load downloads the ARFF file into the shared dataset cache and verifies its SHA-256 checksum. Later loads reuse that file, including with ``download=False``. PySAD does not bundle the transactions.
 
-.. literalinclude:: ../../examples/example_creditcard.py
-   :language: python
+.. code-block:: python
+
+   from pysad.evaluation import AUROCMetric
+   from pysad.models import LODA
+   from pysad.utils import Data
+
+   model = LODA(random_state=0)
+   metric = AUROCMetric()
+   for x, label in Data().get_iterator("creditcard/creditcard.arff", shuffle=False):
+       metric.update(label, model.fit_score_partial(x))
+   print(f"AUROC: {metric.get():.3f}")
 
 Numenta Anomaly Benchmark (NAB)
 -------------------------------
@@ -294,8 +316,17 @@ Server Machine Dataset (SMD)
 
 ``get_data`` returns the test half of a machine in its original time order. The labels come from the corresponding ``test_label`` file. Use ``get_iterator(..., shuffle=False)`` to stream in time order; ``get_iterator`` and ``get_stream`` shuffle by default.
 
-.. literalinclude:: ../../examples/example_smd.py
-   :language: python
+.. code-block:: python
+
+   from pysad.evaluation import AUROCMetric
+   from pysad.models import LODA
+   from pysad.utils import Data
+
+   model = LODA(random_state=0)
+   metric = AUROCMetric()
+   for x, label in Data().get_iterator("smd/machine-1-1.txt", shuffle=False):
+       metric.update(label, model.fit_score_partial(x))
+   print(f"AUROC: {metric.get():.3f}")
 
 NASA SMAP and MSL telemetry
 ---------------------------
@@ -306,8 +337,17 @@ Each SMAP channel has 25 features: the first is the telemetry value, and the rem
 
 ``get_data`` returns the test half of a channel in its original time order with labels from the anomaly ranges. Use ``get_iterator(..., shuffle=False)`` to stream in time order; ``get_iterator`` and ``get_stream`` shuffle by default.
 
-.. literalinclude:: ../../examples/example_smap_msl.py
-   :language: python
+.. code-block:: python
+
+   from pysad.evaluation import AUROCMetric
+   from pysad.models import LODA
+   from pysad.utils import Data
+
+   model = LODA(random_state=0)
+   metric = AUROCMetric()
+   for x, label in Data().get_iterator("smap/P-1.npy", shuffle=False):
+       metric.update(label, model.fit_score_partial(x))
+   print(f"AUROC: {metric.get():.3f}")
 
 Next steps
 ----------

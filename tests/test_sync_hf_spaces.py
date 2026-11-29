@@ -19,6 +19,8 @@ def test_stage_all_spaces_creates_complete_bundles(tmp_path: Path):
 
     bench_data = json.loads((staged["space"] / "benchmark_data.json").read_text(encoding="utf-8"))
     assert len(bench_data["detectors"]) >= 50
+    expected_nbs = sorted(p.name for p in (sync_hf_spaces.REPO_ROOT / "examples").glob("*.ipynb"))
+    assert sorted(nb["path"] for nb in bench_data["notebooks"]) == expected_nbs
     assert (staged["space"] / "index.html").is_file()
 
     space_manifest = json.loads((staged["space"] / "manifest.json").read_text(encoding="utf-8"))

@@ -62,13 +62,11 @@ A univariate custom model sets ``_input_kind = "univariate"`` and is built with
 are parameters. Give every other constructor argument a default value. The runner passes
 ``random_state=0`` when the constructor accepts it.
 
-A ready-to-run custom model script is in ``examples/example_custom_model_benchmark.py``.
-
 Then run the benchmark runner on this model:
 
 .. code-block:: console
 
-   $ python benchmarks/benchmark.py --custom examples/example_custom_model_benchmark.py:EWMAZScore
+   $ python benchmarks/benchmark.py --custom ewma_zscore.py:EWMAZScore
 
 A multivariate model runs on the ODDS datasets and the streams with drift. A univariate model
 runs on the NAB and UCR series. Custom models are not stored in the result cache, so each run

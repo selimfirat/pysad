@@ -113,12 +113,6 @@ Pass ``--latex`` together with ``--custom`` to also write ``benchmarks/results/s
 
 The table lists each dataset and the mean AUROC of each detector on it, with your custom model as one column next to the built-in detectors it was compared against.
 
-A ready-to-run custom model script is in ``examples/example_custom_model_benchmark.py``. It defines ``EWMAZScore`` with ``_input_kind = "multivariate"`` and scores it through the runner:
-
-.. code-block:: console
-
-   $ python examples/example_custom_model_benchmark.py
-
 Other components
 ----------------
 

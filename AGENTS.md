@@ -36,8 +36,9 @@ In particular, you the agent MUST obey these rules while interacting on GitHub:
 # Testing
 
 - Write tests that are sensitive to behavior changes and insensitive to structure changes. Assert public observable behavior, such as scores, shapes, and returned types, over private state, helper layout, call counts, or repr formatting.
+- Prefer autodiscovered shared suites over per-model or per-class test files. Shared contract tests automatically discover public classes from `__all__` in `tests/models/` (`test_models.py`, `test_score_types.py`, `test_nan_input.py`, `test_edge_cases.py`, `test_pickling.py`, `test_properties.py`, `test_discrimination.py`, and `test_random_state.py`), `tests/explainability/test_explain_contracts.py`, `tests/stats/` (`test_contracts.py`, `test_drift_meters.py`, `test_edge_cases.py`), and `tests/transform/*/test_properties.py`. Add a dedicated per-class test file only when a component has unique public behavior or branches not covered by those shared suites.
 - If the assertion depends on random draws, seed the test. Otherwise, do not seed it. Pass `random_state=` to the model, or call `pysad.utils.fix_seed`, which seeds the global state that `random_state=None` draws from.
-- If you add a model, the shared tests in `tests/models` (`test_models.py`, `test_score_types.py`, `test_nan_input.py`, `test_edge_cases.py`, `test_pickling.py`, `test_properties.py`, `test_discrimination.py`, and `test_random_state.py`) discover it automatically from `pysad.models.__all__`, and all of them read `short_stream_params` / `required_params` from `tests/models/conftest.py`. Add an entry to `short_stream_params` in `tests/models/conftest.py` (or `_short_stream_params` on the class) only if the model requires non-standard constructor arguments or smaller window sizes for short test streams; never duplicate parameter dicts across individual shared test files.
+- If you add a model, the shared tests in `tests/models` read `short_stream_params` / `required_params` from `tests/models/conftest.py`. Add an entry to `short_stream_params` in `tests/models/conftest.py` (or `_short_stream_params` on the class) only if the model requires non-standard constructor arguments or smaller window sizes for short test streams; never duplicate parameter dicts across individual shared test files.
 - If a test finds a bug that is out of scope for your change, mark the test `pytest.mark.xfail(reason=..., strict=True)` and file the bug. If the bug is fixed, the strict mark makes the test fail. The fix must remove the mark.
 - Match the surrounding test file. Most model tests import inside the test function.
 
@@ -71,10 +72,10 @@ In particular, you the agent MUST obey these rules while interacting on GitHub:
 
 # Examples
 
-- Build each example around one public capability. Include only the setup and explanation that the reader needs to understand and run it correctly.
-- Use the simplest documented public API. Load data with `pysad.utils.Data`, stream it with `ArrayStreamer` or `PandasStreamer`, and use `fit_score_partial` unless the example shows separate fit and score steps.
-- Present the data flow in execution order inside `if __name__ == "__main__":`. Name intermediate values after their stage, and use comments only for non-obvious semantics.
-- Write each workflow as one descriptively named script, `examples/example_<topic>.py`. Use functions only for genuine repetition.
+- Keep one curated, JupyterLite-compatible notebook (`examples/<topic>.ipynb`) per category, showcasing only the top-performing modules in that category with a clear visual plot.
+- Use only core runtime + matplotlib dependencies and bundled datasets in `examples/data/` or `generate_stream` so every notebook runs offline in JupyterLite/Pyodide without network downloads.
+- Set `metadata.pysad_gallery` (`title`, `category`, `order`, `summary`, `modules`) on each notebook and commit its rendered visual to `docs/_static/examples/<stem>.png`. Both `docs/examples.rst` (visual gallery) and `spaces/pysad_space/` (Notebooks tab) auto-discover `examples/*.ipynb`.
+- Use the simplest documented public API (`Data`, `ArrayStreamer`, `fit_score_partial`, `|`, `&`). CI runs every notebook end to end through `pytest -m examples`.
 
 # Core Design Principles
 

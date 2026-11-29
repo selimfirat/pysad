@@ -298,6 +298,88 @@ body[data-theme="dark"] .terminal .highlight pre::after {
   text-decoration: none;
 }
 
+/* Visual example gallery (auto-discovered from examples/*.ipynb) */
+.example-gallery-grid.container {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
+  gap: 1.15rem;
+  margin: 1.5rem 0 2rem;
+  padding: 0;
+}
+
+.example-gallery-card.container {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  border: 1px solid var(--color-background-border);
+  border-radius: 0.85rem;
+  overflow: hidden;
+  background: var(--color-background-primary);
+  box-shadow: 0 1px 3px rgb(13 27 34 / 6%);
+  transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+}
+
+.example-gallery-card.container:hover {
+  transform: translateY(-2px);
+  border-color: var(--color-brand-primary);
+  box-shadow: 0 8px 20px rgb(13 27 34 / 12%);
+}
+
+.example-gallery-card img {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: contain;
+  background: #ffffff;
+  border-bottom: 1px solid var(--color-background-border);
+  padding: 0.45rem;
+  box-sizing: border-box;
+  margin: 0 !important;
+}
+
+.example-gallery-card-body.container {
+  padding: 0.85rem 1rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  flex: 1;
+}
+
+.example-gallery-cat {
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-brand-primary);
+  margin: 0 !important;
+}
+
+.example-gallery-title {
+  font-size: 0.98rem;
+  font-weight: 700;
+  margin: 0 !important;
+  line-height: 1.3;
+}
+
+.example-gallery-summary {
+  font-size: 0.84rem;
+  color: var(--color-foreground-secondary);
+  margin: 0 !important;
+  line-height: 1.45;
+}
+
+.example-gallery-links {
+  margin-top: auto !important;
+  padding-top: 0.45rem;
+  font-size: 0.8rem;
+}
+
+.example-figure img {
+  border: 1px solid var(--color-background-border);
+  border-radius: 0.6rem;
+  background: #ffffff;
+  padding: 0.4rem;
+}
+
 .card p:first-child a::after {
   content: "\00a0→";
   color: var(--color-brand-primary);

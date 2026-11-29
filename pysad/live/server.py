@@ -671,8 +671,6 @@ def broadcast(data: dict[str, Any]) -> None:
 
 def stream_worker(args: Any) -> None:
     """Background worker that streams data and broadcasts updates."""
-    import json
-
     detector_kwargs = json.loads(args.detector_kwargs)
     calibrator_kwargs = json.loads(args.calibrator_kwargs)
 

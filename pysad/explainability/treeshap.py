@@ -278,7 +278,11 @@ def _ensemble_shap(
 
 def treeshap_ensemble(
     x: NDArray[np.float64],
-    trees: Sequence[_PackedTree],
+    trees_features: Sequence[NDArray[np.intp]],
+    trees_thresholds: Sequence[NDArray[np.float64]],
+    trees_left: Sequence[NDArray[np.intp]],
+    trees_right: Sequence[NDArray[np.intp]],
+    trees_values: Sequence[NDArray[np.float64]],
     num_features: int,
     trees_left_fractions: Sequence[NDArray[np.float64] | None] | None = None,
 ) -> NDArray[np.float64]:
@@ -286,8 +290,11 @@ def treeshap_ensemble(
 
     Args:
         x: Instance to explain, shape (num_features,).
-        trees: Tree tuples with feature, threshold, left child, right child,
-            and value arrays, in that order.
+        trees_features: List of feature arrays for each tree.
+        trees_thresholds: List of threshold arrays for each tree.
+        trees_left: List of left child arrays for each tree.
+        trees_right: List of right child arrays for each tree.
+        trees_values: List of value arrays for each tree.
         num_features: Number of features.
         trees_left_fractions: Optional list of left fraction arrays for each tree.
 
@@ -296,7 +303,16 @@ def treeshap_ensemble(
     """
     return _ensemble_shap(
         x=x,
-        trees=trees,
+        trees=list(
+            zip(
+                trees_features,
+                trees_thresholds,
+                trees_left,
+                trees_right,
+                trees_values,
+                strict=True,
+            )
+        ),
         num_features=num_features,
         left_fractions=trees_left_fractions,
     )
@@ -304,7 +320,11 @@ def treeshap_ensemble(
 
 def treeshap_ensemble_weighted(
     x: NDArray[np.float64],
-    trees: Sequence[_PackedTree],
+    trees_features: Sequence[NDArray[np.intp]],
+    trees_thresholds: Sequence[NDArray[np.float64]],
+    trees_left: Sequence[NDArray[np.intp]],
+    trees_right: Sequence[NDArray[np.intp]],
+    trees_values: Sequence[NDArray[np.float64]],
     tree_weights: NDArray[np.float64],
     num_features: int,
     trees_left_fractions: Sequence[NDArray[np.float64] | None] | None = None,
@@ -313,8 +333,11 @@ def treeshap_ensemble_weighted(
 
     Args:
         x: Instance to explain, shape (num_features,).
-        trees: Tree tuples with feature, threshold, left child, right child,
-            and value arrays, in that order.
+        trees_features: List of feature arrays for each tree.
+        trees_thresholds: List of threshold arrays for each tree.
+        trees_left: List of left child arrays for each tree.
+        trees_right: List of right child arrays for each tree.
+        trees_values: List of value arrays for each tree.
         tree_weights: Weight for each tree, shape (num_trees,).
         num_features: Number of features.
         trees_left_fractions: Optional list of left fraction arrays for each tree.
@@ -324,7 +347,16 @@ def treeshap_ensemble_weighted(
     """
     return _ensemble_shap(
         x=x,
-        trees=trees,
+        trees=list(
+            zip(
+                trees_features,
+                trees_thresholds,
+                trees_left,
+                trees_right,
+                trees_values,
+                strict=True,
+            )
+        ),
         num_features=num_features,
         left_fractions=trees_left_fractions,
         weights=tree_weights,

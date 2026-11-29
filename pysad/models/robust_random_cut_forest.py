@@ -830,7 +830,11 @@ class RobustRandomCutForest(BaseModel):
         num_features = len(point)
 
         # Collect tree structures for all trees
-        trees = []
+        trees_features: list[NDArray[np.intp]] = []
+        trees_thresholds: list[NDArray[np.float64]] = []
+        trees_left: list[NDArray[np.intp]] = []
+        trees_right: list[NDArray[np.intp]] = []
+        trees_values: list[NDArray[np.float64]] = []
         trees_left_fractions: list[NDArray[np.float64]] = []
 
         for tree_id in range(self.num_trees):
@@ -838,16 +842,24 @@ class RobustRandomCutForest(BaseModel):
             if root < 0:
                 continue
             feat, thresh, left, right, vals, left_fracs = self._collect_tree_structure(tree_id)
-            trees.append((feat, thresh, left, right, vals))
+            trees_features.append(feat)
+            trees_thresholds.append(thresh)
+            trees_left.append(left)
+            trees_right.append(right)
+            trees_values.append(vals)
             trees_left_fractions.append(left_fracs)
 
-        if not trees:
+        if not trees_features:
             return score, np.zeros(num_features, dtype=np.float64)
 
         shap_values = treeshap_ensemble(
-            x=point,
-            trees=trees,
-            num_features=num_features,
+            point,
+            trees_features,
+            trees_thresholds,
+            trees_left,
+            trees_right,
+            trees_values,
+            num_features,
             trees_left_fractions=trees_left_fractions,
         )
 

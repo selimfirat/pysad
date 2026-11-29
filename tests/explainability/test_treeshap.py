@@ -37,7 +37,11 @@ def test_treeshap_simple_tree():
 
     phi = treeshap_ensemble(
         x,
-        [(features, thresholds, left, right, values)],
+        [features],
+        [thresholds],
+        [left],
+        [right],
+        [values],
         num_features=2,
     )
 
@@ -57,7 +61,11 @@ def test_treeshap_tree_right_branch():
 
     phi = treeshap_ensemble(
         x,
-        [(features, thresholds, left, right, values)],
+        [features],
+        [thresholds],
+        [left],
+        [right],
+        [values],
         num_features=2,
     )
 
@@ -76,14 +84,22 @@ def test_treeshap_ensemble_averaging():
 
     phi = treeshap_ensemble(
         x,
-        [(features, thresholds, left, right, values)] * 2,
+        [features, features],
+        [thresholds, thresholds],
+        [left, left],
+        [right, right],
+        [values, values],
         num_features=2,
     )
 
     # Should be same as single tree
     phi_single = treeshap_ensemble(
         x,
-        [(features, thresholds, left, right, values)],
+        [features],
+        [thresholds],
+        [left],
+        [right],
+        [values],
         num_features=2,
     )
 
@@ -99,7 +115,11 @@ def test_treeshap_weighted_ensemble():
     # Weight first tree 2x, second tree 1x
     phi = treeshap_ensemble_weighted(
         x,
-        [(features, thresholds, left, right, values)] * 2,
+        [features, features],
+        [thresholds, thresholds],
+        [left, left],
+        [right, right],
+        [values, values],
         np.array([2.0, 1.0]),
         num_features=2,
     )
@@ -107,7 +127,11 @@ def test_treeshap_weighted_ensemble():
     # Should equal single tree (since trees are identical)
     phi_single = treeshap_ensemble(
         x,
-        [(features, thresholds, left, right, values)],
+        [features],
+        [thresholds],
+        [left],
+        [right],
+        [values],
         num_features=2,
     )
 
@@ -123,7 +147,11 @@ def test_treeshap_zero_weight():
     # First tree has weight 0, second has weight 1
     phi = treeshap_ensemble_weighted(
         x,
-        [(features, thresholds, left, right, values)] * 2,
+        [features, features],
+        [thresholds, thresholds],
+        [left, left],
+        [right, right],
+        [values, values],
         np.array([0.0, 1.0]),
         num_features=2,
     )
@@ -131,7 +159,11 @@ def test_treeshap_zero_weight():
     # Should equal single tree
     phi_single = treeshap_ensemble(
         x,
-        [(features, thresholds, left, right, values)],
+        [features],
+        [thresholds],
+        [left],
+        [right],
+        [values],
         num_features=2,
     )
 
@@ -150,7 +182,11 @@ def test_treeshap_empty_tree():
 
     phi = treeshap_ensemble(
         x,
-        [(features, thresholds, left, right, values)],
+        [features],
+        [thresholds],
+        [left],
+        [right],
+        [values],
         num_features=2,
     )
 
@@ -180,7 +216,11 @@ def test_treeshap_multiple_features():
 
     phi = treeshap_ensemble(
         x,
-        [(features, thresholds, left, right, values)],
+        [features],
+        [thresholds],
+        [left],
+        [right],
+        [values],
         num_features=2,
     )
 
@@ -195,16 +235,8 @@ def test_treeshap_reproducibility():
     features, thresholds, left, right, values = _simple_tree()
     x = np.array([0.3, 0.7], dtype=np.float64)
 
-    phi1 = treeshap_ensemble(
-        x,
-        [(features, thresholds, left, right, values)],
-        num_features=2,
-    )
-    phi2 = treeshap_ensemble(
-        x,
-        [(features, thresholds, left, right, values)],
-        num_features=2,
-    )
+    phi1 = treeshap_ensemble(x, [features], [thresholds], [left], [right], [values], num_features=2)
+    phi2 = treeshap_ensemble(x, [features], [thresholds], [left], [right], [values], num_features=2)
 
     np.testing.assert_array_equal(phi1, phi2)
 
@@ -234,7 +266,11 @@ def test_treeshap_repeated_feature_on_path():
 
     phi = treeshap_ensemble(
         x,
-        [(features, thresholds, left, right, values)],
+        [features],
+        [thresholds],
+        [left],
+        [right],
+        [values],
         num_features=2,
     )
 
@@ -263,7 +299,11 @@ def test_treeshap_repeated_feature_different_branches():
 
     phi = treeshap_ensemble(
         x,
-        [(features, thresholds, left, right, values)],
+        [features],
+        [thresholds],
+        [left],
+        [right],
+        [values],
         num_features=2,
     )
 
@@ -341,7 +381,11 @@ def test_treeshap_dummy_feature_returns_zero():
 
     phi = treeshap_ensemble(
         np.array([-1.0, -1.0], dtype=np.float64),
-        [(features, thresholds, left, right, values)],
+        [features],
+        [thresholds],
+        [left],
+        [right],
+        [values],
         num_features=2,
     )
 
@@ -409,7 +453,11 @@ def test_treeshap_matches_brute_force_on_random_trees():
             fracs_arg = [pass_fracs] if pass_fracs is not None else None
             phi = treeshap_ensemble(
                 x,
-                [(features, thresholds, left, right, values)],
+                [features],
+                [thresholds],
+                [left],
+                [right],
+                [values],
                 num_features=num_features,
                 trees_left_fractions=fracs_arg,
             )
@@ -449,7 +497,11 @@ def test_treeshap_repeated_feature_symmetry():
 
     phi = treeshap_ensemble(
         np.array([0.1, 0.1], dtype=np.float64),
-        [(features, thresholds, left, right, values)],
+        [features],
+        [thresholds],
+        [left],
+        [right],
+        [values],
         num_features=2,
     )
 
@@ -486,7 +538,11 @@ def test_treeshap_zero_and_one_left_fractions():
         for x in points:
             phi = treeshap_ensemble(
                 x,
-                [(features, thresholds, left, right, values)],
+                [features],
+                [thresholds],
+                [left],
+                [right],
+                [values],
                 num_features=2,
                 trees_left_fractions=[left_fracs],
             )
@@ -517,7 +573,11 @@ def test_treeshap_depth_20_chain_tree():
     x = np.zeros(depth, dtype=np.float64)
     phi = treeshap_ensemble(
         x,
-        [(features, thresholds, left, right, values)],
+        [features],
+        [thresholds],
+        [left],
+        [right],
+        [values],
         num_features=depth,
     )
 
@@ -530,9 +590,9 @@ def test_empty_ensemble(weighted):
     """An empty ensemble returns one zero for each output feature."""
     x = np.array([0.3, 0.7])
     if weighted:
-        phi = treeshap_ensemble_weighted(x, [], np.array([]), num_features=2)
+        phi = treeshap_ensemble_weighted(x, [], [], [], [], [], np.array([]), num_features=2)
     else:
-        phi = treeshap_ensemble(x, [], num_features=2)
+        phi = treeshap_ensemble(x, [], [], [], [], [], num_features=2)
     np.testing.assert_array_equal(phi, np.zeros(2))
     assert phi.dtype == np.float64
 
@@ -543,7 +603,7 @@ def test_zero_total_weight(weights):
     tree = _simple_tree()
     phi = treeshap_ensemble_weighted(
         np.array([0.3, 0.7]),
-        [tree, tree],
+        *[list(arrays) for arrays in zip(tree, tree, strict=True)],
         np.array(weights),
         num_features=2,
     )
@@ -557,7 +617,7 @@ def test_weighted_covers_and_empty_trees():
     empty_tree = tuple(array[:0] for array in tree)
     phi = treeshap_ensemble_weighted(
         np.array([0.3, 0.7]),
-        [tree, reversed_tree, empty_tree, tree],
+        *[list(arrays) for arrays in zip(tree, reversed_tree, empty_tree, tree, strict=True)],
         np.array([1.0, 3.0, 2.0, 0.0]),
         num_features=2,
         trees_left_fractions=[np.array([0.25, 0.0, 0.0]), None, None, None],
@@ -572,7 +632,7 @@ def test_mismatched_tree_weights(weights):
     with pytest.raises(ValueError):
         treeshap_ensemble_weighted(
             np.array([0.3, 0.7]),
-            [tree, tree],
+            *[list(arrays) for arrays in zip(tree, tree, strict=True)],
             np.array(weights),
             num_features=2,
         )

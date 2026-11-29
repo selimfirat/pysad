@@ -463,18 +463,13 @@ class HalfSpaceTrees(BaseModel):
         ) = self._treeshap_structure()
 
         shap_values = treeshap_ensemble(
-            x=x,
-            trees=list(
-                zip(
-                    trees_features,
-                    trees_thresholds,
-                    trees_left,
-                    trees_right,
-                    trees_values,
-                    strict=True,
-                )
-            ),
-            num_features=self.num_dimensions,
+            x,
+            trees_features,
+            trees_thresholds,
+            trees_left,
+            trees_right,
+            trees_values,
+            self.num_dimensions,
             trees_left_fractions=trees_left_fractions,
         )
 

@@ -168,28 +168,61 @@ def _required_param_names(cls_or_sig):
     ]
 
 
+def _build_multivariate_kwargs(cls, X, seed, required, seeded, error_hint):
+    builders = {
+        "feature_mins": lambda: np.zeros(X.shape[1]),
+        "feature_maxes": lambda: np.ones(X.shape[1]),
+        "input_shape": lambda: X.shape[1],
+        "initial_X": lambda: X[: warmup(len(X))],
+    }
+    kwargs = {}
+    for param in required:
+        builder = builders.get(param)
+        if builder is None:
+            raise TypeError(f"{cls.__name__} requires {param!r}; {error_hint}")
+        kwargs[param] = builder()
+    if seeded:
+        kwargs["random_state"] = seed
+    return kwargs
+
+
+def _build_univariate_kwargs(
+    cls, n, period, required, has_period, include_default_period, seeded, error_hint
+):
+    builders = {
+        "min_val": lambda: 0.0,
+        "max_val": lambda: 1.0,
+        "period": lambda: period,
+        "window_length": lambda: SHINGLE_SIZE,
+        "subsequence_length": lambda: SHINGLE_SIZE,
+        # A window of 3 periods and one point, because R's stl() needs more than 2 periods,
+        # and an odd window makes the robust STL match R.
+        "window_size": lambda: 3 * period + 1 if has_period else WARMUP_POINTS,
+        "probationary_period": lambda: nab_probation(n),
+    }
+    kwargs = {}
+    for param in required:
+        builder = builders.get(param)
+        if builder is None:
+            raise TypeError(f"{cls.__name__} requires {param!r}; {error_hint}")
+        kwargs[param] = builder()
+    # Pass period for seasonal detectors even if it has a default.
+    if include_default_period and "period" not in kwargs:
+        kwargs["period"] = period
+    if seeded:
+        kwargs["random_state"] = 0
+    return kwargs
+
+
 def _make_multivariate_factory(cls):
     sig = inspect.signature(cls.__init__)
     required = _required_param_names(cls)
     seeded = _accepts_random_state(sig)
 
     def factory(X, seed):
-        kwargs = {}
-        for param in required:
-            if param == "feature_mins":
-                kwargs["feature_mins"] = np.zeros(X.shape[1])
-            elif param == "feature_maxes":
-                kwargs["feature_maxes"] = np.ones(X.shape[1])
-            elif param == "input_shape":
-                kwargs["input_shape"] = X.shape[1]
-            elif param == "initial_X":
-                kwargs["initial_X"] = X[: warmup(len(X))]
-            else:
-                raise TypeError(
-                    f"{cls.__name__} requires {param!r}; add an entry to DETECTOR_OVERRIDES."
-                )
-        if seeded:
-            kwargs["random_state"] = seed
+        kwargs = _build_multivariate_kwargs(
+            cls, X, seed, required, seeded, "add an entry to DETECTOR_OVERRIDES."
+        )
         return cls(**kwargs)
 
     return factory
@@ -202,32 +235,16 @@ def _make_univariate_factory(cls):
     seeded = _accepts_random_state(sig)
 
     def factory(n, period):
-        kwargs = {}
-        for param in required:
-            if param == "min_val":
-                kwargs["min_val"] = 0.0
-            elif param == "max_val":
-                kwargs["max_val"] = 1.0
-            elif param == "period":
-                kwargs["period"] = period
-            elif param in ("window_length", "subsequence_length"):
-                kwargs[param] = SHINGLE_SIZE
-            elif param == "window_size":
-                # A window of 3 periods and one point, because R's stl() needs more than 2 periods,
-                # and an odd window makes the robust STL match R.
-                kwargs["window_size"] = 3 * period + 1 if has_period else WARMUP_POINTS
-            elif param == "probationary_period":
-                kwargs["probationary_period"] = nab_probation(n)
-            else:
-                raise TypeError(
-                    f"{cls.__name__} requires {param!r}; add an entry to UNIVARIATE_OVERRIDES."
-                )
-        # Pass period for detectors that have it (seasonal detectors), even if it has a default.
-        # The benchmark only runs these on series with a known period.
-        if has_period and "period" not in kwargs:
-            kwargs["period"] = period
-        if seeded:
-            kwargs["random_state"] = 0
+        kwargs = _build_univariate_kwargs(
+            cls,
+            n,
+            period,
+            required,
+            has_period,
+            has_period,
+            seeded,
+            "add an entry to UNIVARIATE_OVERRIDES.",
+        )
         return cls(**kwargs)
 
     return factory
@@ -562,53 +579,58 @@ def _make_custom_factory(cls, input_kind):
     if input_kind == "multivariate":
 
         def factory(X, seed):
-            kwargs = {}
-            for param in required:
-                if param == "feature_mins":
-                    kwargs["feature_mins"] = np.zeros(X.shape[1])
-                elif param == "feature_maxes":
-                    kwargs["feature_maxes"] = np.ones(X.shape[1])
-                elif param == "input_shape":
-                    kwargs["input_shape"] = X.shape[1]
-                elif param == "initial_X":
-                    kwargs["initial_X"] = X[: warmup(len(X))]
-                else:
-                    raise TypeError(
-                        f"{cls.__name__} requires {param!r}; pass it via constructor defaults."
-                    )
-            if seeded:
-                kwargs["random_state"] = seed
+            kwargs = _build_multivariate_kwargs(
+                cls, X, seed, required, seeded, "pass it via constructor defaults."
+            )
             return cls(**kwargs)
 
-    else:  # univariate or timestamped
+        return factory
 
-        def factory(n, period):
-            kwargs = {}
-            for param in required:
-                if param == "min_val":
-                    kwargs["min_val"] = 0.0
-                elif param == "max_val":
-                    kwargs["max_val"] = 1.0
-                elif param == "period":
-                    kwargs["period"] = period
-                elif param in ("window_length", "subsequence_length"):
-                    kwargs[param] = SHINGLE_SIZE
-                elif param == "window_size":
-                    has_period = "period" in sig.parameters
-                    kwargs["window_size"] = 3 * period + 1 if has_period else WARMUP_POINTS
-                elif param == "probationary_period":
-                    kwargs["probationary_period"] = nab_probation(n)
-                else:
-                    raise TypeError(
-                        f"{cls.__name__} requires {param!r}; pass it via constructor defaults."
-                    )
-            if hasattr(cls, "period") and "period" not in kwargs and period is not None:
-                kwargs["period"] = period
-            if seeded:
-                kwargs["random_state"] = 0
-            return cls(**kwargs)
+    has_period = "period" in sig.parameters
+
+    def factory(n, period):
+        include_period = hasattr(cls, "period") and period is not None
+        kwargs = _build_univariate_kwargs(
+            cls,
+            n,
+            period,
+            required,
+            has_period,
+            include_period,
+            seeded,
+            "pass it via constructor defaults.",
+        )
+        return cls(**kwargs)
 
     return factory
+
+
+def _mean_valid_auroc(results, dataset, detector):
+    vals = []
+    for k, r in results.items():
+        if k[:2] != (dataset, detector):
+            continue
+        auroc_val = r.get("auroc")
+        if auroc_val is None or auroc_val == "":
+            continue
+        try:
+            val = float(auroc_val)
+            if not np.isnan(val):
+                vals.append(val)
+        except (ValueError, TypeError):
+            continue
+    return np.mean(vals) if vals else np.nan
+
+
+def _format_latex_cell(val, row_best):
+    if np.isnan(val):
+        return "--"
+    cell = f"{val:.3f}"
+    if val == row_best and not np.isnan(row_best):
+        cell = rf"\textbf{{{cell}}}"
+    if val <= 0.5:
+        cell = rf"\textit{{{cell}}}"
+    return cell
 
 
 def _write_latex_summary(results, detectors, out_path):
@@ -619,62 +641,33 @@ def _write_latex_summary(results, detectors, out_path):
         detectors (list): List of detector names in summary order (from write_ranking).
         out_path (Path): Output file path for the LaTeX table.
     """
-    # Get all detectors from results, not just built-in ones
     all_detectors = sorted({k[1].removesuffix(SHINGLED) for k in results if k[0] in DATASETS})
-    if not all_detectors:
-        return
-
     datasets = [ds for ds in DATASETS if any(k[0] == ds for k in results)]
-    if not datasets:
+    if not all_detectors or not datasets:
         return
 
-    def mean_auroc(dataset, detector):
-        vals = []
-        for k, r in results.items():
-            if k[:2] == (dataset, detector):
-                auroc_val = r.get("auroc")
-                if auroc_val is not None and auroc_val != "":
-                    try:
-                        val = float(auroc_val)
-                        if not np.isnan(val):
-                            vals.append(val)
-                    except (ValueError, TypeError):
-                        pass
-        return np.mean(vals) if vals else np.nan
+    table = np.array(
+        [[_mean_valid_auroc(results, ds, d) for d in all_detectors] for ds in datasets]
+    )
+    order = np.argsort(-np.nanmean(table, axis=0))
 
-    table = np.array([[mean_auroc(ds, d) for d in all_detectors] for ds in datasets])
-
-    mean_auroc_vals = np.nanmean(table, axis=0)
-    order = np.argsort(-mean_auroc_vals)
-
-    lines = []
-    lines.append(r"\begin{table}[htbp]")
-    lines.append(r"\centering")
-    lines.append(r"\caption{Benchmark AUROC summary (higher is better).}")
-    lines.append(r"\label{tab:benchmark-auroc}")
     cols = "l" + "c" * len(all_detectors)
-    lines.append(rf"\begin{{tabular}}{{{cols}}}")
-    lines.append(r"\toprule")
     header = ["Dataset"] + [SHORT_NAMES.get(all_detectors[i], all_detectors[i]) for i in order]
-    lines.append(" & ".join(header) + r" \\")
-    lines.append(r"\midrule")
+    lines = [
+        r"\begin{table}[htbp]",
+        r"\centering",
+        r"\caption{Benchmark AUROC summary (higher is better).}",
+        r"\label{tab:benchmark-auroc}",
+        rf"\begin{{tabular}}{{{cols}}}",
+        r"\toprule",
+        " & ".join(header) + r" \\",
+        r"\midrule",
+    ]
     for j, ds in enumerate(datasets):
-        row = [ds]
-        for i in order:
-            val = table[j, i]
-            if np.isnan(val):
-                row.append("--")
-            else:
-                cell = f"{val:.3f}"
-                if val == np.nanmax(table[j]) and not np.isnan(np.nanmax(table[j])):
-                    cell = rf"\textbf{{{cell}}}"
-                if val <= 0.5:
-                    cell = rf"\textit{{{cell}}}"
-                row.append(cell)
+        row_best = np.nanmax(table[j])
+        row = [ds] + [_format_latex_cell(table[j, i], row_best) for i in order]
         lines.append(" & ".join(row) + r" \\")
-    lines.append(r"\bottomrule")
-    lines.append(r"\end{tabular}")
-    lines.append(r"\end{table}")
+    lines.extend([r"\bottomrule", r"\end{tabular}", r"\end{table}"])
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text("\n".join(lines) + "\n")
@@ -1189,6 +1182,34 @@ def write_tables(results, nab=None):
     )
 
 
+def _format_ranking_cell(c: str, v: float, best: str, below_threshold: float) -> str:
+    below = v <= below_threshold
+    if c == best and below:
+        return f":strong-emphasis:`{c}`"
+    if c == best:
+        return f"**{c}**"
+    if below:
+        return f"*{c}*"
+    return c
+
+
+def _write_ranking_metric_table(prefix, metric, table, datasets, detectors, order, fractions):
+    rows = []
+    for j, (ds, row) in enumerate(zip(datasets, table[:, order], strict=True)):
+        best = f"{np.nanmax(row):.3f}"
+        threshold = 0.5 if metric == "auroc" else round(fractions[j], 4)
+        marked = [_format_ranking_cell(f"{v:.3f}", v, best, threshold) for v in row]
+        if metric == "aupr":
+            rows.append([datasets[ds], f"{fractions[j]:.3f}", *marked])
+        else:
+            rows.append([datasets[ds], *marked])
+    header = [SHORT_NAMES.get(detectors[i], detectors[i]) for i in order]
+    header = (
+        ["Dataset", "Fraction of anomalies", *header] if metric == "aupr" else ["Dataset", *header]
+    )
+    write_csv(f"{prefix}{metric}.csv", header, rows)
+
+
 def write_ranking(results, datasets, prefix):
     """The summary, the AUROC and the AUPR tables of the multivariate detectors.
 
@@ -1217,9 +1238,6 @@ def write_ranking(results, datasets, prefix):
         for d in detectors
     ]
     auroc = np.nanmean(tables["auroc"], axis=0)
-    # Rank 1 is the highest AUROC of a dataset. Equal mean ranks, as the page rounds them, go by
-    # mean AUROC, then time per point. AUPR is not averaged over datasets, because its value for a
-    # random detector is the anomaly rate of the dataset, which is different on each dataset.
     order = sorted(range(len(detectors)), key=lambda i: (round(rank[i], 1), -auroc[i], ms[i]))
     write_csv(
         f"{prefix}summary.csv",
@@ -1236,32 +1254,7 @@ def write_ranking(results, datasets, prefix):
         ],
     )
     for metric, table in tables.items():  # the columns in the order of the summary
-        rows = []
-        for j, (ds, row) in enumerate(zip(datasets, table[:, order], strict=True)):
-            cells = [f"{v:.3f}" for v in row]
-            best = f"{np.nanmax(row):.3f}"
-            marked = []
-            for c, v in zip(cells, row, strict=True):
-                # Metrics in results.csv have four decimal places.
-                below = v <= (0.5 if metric == "auroc" else round(fractions[j], 4))
-                if c == best and below:
-                    marked.append(f":strong-emphasis:`{c}`")
-                elif c == best:
-                    marked.append(f"**{c}**")
-                elif below:
-                    marked.append(f"*{c}*")
-                else:
-                    marked.append(c)
-            if metric == "aupr":
-                rows.append([datasets[ds], f"{fractions[j]:.3f}", *marked])
-            else:
-                rows.append([datasets[ds], *marked])
-        header = [SHORT_NAMES.get(detectors[i], detectors[i]) for i in order]
-        if metric == "aupr":
-            header = ["Dataset", "Fraction of anomalies", *header]
-        else:
-            header = ["Dataset", *header]
-        write_csv(f"{prefix}{metric}.csv", header, rows)
+        _write_ranking_metric_table(prefix, metric, table, datasets, detectors, order, fractions)
     return detectors
 
 
@@ -1431,18 +1424,23 @@ _DETECTOR_TABLES = {
 }
 
 
+def _is_detector_table_assign(node):
+    if not isinstance(node, ast.Assign) or len(node.targets) != 1:
+        return False
+    target = node.targets[0]
+    return (
+        isinstance(target, ast.Name)
+        and target.id in _DETECTOR_TABLES
+        and isinstance(node.value, ast.Dict | ast.List)
+    )
+
+
 def _parse_detector_tables(source):
     """The detector registration tables in a benchmark.py source string, and the rest of its AST."""
     tree = ast.parse(source)
     tables, body = {}, []
     for node in tree.body:
-        if (
-            isinstance(node, ast.Assign)
-            and len(node.targets) == 1
-            and isinstance(node.targets[0], ast.Name)
-            and node.targets[0].id in _DETECTOR_TABLES
-            and isinstance(node.value, ast.Dict | ast.List)
-        ):
+        if _is_detector_table_assign(node):
             name = node.targets[0].id
             if isinstance(node.value, ast.Dict):
                 tables[name] = {
@@ -1563,6 +1561,24 @@ def compare(before, after):
             f.write("\n".join(report) + "\n")
 
 
+def _module_pysad_dependencies(module):
+    deps = []
+    for value in vars(module).values():
+        name = value.__name__ if isinstance(value, ModuleType) else getattr(value, "__module__", "")
+        if isinstance(name, str) and name.split(".")[0] == "pysad":
+            deps.append(name)
+    for node in ast.walk(ast.parse(Path(module.__file__).read_text(encoding="utf-8"))):
+        if not isinstance(node, ast.ImportFrom):
+            continue
+        target = sys.modules.get(node.module)
+        if target is None or target.__name__.split(".")[0] != "pysad":
+            continue
+        target_file = getattr(target, "__file__", None)
+        if target_file is not None and not target_file.endswith("__init__.py"):
+            deps.append(target.__name__)
+    return deps
+
+
 def pysad_files(objects):
     """The pysad source files that define ``objects`` and the pysad names that those files import."""
     files, todo = set(), [obj.__module__ for obj in objects]
@@ -1573,25 +1589,8 @@ def pysad_files(objects):
         if path in files:
             continue
         files.add(path)
-        if path.endswith("/__init__.py"):
-            continue
-        for value in vars(module).values():
-            name = (
-                value.__name__
-                if isinstance(value, ModuleType)
-                else getattr(value, "__module__", "")
-            )
-            if isinstance(name, str) and name.split(".")[0] == "pysad":
-                todo.append(name)
-        for node in ast.walk(ast.parse(Path(module.__file__).read_text(encoding="utf-8"))):
-            target = sys.modules.get(node.module) if isinstance(node, ast.ImportFrom) else None
-            if (
-                target is not None
-                and target.__name__.split(".")[0] == "pysad"
-                and target.__file__ is not None
-                and not target.__file__.endswith("__init__.py")
-            ):
-                todo.append(target.__name__)
+        if not path.endswith("/__init__.py"):
+            todo.extend(_module_pysad_dependencies(module))
     return files
 
 
@@ -1779,6 +1778,16 @@ def _write_ci_csv(out_path: Path, rows_by_key: dict[tuple[str, str, int], dict])
     tmp_path.replace(out_path)
 
 
+def _classify_result_part(ds, det, drift_keys, multivariate_dets, univariate_dets):
+    if ds in drift_keys and det in multivariate_dets:
+        return "drift"
+    if ds.startswith("nab/") and det in univariate_dets:
+        return "univariate"
+    if not ds.startswith(("nab/", "ucr/")) and det in multivariate_dets:
+        return "odds"
+    return None
+
+
 def _detector_weights(results_path=OUT / _RESULTS_CSV):
     """Load per-(dataset, detector) and per-part detector timings from results.csv."""
     cell_weights: dict[tuple[str, str], float] = {}
@@ -1796,15 +1805,11 @@ def _detector_weights(results_path=OUT / _RESULTS_CSV):
                 except (TypeError, ValueError):
                     continue
                 cell_weights[(ds, det)] = ms
-                if ds in drift_keys and det in multivariate_dets:
-                    part = "drift"
-                elif ds.startswith("nab/") and det in univariate_dets:
-                    part = "univariate"
-                elif not ds.startswith(("nab/", "ucr/")) and det in multivariate_dets:
-                    part = "odds"
-                else:
-                    continue
-                part_weights[part][det] = part_weights[part].get(det, 0.0) + ms
+                part = _classify_result_part(
+                    ds, det, drift_keys, multivariate_dets, univariate_dets
+                )
+                if part is not None:
+                    part_weights[part][det] = part_weights[part].get(det, 0.0) + ms
     for part, defaults in _FALLBACK_PART_WEIGHTS.items():
         for det, weight in defaults.items():
             part_weights[part].setdefault(det, weight)
@@ -1872,6 +1877,52 @@ def compare_ci_dirs(base_dir: Path, head_dir: Path) -> None:
     compare(before, after)
 
 
+def _load_tree_map(tree_ref: str) -> dict[str, str]:
+    ls_map: dict[str, str] = {}
+    if not tree_ref:
+        return ls_map
+    for line in git("ls-tree", "-r", tree_ref, "--", "pysad", _PYPROJECT_TOML).splitlines():
+        parts = line.split("\t", 1)
+        if len(parts) == 2:
+            ls_map[parts[1]] = line
+    return ls_map
+
+
+def _build_shard_entry(
+    part: str,
+    shard_id: int,
+    shard_dets: list[str],
+    bench_sha: str,
+    shared_deps: set[str],
+    tree_ref: str,
+    ls_map: dict[str, str],
+) -> dict:
+    has_base = bool(tree_ref) and any(
+        f"{getattr(models, d).__module__.replace('.', '/')}.py" in ls_map for d in shard_dets
+    )
+    det_hashes = {
+        d: _det_base_hash(
+            part,
+            bench_sha,
+            d,
+            shared_deps | pysad_files([getattr(models, d)]),
+            ls_map,
+        )
+        for d in sorted(shard_dets)
+    }
+    shard_hash = hashlib.sha256(
+        (f"{part}\n{bench_sha}\n" + "\n".join(f"{k}={v}" for k, v in det_hashes.items())).encode()
+    ).hexdigest()[:16]
+    return {
+        "part": part,
+        "shard": ",".join(shard_dets),
+        "shard_id": str(shard_id),
+        "has_base": has_base,
+        "base_hash": shard_hash,
+        "det_hashes": json.dumps(det_hashes, separators=(",", ":")),
+    }
+
+
 def ci_plan(base: str, *, all_detectors: bool = False) -> dict:
     """Compute sharded GitHub Actions matrix and content-addressed base cache keys for --ci."""
     tree_ref = (base or "HEAD") if all_detectors else base
@@ -1885,13 +1936,7 @@ def ci_plan(base: str, *, all_detectors: bool = False) -> dict:
     _, part_weights = _detector_weights()
     shared_deps = pysad_files([Data, fix_seed]) | {_PYPROJECT_TOML}
     bench_sha = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()[:16]
-
-    ls_map: dict[str, str] = {}
-    if tree_ref:
-        for line in git("ls-tree", "-r", tree_ref, "--", "pysad", _PYPROJECT_TOML).splitlines():
-            parts = line.split("\t", 1)
-            if len(parts) == 2:
-                ls_map[parts[1]] = line
+    ls_map = _load_tree_map(tree_ref)
 
     include = []
     for part, part_detectors in [
@@ -1907,39 +1952,15 @@ def ci_plan(base: str, *, all_detectors: bool = False) -> dict:
             part_weights[part],
         )
         for shard_id, shard_dets in enumerate(shards):
-            has_base = bool(tree_ref) and any(
-                f"{getattr(models, d).__module__.replace('.', '/')}.py" in ls_map
-                for d in shard_dets
-            )
-            det_hashes = {
-                d: _det_base_hash(
-                    part,
-                    bench_sha,
-                    d,
-                    shared_deps | pysad_files([getattr(models, d)]),
-                    ls_map,
-                )
-                for d in sorted(shard_dets)
-            }
-            shard_hash = hashlib.sha256(
-                (
-                    f"{part}\n{bench_sha}\n" + "\n".join(f"{k}={v}" for k, v in det_hashes.items())
-                ).encode()
-            ).hexdigest()[:16]
             include.append(
-                {
-                    "part": part,
-                    "shard": ",".join(shard_dets),
-                    "shard_id": str(shard_id),
-                    "has_base": has_base,
-                    "base_hash": shard_hash,
-                    "det_hashes": json.dumps(det_hashes, separators=(",", ":")),
-                }
+                _build_shard_entry(
+                    part, shard_id, shard_dets, bench_sha, shared_deps, tree_ref, ls_map
+                )
             )
     return {"has_jobs": bool(include), "include": include}
 
 
-def main():
+def _build_arg_parser():
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
@@ -2045,87 +2066,75 @@ def main():
         action="store_true",
         help="run pairs without reading or writing the result cache",
     )
-    args = parser.parse_args()
-    if args.compare_dirs:
-        compare_ci_dirs(Path(args.compare_dirs[0]), Path(args.compare_dirs[1]))
-        return
-    if args.ci_plan is not None:
-        print(json.dumps(ci_plan(args.ci_plan, all_detectors=args.all_detectors)))
-        return
-    if args.list_datasets:
-        list_datasets()
-        return
-    if args.dimensions:
-        if args.dimension_points <= 0:
-            parser.error("--dimension-points must be positive.")
-        rows = dimension_rows(DIMENSION_DETECTORS, DIMENSIONS, args.dimension_points, 0)
-        OUT.mkdir(parents=True, exist_ok=True)
-        write_csv(
-            "dimensions.csv",
-            DIMENSION_FIELDS,
-            [[row[field] for field in DIMENSION_FIELDS] for row in rows],
+    return parser
+
+
+def _run_dimensions_mode(parser, args):
+    if args.dimension_points <= 0:
+        parser.error("--dimension-points must be positive.")
+    rows = dimension_rows(DIMENSION_DETECTORS, DIMENSIONS, args.dimension_points, 0)
+    OUT.mkdir(parents=True, exist_ok=True)
+    write_csv(
+        "dimensions.csv",
+        DIMENSION_FIELDS,
+        [[row[field] for field in DIMENSION_FIELDS] for row in rows],
+    )
+    write_dimensions_svg(rows, DIMENSION_DETECTORS)
+    for row in rows:
+        print(f"{row['detector']:<16} d={row['dimension']:>4} {row['ms_per_point']:>8.3f} ms/point")
+
+
+def _run_ensembles_mode(args, points, ci_mode):
+    for dataset in DATASETS:
+        Data().get_data(f"{dataset}.mat")
+    run_commit = commit() if not ci_mode else None
+    jobs = [(ds, e, 0, points) for ds in DATASETS for e in ENSEMBLES]
+    new = {}
+    if jobs:
+        with ProcessPoolExecutor(args.jobs, initializer=_init_worker) as pool:
+            remaining = {pool.submit(run_ensemble, *job): job for job in jobs}
+            start, step = time.perf_counter(), max(1, len(jobs) // 20)
+            for future in as_completed(list(remaining)):
+                row = future.result()
+                if run_commit is not None:
+                    row["commit"] = run_commit
+                remaining.pop(future)
+                new[(row["dataset"], row["ensemble"], int(row["seed"]))] = row
+                if len(new) % step == 0 or not remaining:
+                    progress(len(new), len(jobs), time.perf_counter() - start, remaining.values())
+    OUT.mkdir(parents=True, exist_ok=True)
+    rows = sorted(new.values(), key=lambda r: (r["dataset"], r["ensemble"]))
+    write_csv(
+        "ensemble_results.csv",
+        ENSEMBLE_FIELDS,
+        [[r.get(f, "") for f in ENSEMBLE_FIELDS] for r in rows],
+    )
+    for r in rows:
+        print(
+            f"{r['ensemble']:<22} {r['dataset']:<20} "
+            f"AUROC={r['auroc']} AUPR={r['aupr']} {r['ms_per_point']} ms/point"
         )
-        write_dimensions_svg(rows, DIMENSION_DETECTORS)
-        for row in rows:
-            print(
-                f"{row['detector']:<16} d={row['dimension']:>4} {row['ms_per_point']:>8.3f} ms/point"
-            )
-        return
-    path = OUT / _RESULTS_CSV
-    ci_mode = bool(args.ci)
-    points = CI_POINTS if ci_mode else None
+    print(f"Ensemble results written to {OUT / 'ensemble_results.csv'} ({len(rows)} runs).")
 
-    if args.ensembles:
-        # Report prequential metrics of streaming detector ensembles on the ODDS datasets.
-        # Each ensemble scores every instance before it learns from it, as evaluate_stream does.
-        for dataset in DATASETS:
-            Data().get_data(f"{dataset}.mat")
-        run_commit = commit() if not ci_mode else None
-        jobs = [(ds, e, 0, points) for ds in DATASETS for e in ENSEMBLES]
-        new = {}
-        if jobs:
-            with ProcessPoolExecutor(args.jobs, initializer=_init_worker) as pool:
-                remaining = {pool.submit(run_ensemble, *job): job for job in jobs}
-                start, step = time.perf_counter(), max(1, len(jobs) // 20)
-                for future in as_completed(list(remaining)):
-                    row = future.result()
-                    if run_commit is not None:
-                        row["commit"] = run_commit
-                    job = remaining.pop(future)
-                    new[(row["dataset"], row["ensemble"], int(row["seed"]))] = row
-                    if len(new) % step == 0 or not remaining:
-                        progress(
-                            len(new),
-                            len(jobs),
-                            time.perf_counter() - start,
-                            remaining.values(),
-                        )
-        OUT.mkdir(parents=True, exist_ok=True)
-        rows = sorted(new.values(), key=lambda r: (r["dataset"], r["ensemble"]))
-        write_csv(
-            "ensemble_results.csv",
-            ENSEMBLE_FIELDS,
-            [[r.get(f, "") for f in ENSEMBLE_FIELDS] for r in rows],
-        )
-        for r in rows:
-            print(
-                f"{r['ensemble']:<22} {r['dataset']:<20} "
-                f"AUROC={r['auroc']} AUPR={r['aupr']} {r['ms_per_point']} ms/point"
-            )
-        print(f"Ensemble results written to {OUT / 'ensemble_results.csv'} ({len(rows)} runs).")
-        return
 
-    # Load custom model if specified
-    custom_model = None
-    custom_name = None
-    custom_input_kind = None
-    if args.custom:
-        custom_model = _load_custom_model(args.custom)
-        custom_name = custom_model.__name__
-        custom_input_kind = custom_model._input_kind
-        if custom_input_kind not in ("multivariate", "univariate", "timestamped"):
-            custom_input_kind = "multivariate"
+def _resolve_custom_spec(args):
+    if not args.custom:
+        return None, None, False, False
+    custom_model = _load_custom_model(args.custom)
+    custom_name = custom_model.__name__
+    custom_input_kind = custom_model._input_kind
+    if custom_input_kind not in ("multivariate", "univariate", "timestamped"):
+        custom_input_kind = "multivariate"
+    _make_custom_factory(custom_model, custom_input_kind)
+    return (
+        custom_name,
+        custom_input_kind,
+        custom_input_kind == "multivariate",
+        custom_input_kind in ("univariate", "timestamped"),
+    )
 
+
+def _resolve_detectors_and_parts(parser, args, path, ci_mode):
     detectors = args.detectors.split(",") if args.detectors else [*DETECTORS, *UNIVARIATE]
     if args.check or args.since:
         detectors = changed_detectors(
@@ -2142,106 +2151,104 @@ def main():
     parts = args.parts.split(",") if args.parts else PARTS
     if set(parts) - set(PARTS):
         parser.error(f"unknown parts: {', '.join(sorted(set(parts) - set(PARTS)))}")
+    return detectors, parts
 
-    # Create factory for custom model
-    custom_is_multivariate = False
-    custom_is_univariate = False
-    if custom_model:
-        _make_custom_factory(custom_model, custom_input_kind)  # validate factory creation
-        custom_is_multivariate = custom_input_kind == "multivariate"
-        custom_is_univariate = custom_input_kind in ("univariate", "timestamped")
 
-    # Each part downloads its data once, before the workers start. Every part runs once, with seed 0.
-    cache_dir = Path(args.base_cache_dir) if (ci_mode and args.base_cache_dir) else None
-    det_hashes: dict[str, str] = json.loads(args.det_hashes) if args.det_hashes else {}
+def _load_ci_base_cache(detectors, cache_dir, det_hashes):
+    if cache_dir is None or not det_hashes:
+        return list(detectors), {}
     cached_rows: dict[tuple[str, str, int], dict] = {}
-    run_detectors = list(detectors)
-    if cache_dir is not None and det_hashes:
-        run_detectors = []
-        for d in detectors:
-            det_hash = det_hashes.get(d)
-            cache_path = _cache_file(cache_dir, d, det_hash) if det_hash else None
-            if cache_path is not None and cache_path.is_file():
-                cached_rows.update(read_results(cache_path))
-            else:
-                run_detectors.append(d)
+    run_detectors = []
+    for d in detectors:
+        det_hash = det_hashes.get(d)
+        cache_path = _cache_file(cache_dir, d, det_hash) if det_hash else None
+        if cache_path is not None and cache_path.is_file():
+            cached_rows.update(read_results(cache_path))
+        else:
+            run_detectors.append(d)
+    return run_detectors, cached_rows
 
-    jobs = []
-    multivariate = [d for d in run_detectors if d in DETECTORS]
-    univariate = [d for d in run_detectors if d in UNIVARIATE]
 
-    if "odds" in parts and (multivariate or custom_is_multivariate):
-        for dataset in DATASETS:
-            Data().get_data(f"{dataset}.mat")
-        jobs += [(ds, d, 0, points, ci_mode) for d in multivariate for ds in DATASETS]
-        if custom_is_multivariate:
-            jobs += [
-                (ds, custom_name, 0, points, ci_mode, "custom", custom_input_kind, args.custom)
-                for ds in DATASETS
-            ]
-    if {"univariate", "nab", "shingles"} & set(parts) and (
-        univariate
-        or ({"nab", "shingles"} & set(parts) and multivariate)
-        or custom_is_univariate
-        or ({"nab", "shingles"} & set(parts) and custom_is_multivariate)
-    ):
-        for series in nab_series():
-            Data().get_data(series)
-    if "univariate" in parts and (univariate or custom_is_univariate):
-        jobs += [(series, d, 0, points, ci_mode) for d in univariate for series in series_of(d)]
-        if custom_is_univariate:
-            jobs += [
-                (series, custom_name, 0, points, ci_mode, "custom", custom_input_kind, args.custom)
-                for series in nab_series()
-            ]
-        if not ci_mode:
-            jobs += [
-                (s, d, 0, None, ci_mode)
-                for d in univariate
-                if d not in SEASONAL + TIMESTAMPED
-                for s in ucr_series()
-            ]
-    if "drift" in parts and (multivariate or custom_is_multivariate):
-        for stream in DRIFT:
-            Data().get_data(stream)
-        jobs += [(stream, d, 0, points, ci_mode) for d in multivariate for stream in DRIFT]
-        if custom_is_multivariate:
-            jobs += [
-                (stream, custom_name, 0, points, ci_mode, "custom", custom_input_kind, args.custom)
-                for stream in DRIFT
-            ]
-    if "nab" in parts and (multivariate or custom_is_multivariate):
-        jobs += [(series, d, 0, points, ci_mode) for d in multivariate for series in nab_series()]
-        if custom_is_multivariate:
-            jobs += [
-                (series, custom_name, 0, points, ci_mode, "custom", custom_input_kind, args.custom)
-                for series in nab_series()
-            ]
-    if "shingles" in parts and (multivariate or custom_is_multivariate):
+def _multivariate_part_jobs(items, detectors, custom_spec, points, ci_mode, args_custom, suffix=""):
+    custom_name, custom_input_kind, custom_is_multi, _ = custom_spec
+    jobs = [(item, d + suffix, 0, points, ci_mode) for d in detectors for item in items]
+    if custom_is_multi:
         jobs += [
-            (series, d + SHINGLED, 0, points, ci_mode)
-            for d in multivariate
+            (
+                item,
+                custom_name + suffix,
+                0,
+                points,
+                ci_mode,
+                "custom",
+                custom_input_kind,
+                args_custom,
+            )
+            for item in items
+        ]
+    return jobs
+
+
+def _univariate_part_jobs(univariate, custom_spec, points, ci_mode, args_custom):
+    custom_name, custom_input_kind, _, custom_is_uni = custom_spec
+    jobs = [(series, d, 0, points, ci_mode) for d in univariate for series in series_of(d)]
+    if custom_is_uni:
+        jobs += [
+            (series, custom_name, 0, points, ci_mode, "custom", custom_input_kind, args_custom)
             for series in nab_series()
         ]
-        if custom_is_multivariate:
-            jobs += [
-                (
-                    series,
-                    custom_name + SHINGLED,
-                    0,
-                    points,
-                    ci_mode,
-                    "custom",
-                    custom_input_kind,
-                    args.custom,
-                )
-                for series in nab_series()
-            ]
-    cache_paths = (
-        _result_cache_paths(jobs, args.cache_dir)
-        if not args.no_cache and args.check is None
-        else {}
+    if not ci_mode:
+        jobs += [
+            (s, d, 0, None, ci_mode)
+            for d in univariate
+            if d not in SEASONAL + TIMESTAMPED
+            for s in ucr_series()
+        ]
+    return jobs
+
+
+def _prefetch_benchmark_data(parts_set, has_multi, has_uni):
+    if "odds" in parts_set and has_multi:
+        for dataset in DATASETS:
+            Data().get_data(f"{dataset}.mat")
+    need_nab = bool({"univariate", "nab", "shingles"} & parts_set) and (
+        has_uni or (bool({"nab", "shingles"} & parts_set) and has_multi)
     )
+    if need_nab:
+        for series in nab_series():
+            Data().get_data(series)
+    if "drift" in parts_set and has_multi:
+        for stream in DRIFT:
+            Data().get_data(stream)
+
+
+def _collect_benchmark_jobs(
+    parts, multivariate, univariate, custom_spec, points, ci_mode, args_custom
+):
+    has_multi = bool(multivariate) or custom_spec[2]
+    has_uni = bool(univariate) or custom_spec[3]
+    parts_set = set(parts)
+    _prefetch_benchmark_data(parts_set, has_multi, has_uni)
+    jobs = []
+    if "univariate" in parts_set and has_uni:
+        jobs += _univariate_part_jobs(univariate, custom_spec, points, ci_mode, args_custom)
+    if not has_multi:
+        return jobs
+    multi_sources = (
+        ("odds", DATASETS, ""),
+        ("drift", DRIFT, ""),
+        ("nab", nab_series(), ""),
+        ("shingles", nab_series(), SHINGLED),
+    )
+    for part_name, items, suffix in multi_sources:
+        if part_name in parts_set:
+            jobs += _multivariate_part_jobs(
+                items, multivariate, custom_spec, points, ci_mode, args_custom, suffix=suffix
+            )
+    return jobs
+
+
+def _split_cached_jobs(jobs, cache_paths, cached_rows):
     pending = []
     for job in jobs:
         row = _read_cached_result(cache_paths[job]) if job in cache_paths else None
@@ -2250,7 +2257,10 @@ def main():
         else:
             cached_rows[key(row)] = row
     print(f"Pair cache: {len(jobs) - len(pending)} hits, {len(pending)} runs.")
-    jobs = pending
+    return pending
+
+
+def _sort_jobs_by_weight(pending):
     cell_weights, part_weights = _detector_weights()
     drift_keys = set(DRIFT)
 
@@ -2266,96 +2276,160 @@ def main():
             part = "odds"
         return part_weights[part].get(det_raw, float("inf"))
 
-    jobs.sort(key=_job_weight, reverse=True)
+    pending.sort(key=_job_weight, reverse=True)
+
+
+def _run_job_pool(pending, cache_paths, num_jobs, run_commit):
     new = {}
+    if not pending:
+        return new
+    with ProcessPoolExecutor(num_jobs, initializer=_init_worker) as pool:
+        remaining = {pool.submit(run, job): job for job in pending}
+        start, step = time.perf_counter(), max(1, len(pending) // 20)
+        for future in as_completed(list(remaining)):
+            row = future.result()
+            if run_commit is not None:
+                row["commit"] = run_commit
+            job = remaining.pop(future)
+            if job in cache_paths:
+                _write_cached_result(cache_paths[job], row)
+            new[key(row)] = row
+            if len(new) % step == 0 or not remaining:
+                progress(len(new), len(pending), time.perf_counter() - start, remaining.values())
+    return new
+
+
+def _execute_benchmark_jobs(jobs, cached_rows, args, ci_mode):
+    cache_paths = (
+        _result_cache_paths(jobs, args.cache_dir)
+        if not args.no_cache and args.check is None
+        else {}
+    )
+    pending = _split_cached_jobs(jobs, cache_paths, cached_rows)
+    _sort_jobs_by_weight(pending)
     run_commit = commit() if not ci_mode else None
-    if jobs:
-        with ProcessPoolExecutor(args.jobs, initializer=_init_worker) as pool:
-            remaining = {pool.submit(run, job): job for job in jobs}
-            start, step = time.perf_counter(), max(1, len(jobs) // 20)
-            for future in as_completed(list(remaining)):
-                row = future.result()
-                if run_commit is not None:
-                    row["commit"] = run_commit
-                job = remaining.pop(future)
-                if job in cache_paths:
-                    _write_cached_result(cache_paths[job], row)
-                new[key(row)] = row
-                if len(new) % step == 0 or not remaining:
-                    progress(len(new), len(jobs), time.perf_counter() - start, remaining.values())
-    new = {**cached_rows, **new}
+    new = {**cached_rows, **_run_job_pool(pending, cache_paths, args.jobs, run_commit)}
     nab = {} if ci_mode else nab_rows(new)  # the NAB score needs the whole series
     for row in new.values():
         row.pop("_nab", None)
+    return new, nab
 
+
+def _handle_ci_output(args, cache_dir, det_hashes, run_detectors, new):
+    if cache_dir is not None and det_hashes:
+        for d in run_detectors:
+            det_hash = det_hashes.get(d)
+            if not det_hash:
+                continue
+            det_rows = {k: r for k, r in new.items() if k[1].removesuffix(SHINGLED) == d}
+            if det_rows:
+                _write_ci_csv(_cache_file(cache_dir, d, det_hash), det_rows)
+    _write_ci_csv(Path(args.ci), new)
+    if args.compare:
+        compare(read_results(Path(args.compare)), new)
+
+
+def _is_result_changed(old, row):
+    if old is None:
+        return True
+    if not np.isclose(float(old["auroc"]), row["auroc"], atol=TOLERANCE, equal_nan=True):
+        return True
+    if any(
+        not np.isclose(
+            number(old.get(f)),
+            row.get(f, np.nan),
+            atol=ALERT_TOLERANCE,
+            equal_nan=True,
+        )
+        for f in ALERT_FIELDS
+        if f.endswith("false_alerts") and f in old
+    ):
+        return True
+    return not np.isclose(number(old.get("solved")), row.get("solved", np.nan), equal_nan=True)
+
+
+def _run_check_mode(new, nab, results):
+    changed = [
+        (k, results.get(k), row)
+        for k, row in new.items()
+        if _is_result_changed(results.get(k), row)
+    ]
+    for k, old, row in changed:
+        before = f"{old['auroc']} / {old['aupr']}" if old else "missing"
+        print(
+            f"{k[1]} on {k[0]}, seed {k[2]}: AUROC / AUPR {before} -> {row['auroc']} / {row['aupr']}"
+        )
+    old_nab = read_nab()
+    changed_nab = [
+        d
+        for d, row in nab.items()
+        if d not in old_nab
+        or any(
+            not np.isclose(number(old_nab[d].get(f)), row[f], atol=NAB_TOLERANCE, equal_nan=True)
+            for f in NAB_FIELDS[2:]
+        )
+    ]
+    for d in changed_nab:
+        before = [old_nab.get(d, {}).get(f, "missing") for f in NAB_FIELDS[2:]]
+        print(f"{d}: NAB scores {before} -> {[nab[d][f] for f in NAB_FIELDS[2:]]}")
+    if changed or changed_nab:
+        detectors = sorted(
+            {d.removesuffix(SHINGLED) for d in [*(k[1] for k, _, _ in changed), *changed_nab]}
+        )
+        print(
+            f"{len(changed) + len(changed_nab)} results changed. Run: python benchmarks/benchmark.py "
+            f"--detectors {','.join(detectors)}, then commit benchmarks/results/."
+        )
+        sys.exit(1)
+    print("The results in benchmarks/results/ are up to date.")
+
+
+def main():
+    parser = _build_arg_parser()
+    args = parser.parse_args()
+    if args.compare_dirs:
+        compare_ci_dirs(Path(args.compare_dirs[0]), Path(args.compare_dirs[1]))
+        return
+    if args.ci_plan is not None:
+        print(json.dumps(ci_plan(args.ci_plan, all_detectors=args.all_detectors)))
+        return
+    if args.list_datasets:
+        list_datasets()
+        return
+    if args.dimensions:
+        _run_dimensions_mode(parser, args)
+        return
+
+    path = OUT / _RESULTS_CSV
+    ci_mode = bool(args.ci)
+    points = CI_POINTS if ci_mode else None
+    if args.ensembles:
+        _run_ensembles_mode(args, points, ci_mode)
+        return
+
+    custom_spec = _resolve_custom_spec(args)
+    detectors, parts = _resolve_detectors_and_parts(parser, args, path, ci_mode)
+    cache_dir = Path(args.base_cache_dir) if (ci_mode and args.base_cache_dir) else None
+    det_hashes: dict[str, str] = json.loads(args.det_hashes) if args.det_hashes else {}
+    run_detectors, cached_rows = _load_ci_base_cache(detectors, cache_dir, det_hashes)
+
+    jobs = _collect_benchmark_jobs(
+        parts,
+        [d for d in run_detectors if d in DETECTORS],
+        [d for d in run_detectors if d in UNIVARIATE],
+        custom_spec,
+        points,
+        ci_mode,
+        args.custom,
+    )
+    new, nab = _execute_benchmark_jobs(jobs, cached_rows, args, ci_mode)
     if ci_mode:
-        if cache_dir is not None and det_hashes:
-            for d in run_detectors:
-                det_hash = det_hashes.get(d)
-                if not det_hash:
-                    continue
-                det_rows = {k: r for k, r in new.items() if k[1].removesuffix(SHINGLED) == d}
-                if det_rows:
-                    _write_ci_csv(_cache_file(cache_dir, d, det_hash), det_rows)
-        combined = new
-        _write_ci_csv(Path(args.ci), combined)
-        if args.compare:
-            compare(read_results(Path(args.compare)), combined)
+        _handle_ci_output(args, cache_dir, det_hashes, run_detectors, new)
         return
 
     results = read_results(path)
     if args.check is not None:
-        changed = [
-            (k, results.get(k), row)
-            for k, row in new.items()
-            if k not in results
-            or not np.isclose(
-                float(results[k]["auroc"]), row["auroc"], atol=TOLERANCE, equal_nan=True
-            )
-            or any(
-                not np.isclose(
-                    number(results[k].get(f)),
-                    row.get(f, np.nan),
-                    atol=ALERT_TOLERANCE,
-                    equal_nan=True,
-                )
-                for f in ALERT_FIELDS
-                if f.endswith("false_alerts") and f in results[k]
-            )
-            or not np.isclose(
-                number(results[k].get("solved")), row.get("solved", np.nan), equal_nan=True
-            )
-        ]
-        for k, old, row in changed:
-            before = f"{old['auroc']} / {old['aupr']}" if old else "missing"
-            print(
-                f"{k[1]} on {k[0]}, seed {k[2]}: AUROC / AUPR {before} -> {row['auroc']} / {row['aupr']}"
-            )
-        old_nab = read_nab()
-        changed_nab = [
-            d
-            for d, row in nab.items()
-            if d not in old_nab
-            or any(
-                not np.isclose(
-                    number(old_nab[d].get(f)), row[f], atol=NAB_TOLERANCE, equal_nan=True
-                )
-                for f in NAB_FIELDS[2:]
-            )
-        ]
-        for d in changed_nab:
-            before = [old_nab.get(d, {}).get(f, "missing") for f in NAB_FIELDS[2:]]
-            print(f"{d}: NAB scores {before} -> {[nab[d][f] for f in NAB_FIELDS[2:]]}")
-        if changed or changed_nab:
-            detectors = sorted(
-                {d.removesuffix(SHINGLED) for d in [*(k[1] for k, _, _ in changed), *changed_nab]}
-            )
-            print(
-                f"{len(changed) + len(changed_nab)} results changed. Run: python benchmarks/benchmark.py "
-                f"--detectors {','.join(detectors)}, then commit benchmarks/results/."
-            )
-            sys.exit(1)
-        print("The results in benchmarks/results/ are up to date.")
+        _run_check_mode(new, nab, results)
         return
 
     results.update(new)

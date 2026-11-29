@@ -1055,6 +1055,91 @@ class LiveSession:
         return {"points": points, "done": self.step == self.stream.num_points}
 
 
+def _resolve_inspect_step(
+    inspect_step: int | None, warmup: int, num_points: int, injected_mask: np.ndarray
+) -> int | None:
+    if inspect_step is not None:
+        return int(np.clip(inspect_step, min(warmup, num_points - 1), num_points - 1))
+    if injected_mask.any():
+        return int(np.flatnonzero(injected_mask)[-1])
+    return None
+
+
+def _run_single_detector(
+    det_name: str,
+    stream: StreamData,
+    injected_mask: np.ndarray,
+    calibrator_name: str,
+    threshold: float,
+    calibrator_window: int,
+    warmup: int,
+    primary_feat_idx: int,
+    target_inspect_step: int | None,
+    loda_snapshots: dict[int, tuple[np.ndarray, float]],
+) -> DetectorTrace:
+    n = stream.num_points
+    model, display_name, uni_feat_idx = _make_detector(
+        det_name,
+        stream.X,
+        warmup=warmup,
+        seasonal_period=stream.seasonal_period,
+        primary_feature_idx=primary_feat_idx,
+    )
+    calibrator = _make_calibrator(
+        calibrator_name,
+        calibrator_window=calibrator_window,
+        threshold=threshold,
+        warmup=warmup,
+        num_points=n,
+    )
+    if uni_feat_idx is not None and not stream.is_univariate:
+        display_name = f"{display_name} ({stream.feature_names[uni_feat_idx]})"
+
+    raw_scores = np.empty(n, dtype=np.float64)
+    cal_scores = np.empty(n, dtype=np.float64)
+    capture_loda = isinstance(model, LODA) and target_inspect_step is not None
+
+    total_model_sec = 0.0
+    for t in range(n):
+        x_in = _format_detector_input(model, stream.X[t], step=t, feature_idx=uni_feat_idx)
+        if capture_loda and t == target_inspect_step:
+            # Capture the exact pre-fit explanation and score at step t.
+            loda_snapshots[t] = (model.explain_partial(x_in), float(model.score_partial(x_in)))
+
+        t0 = time.perf_counter()
+        raw = float(model.fit_score_partial(x_in))
+        total_model_sec += time.perf_counter() - t0
+
+        raw_scores[t] = raw
+        cal_scores[t] = float(calibrator.fit_transform_partial(raw))
+
+    alerts = (np.arange(n) >= warmup) & (cal_scores >= threshold)
+    us_per_point = (total_model_sec / max(1, n)) * 1e6
+    pps = n / max(total_model_sec, 1e-9)
+    auroc, aupr, precision, recall, inj_caught, inj_total = _compute_metrics(
+        stream.y,
+        raw_scores,
+        alerts,
+        warmup=warmup,
+        injected_mask=injected_mask,
+    )
+    return DetectorTrace(
+        name=det_name,
+        display_name=display_name,
+        raw_scores=raw_scores,
+        calibrated_scores=cal_scores,
+        alerts=alerts,
+        us_per_point=us_per_point,
+        points_per_second=pps,
+        auroc=auroc,
+        aupr=aupr,
+        precision=precision,
+        recall=recall,
+        injected_caught=inj_caught,
+        injected_total=inj_total,
+    )
+
+
 def run_playground(
     stream_name: str,
     detectors: list[str],
@@ -1068,96 +1153,36 @@ def run_playground(
     primary_feature_name: str | None = None,
 ) -> PlaygroundResult:
     """Execute selected streaming detectors side by side on the chosen stream."""
-    selected = [d for d in detectors if d in _SUPPORTED_DETECTORS][:3]
-    if not selected:
-        selected = ["LocalOutlierProbability"]
-
+    selected = [d for d in detectors if d in _SUPPORTED_DETECTORS][:3] or [
+        "LocalOutlierProbability"
+    ]
     base_stream = load_stream(stream_name, max_points=max_points, csv_data=csv_data)
     stream, injected_mask = apply_injected_anomalies(base_stream, injected or [])
     n = stream.num_points
     warmup = min(max(60, n // 6), max(60, n - 40))
 
-    primary_feat_idx = 0
-    if primary_feature_name and primary_feature_name in stream.feature_names:
-        primary_feat_idx = stream.feature_names.index(primary_feature_name)
-
-    # Pre-determine inspection step if not explicitly supplied, preferring injected anomalies.
-    target_inspect_step: int | None = None
-    if inspect_step is not None:
-        target_inspect_step = int(np.clip(inspect_step, min(warmup, n - 1), n - 1))
-    elif injected_mask.any():
-        target_inspect_step = int(np.flatnonzero(injected_mask)[-1])
-
-    traces: list[DetectorTrace] = []
+    primary_feat_idx = (
+        stream.feature_names.index(primary_feature_name)
+        if primary_feature_name and primary_feature_name in stream.feature_names
+        else 0
+    )
+    target_inspect_step = _resolve_inspect_step(inspect_step, warmup, n, injected_mask)
     loda_snapshots: dict[int, tuple[np.ndarray, float]] = {}
-
-    for det_name in selected:
-        model, display_name, uni_feat_idx = _make_detector(
+    traces = [
+        _run_single_detector(
             det_name,
-            stream.X,
-            warmup=warmup,
-            seasonal_period=stream.seasonal_period,
-            primary_feature_idx=primary_feat_idx,
-        )
-        calibrator = _make_calibrator(
+            stream,
+            injected_mask,
             calibrator_name,
-            calibrator_window=calibrator_window,
-            threshold=threshold,
-            warmup=warmup,
-            num_points=n,
+            threshold,
+            calibrator_window,
+            warmup,
+            primary_feat_idx,
+            target_inspect_step,
+            loda_snapshots,
         )
-        if uni_feat_idx is not None and not stream.is_univariate:
-            display_name = f"{display_name} ({stream.feature_names[uni_feat_idx]})"
-
-        raw_scores = np.empty(n, dtype=np.float64)
-        cal_scores = np.empty(n, dtype=np.float64)
-
-        total_model_sec = 0.0
-        for t in range(n):
-            x_in = _format_detector_input(model, stream.X[t], step=t, feature_idx=uni_feat_idx)
-            if (
-                isinstance(model, LODA)
-                and target_inspect_step is not None
-                and t == target_inspect_step
-            ):
-                # Capture the exact pre-fit explanation and score at step t.
-                loda_snapshots[t] = (model.explain_partial(x_in), float(model.score_partial(x_in)))
-
-            t0 = time.perf_counter()
-            raw = float(model.fit_score_partial(x_in))
-            total_model_sec += time.perf_counter() - t0
-
-            cal = float(calibrator.fit_transform_partial(raw))
-            raw_scores[t] = raw
-            cal_scores[t] = cal
-
-        alerts = (np.arange(n) >= warmup) & (cal_scores >= threshold)
-        us_per_point = (total_model_sec / max(1, n)) * 1e6
-        pps = n / max(total_model_sec, 1e-9)
-        auroc, aupr, precision, recall, inj_caught, inj_total = _compute_metrics(
-            stream.y,
-            raw_scores,
-            alerts,
-            warmup=warmup,
-            injected_mask=injected_mask,
-        )
-        traces.append(
-            DetectorTrace(
-                name=det_name,
-                display_name=display_name,
-                raw_scores=raw_scores,
-                calibrated_scores=cal_scores,
-                alerts=alerts,
-                us_per_point=us_per_point,
-                points_per_second=pps,
-                auroc=auroc,
-                aupr=aupr,
-                precision=precision,
-                recall=recall,
-                injected_caught=inj_caught,
-                injected_total=inj_total,
-            )
-        )
+        for det_name in selected
+    ]
 
     if target_inspect_step is None:
         # Pick the highest-scoring post-warmup point from the primary trace.
@@ -1169,7 +1194,6 @@ def run_playground(
         inspect_step=target_inspect_step,
         loda_pre_fit=loda_snapshots.get(target_inspect_step),
     )
-
     code = generate_pipeline_code(
         stream_name=stream_name,
         detectors=selected,

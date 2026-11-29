@@ -266,6 +266,19 @@ def _iter_bibtex_literals(tree: ast.AST) -> list[str]:
     return found
 
 
+def _read_braced_value(entry: str, pos: int) -> str:
+    depth = 0
+    for idx in range(pos, len(entry)):
+        ch = entry[idx]
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return entry[pos + 1 : idx]
+    return entry[pos + 1 :]
+
+
 def _bib_field(entry: str, field: str) -> str:
     match = re.search(rf"(?:^|[,\n])\s*{field}\s*=\s*", entry, re.I)
     if match is None:
@@ -277,15 +290,7 @@ def _bib_field(entry: str, field: str) -> str:
         return ""
     opener = entry[pos]
     if opener == "{":
-        depth = 0
-        for idx in range(pos, len(entry)):
-            if entry[idx] == "{":
-                depth += 1
-            elif entry[idx] == "}":
-                depth -= 1
-                if depth == 0:
-                    return entry[pos + 1 : idx]
-        return entry[pos + 1 :]
+        return _read_braced_value(entry, pos)
     if opener == '"':
         end = entry.find('"', pos + 1)
         return entry[pos + 1 :] if end == -1 else entry[pos + 1 : end]
@@ -306,6 +311,18 @@ def _author_surname(author: str) -> str:
     return parts[-1] if parts else cleaned
 
 
+def _format_author_list(raw_author: str, fallback: str) -> str:
+    authors = [a.strip() for a in re.split(r"\s+and\s+", raw_author) if a.strip()]
+    surnames = [_author_surname(a) for a in authors]
+    if len(surnames) == 1:
+        return surnames[0]
+    if len(surnames) == 2:
+        return f"{surnames[0]} & {surnames[1]}"
+    if len(surnames) >= 3:
+        return f"{surnames[0]} et al."
+    return fallback
+
+
 def _collect_bib_citations() -> dict[str, str]:
     sources: list[str] = []
     refs_bib = ROOT / "docs" / "refs.bib"
@@ -321,18 +338,8 @@ def _collect_bib_citations() -> dict[str, str]:
         for key, entry in _extract_bibtex_entries(raw):
             if key in citations:
                 continue
-            raw_author = _bib_field(entry, "author")
+            auth_text = _format_author_list(_bib_field(entry, "author"), key)
             year = _clean_latex(_bib_field(entry, "year"))
-            authors = [a.strip() for a in re.split(r"\s+and\s+", raw_author) if a.strip()]
-            surnames = [_author_surname(a) for a in authors]
-            if len(surnames) == 1:
-                auth_text = surnames[0]
-            elif len(surnames) == 2:
-                auth_text = f"{surnames[0]} & {surnames[1]}"
-            elif len(surnames) >= 3:
-                auth_text = f"{surnames[0]} et al."
-            else:
-                auth_text = key
             citations[key] = f"{auth_text}, {year}" if year else auth_text
     return citations
 
@@ -350,6 +357,38 @@ def _class_attr_const(node: ast.ClassDef, attr_name: str) -> ast.AST | None:
         ):
             return stmt.value
     return None
+
+
+def _extract_class_detector_meta(
+    node: ast.ClassDef, *, has_check_univariate: bool
+) -> tuple[bool, str, str]:
+    is_det_val = _class_attr_const(node, "_is_detector")
+    is_detector = (
+        bool(is_det_val.value)
+        if isinstance(is_det_val, ast.Constant) and isinstance(is_det_val.value, bool)
+        else True
+    )
+    kind_val = _class_attr_const(node, "_input_kind")
+    input_kind = (
+        str(kind_val.value)
+        if isinstance(kind_val, ast.Constant) and isinstance(kind_val.value, str)
+        else "multivariate"
+    )
+    if input_kind == "multivariate" and has_check_univariate:
+        input_kind = "univariate"
+
+    doc_val = _class_attr_const(node, "_detector_doc")
+    if (
+        isinstance(doc_val, ast.Tuple)
+        and len(doc_val.elts) == 3
+        and isinstance(doc_val.elts[0], ast.Constant)
+        and isinstance(doc_val.elts[0].value, str)
+    ):
+        raw_summary = doc_val.elts[0].value
+    else:
+        doc = ast.get_docstring(node) or node.name
+        raw_summary = doc.splitlines()[0].strip()
+    return is_detector, input_kind, raw_summary
 
 
 def _discover_detectors() -> dict[str, tuple[bool, str, str]]:
@@ -372,37 +411,10 @@ def _discover_detectors() -> dict[str, tuple[bool, str, str]]:
             for stmt in tree.body
         )
         for node in tree.body:
-            if not isinstance(node, ast.ClassDef) or node.name.startswith("_"):
-                continue
-            is_det_val = _class_attr_const(node, "_is_detector")
-            is_detector = (
-                bool(is_det_val.value)
-                if isinstance(is_det_val, ast.Constant) and isinstance(is_det_val.value, bool)
-                else True
-            )
-            kind_val = _class_attr_const(node, "_input_kind")
-            input_kind = (
-                str(kind_val.value)
-                if isinstance(kind_val, ast.Constant) and isinstance(kind_val.value, str)
-                else "multivariate"
-            )
-            if input_kind == "multivariate" and has_check_univariate:
-                input_kind = "univariate"
-
-            doc_val = _class_attr_const(node, "_detector_doc")
-            raw_summary = ""
-            if (
-                isinstance(doc_val, ast.Tuple)
-                and len(doc_val.elts) == 3
-                and isinstance(doc_val.elts[0], ast.Constant)
-                and isinstance(doc_val.elts[0].value, str)
-            ):
-                raw_summary = doc_val.elts[0].value
-            else:
-                doc = ast.get_docstring(node) or node.name
-                raw_summary = doc.splitlines()[0].strip()
-
-            detectors[node.name] = (is_detector, input_kind, raw_summary)
+            if isinstance(node, ast.ClassDef) and not node.name.startswith("_"):
+                detectors[node.name] = _extract_class_detector_meta(
+                    node, has_check_univariate=has_check_univariate
+                )
     return detectors
 
 
@@ -422,6 +434,27 @@ def _format_readme_method(name: str, raw_summary: str, citations: dict[str, str]
     return text
 
 
+def _parse_existing_readme_table(block: str) -> tuple[list[str], list[str], dict[str, str]]:
+    multi_order: list[str] = []
+    uni_order: list[str] = []
+    existing_desc: dict[str, str] = {}
+    section = "multi"
+    for line in block.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("**Multivariate"):
+            section = "multi"
+            continue
+        if stripped.startswith("**Univariate"):
+            section = "uni"
+            continue
+        row_match = re.match(r"^\|\s*`(\w+)`\s*\|\s*(.+?)\s*\|$", stripped)
+        if row_match:
+            cls_name, desc = row_match.group(1), row_match.group(2)
+            existing_desc[cls_name] = desc
+            (uni_order if section == "uni" else multi_order).append(cls_name)
+    return multi_order, uni_order, existing_desc
+
+
 def _render_readme_detectors() -> str:
     readme_path = ROOT / "README.md"
     text = readme_path.read_text(encoding="utf-8")
@@ -431,23 +464,7 @@ def _render_readme_detectors() -> str:
     start_idx = text.index(_AUTOGEN_START)
     end_idx = text.index(_AUTOGEN_END) + len(_AUTOGEN_END)
     block = text[start_idx + len(_AUTOGEN_START) : text.index(_AUTOGEN_END)]
-
-    multi_order: list[str] = []
-    uni_order: list[str] = []
-    existing_desc: dict[str, str] = {}
-    section = "multi"
-    for line in block.splitlines():
-        stripped = line.strip()
-        if stripped.startswith("**Multivariate"):
-            section = "multi"
-        elif stripped.startswith("**Univariate"):
-            section = "uni"
-        else:
-            row_match = re.match(r"^\|\s*`(\w+)`\s*\|\s*(.+?)\s*\|$", stripped)
-            if row_match:
-                cls_name, desc = row_match.group(1), row_match.group(2)
-                existing_desc[cls_name] = desc
-                (uni_order if section == "uni" else multi_order).append(cls_name)
+    multi_order, uni_order, existing_desc = _parse_existing_readme_table(block)
 
     detectors = _discover_detectors()
     citations = _collect_bib_citations()

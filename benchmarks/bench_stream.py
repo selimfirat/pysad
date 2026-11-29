@@ -27,6 +27,7 @@ import numpy as np
 
 _HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(_HERE.parent), str(_HERE)]
+from _common import deterministic_point  # noqa: E402
 from benchmark import DETECTORS, UNIVARIATE, _is_detector_model, _model_input_kind  # noqa: E402
 
 from pysad import models  # noqa: E402
@@ -65,25 +66,7 @@ def _available_factories(points: int) -> dict[str, Callable[[], Any]]:
 
 
 def _point(rng: np.random.RandomState, kind: str, step: int) -> np.ndarray:
-    """One deterministic instance of the input kind of a detector.
-
-    Args:
-        rng (np.random.RandomState): The random number generator of the stream.
-        kind (str): The input kind of the detector.
-        step (int): The position of the point in the stream.
-
-    Returns:
-        np.ndarray: One instance of the shape the detector expects.
-    """
-    if kind == "univariate":
-        return rng.rand(1)
-    if kind == "timestamped":
-        return np.array(
-            [float((step % 24) * 3600), 0.5 + 0.4 * np.sin(2.0 * np.pi * (step % 24) / 24.0)]
-        )
-    if kind == "edge":
-        return np.array([float(rng.randint(0, 20)), float(rng.randint(0, 20))])
-    return rng.rand(NUM_FEATURES)
+    return deterministic_point(rng, kind, step, NUM_FEATURES)
 
 
 def run_detector(name: str, detector: Any, points: int, repeats: int) -> dict[str, float | int]:

@@ -63,7 +63,8 @@ def test_feedback_hst_active_feedback_and_reset_cycle():
         x = rng.uniform(0.1, 0.9, size=2)
         if i == 19:
             x = np.array([0.99, 0.99])
-        model.fit_score_partial(x)
+        model.score_partial(x)
+        model.fit_partial(x)
         queried_flags.append(model.request_feedback(x))
 
     # Buffer stays bounded at 2 * window_size after querying more than 16 items.
@@ -121,12 +122,16 @@ def test_feedback_hst_drift_replacement_modes(check_kl, random_work_space):
 
     # First window initializes reference; second window is shifted to trigger replacement.
     for x in rng.uniform(0.05, 0.25, size=(10, 2)):
-        model.fit_score_partial(x)
+        model.score_partial(x)
+        model.fit_partial(x)
         model.request_feedback(x)
     model.provide_feedback(np.array([0.95, 0.95]), 1)
 
     shifted = rng.uniform(0.75, 0.95, size=(10, 2))
-    scores = [model.fit_score_partial(x) for x in shifted]
+    scores = []
+    for x in shifted:
+        scores.append(model.score_partial(x))
+        model.fit_partial(x)
     assert len(scores) == 10
     assert all(np.isfinite(s) for s in scores)
 
@@ -143,6 +148,11 @@ def test_feedback_hst_window_size_one_and_seeded_reproducibility():
             feedback_budget=2,
             random_state=11,
         )
-        return [m.fit_score_partial(rng.rand(2)) for _ in range(4)]
+        scores = []
+        for _ in range(4):
+            x = rng.rand(2)
+            scores.append(m.score_partial(x))
+            m.fit_partial(x)
+        return scores
 
     assert run_once() == run_once()

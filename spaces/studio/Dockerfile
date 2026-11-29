@@ -12,7 +12,7 @@ COPY requirements.txt ./
 COPY wheels ./wheels
 RUN pip install --no-cache-dir -r requirements.txt ./wheels/pysad-*.whl
 
-COPY server.py index.html ./
+COPY server.py app.py engine.py live.html ./
 COPY data ./data
 
 RUN chown -R user:user /home/user/app

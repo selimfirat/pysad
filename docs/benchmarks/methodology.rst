@@ -1,7 +1,7 @@
 Evaluation methodology
 ======================
 
-This page explains the steps of a run, the metrics and the limits of the results. :doc:`/guides/dataset_inventory` and the `Datasets tab in the Benchmark Space <https://selimfirat-pysad-benchmark.static.hf.space/?tab=datasets>`_ describe the data sources, and :doc:`/benchmark` links to the interactive result tables.
+This page explains the steps of a run, the metrics and the limits of the results. :doc:`/guides/dataset_inventory` and the `Datasets tab in PySAD Space <https://selimfirat-pysad-space.static.hf.space/?tab=datasets>`_ describe the data sources, and :doc:`/benchmark` links to the interactive result tables.
 
 Steps of a run
 --------------

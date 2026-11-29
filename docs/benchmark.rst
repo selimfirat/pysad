@@ -4,20 +4,20 @@
 Benchmark results
 =================
 
-The benchmark evaluates PySAD detectors under a single-pass prequential protocol: each detector scores a point before learning from it, with default parameters and seed 0. The interactive leaderboards, sortable result matrices, and Pareto charts live in the `PySAD Benchmark Space <https://huggingface.co/spaces/selimfirat/pysad-benchmark>`_; the raw CSV tables and audit snapshot live under ``benchmarks/results/`` in the `GitHub repository <https://github.com/selimfirat/pysad>`_.
+The benchmark evaluates PySAD detectors under a single-pass prequential protocol: each detector scores a point before learning from it, with default parameters and seed 0. The interactive leaderboards, sortable result matrices, and Pareto charts live in `PySAD Space <https://huggingface.co/spaces/selimfirat/pysad-space>`_; the raw CSV tables and audit snapshot live under ``benchmarks/results/`` in the `GitHub repository <https://github.com/selimfirat/pysad>`_.
 
 Interactive benchmark tables
 ----------------------------
 
-- `ODDS Multivariate <https://selimfirat-pysad-benchmark.static.hf.space/?tab=odds>`_: sortable mean rank, mean AUROC, median latency per point, per-dataset AUROC and AUPR matrices, and a Pareto frontier chart across |num_datasets| ODDS datasets.
-- `Drift Streams <https://selimfirat-pysad-benchmark.static.hf.space/?tab=drift>`_: sortable AUROC, AUPR, and latency across |num_drift_streams| concept-drift streams (KDD Cup 99 http, INSECTS, SMD, SMAP, MSL).
-- `Univariate (NAB and UCR) <https://selimfirat-pysad-benchmark.static.hf.space/?tab=univariate>`_: NAB 58-series event scores, 14-series seasonal subset scores, and UCR 84-series results.
-- `Cross-Library <https://selimfirat-pysad-benchmark.static.hf.space/?tab=compare>`_: unified comparison across PySAD, PyOD, River, CapyMOA, Alibi Detect, and StreamAD in one figure and sortable table.
-- `Scaling and Calibration <https://selimfirat-pysad-benchmark.static.hf.space/?tab=scaling>`_: dimensionality scaling (:math:`d = 2` to :math:`1,000`), 1,000,000-point traced memory stability, and calibration alert rates.
-- `Choosing Anomaly Detector <https://selimfirat-pysad-benchmark.static.hf.space/?tab=selector>`_: filters all |num_detectors| streaming detectors by input kind, concept drift, seasonality, attribution, decision rule, bounds, and latency, and outputs a copy-ready ``|`` pipeline.
-- `Datasets <https://selimfirat-pysad-benchmark.static.hf.space/?tab=datasets>`_: licenses, redistribution rules, legal steps for restricted sources (UCR, Yahoo S5, SWaT), and searchable SHA-256 checksums across all 13 loaders.
+- `ODDS Multivariate <https://selimfirat-pysad-space.static.hf.space/?tab=odds>`_: sortable mean rank, mean AUROC, median latency per point, per-dataset AUROC and AUPR matrices, and a Pareto frontier chart across |num_datasets| ODDS datasets.
+- `Drift Streams <https://selimfirat-pysad-space.static.hf.space/?tab=drift>`_: sortable AUROC, AUPR, and latency across |num_drift_streams| concept-drift streams (KDD Cup 99 http, INSECTS, SMD, SMAP, MSL).
+- `Univariate (NAB and UCR) <https://selimfirat-pysad-space.static.hf.space/?tab=univariate>`_: NAB 58-series event scores, 14-series seasonal subset scores, and UCR 84-series results.
+- `Cross-Library <https://selimfirat-pysad-space.static.hf.space/?tab=compare>`_: unified comparison across PySAD, PyOD, River, CapyMOA, Alibi Detect, and StreamAD in one figure and sortable table.
+- `Scaling and Calibration <https://selimfirat-pysad-space.static.hf.space/?tab=scaling>`_: dimensionality scaling (:math:`d = 2` to :math:`1,000`), 1,000,000-point traced memory stability, and calibration alert rates.
+- `Choosing Anomaly Detector <https://selimfirat-pysad-space.static.hf.space/?tab=selector>`_: filters all |num_detectors| streaming detectors by input kind, concept drift, seasonality, attribution, decision rule, bounds, and latency, and outputs a copy-ready ``|`` pipeline.
+- `Datasets <https://selimfirat-pysad-space.static.hf.space/?tab=datasets>`_: licenses, redistribution rules, legal steps for restricted sources (UCR, Yahoo S5, SWaT), and searchable SHA-256 checksums across all 13 loaders.
 
-After shortlisting candidates from the benchmark tables, compare them on your own data as :doc:`guides/choose_detector` describes, or run them side by side in the `PySAD Playground <https://huggingface.co/spaces/selimfirat/pysad-playground>`_.
+After shortlisting candidates from the benchmark tables, compare them on your own data as :doc:`guides/choose_detector` describes, or run them side by side in the `PySAD Space Playground <https://selimfirat-pysad-space.static.hf.space/?tab=playground>`_.
 
 Protocol, kernels, and local runs
 ---------------------------------

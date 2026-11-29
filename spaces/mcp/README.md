@@ -20,7 +20,5 @@ Streamable HTTP [Model Context Protocol (MCP)](https://modelcontextprotocol.io) 
 
 ## PySAD Hugging Face Spaces
 
-- **Benchmarks, Choosing Anomaly Detector & Datasets**: [selimfirat/pysad-benchmark](https://huggingface.co/spaces/selimfirat/pysad-benchmark)
-- **Browser Playground + Notebooks**: [selimfirat/pysad-playground](https://huggingface.co/spaces/selimfirat/pysad-playground)
-- **Full Gradio Lab**: [selimfirat/pysad-studio](https://huggingface.co/spaces/selimfirat/pysad-studio)
-- **Live Streaming Dashboard**: [selimfirat/pysad-live](https://huggingface.co/spaces/selimfirat/pysad-live)
+- **PySAD Space (Benchmarks, Selector, Playground & Notebooks)**: [selimfirat/pysad-space](https://huggingface.co/spaces/selimfirat/pysad-space) ([Choosing Anomaly Detector](https://selimfirat-pysad-space.static.hf.space/?tab=selector), [Datasets](https://selimfirat-pysad-space.static.hf.space/?tab=datasets))
+- **Studio & Live SSE Lab**: [selimfirat/pysad-studio](https://huggingface.co/spaces/selimfirat/pysad-studio)

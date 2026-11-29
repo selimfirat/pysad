@@ -1,4 +1,4 @@
-"""Build benchmark_data.json for the PySAD Hugging Face Benchmark, Selector & Datasets Space."""
+"""Build benchmark_data.json for the unified PySAD Hugging Face Space."""
 
 from __future__ import annotations
 
@@ -46,9 +46,19 @@ _COMPARE_SUITES = {
 _URL_REPO = "https://github.com/selimfirat/pysad"
 _URL_DOCS = "https://pysad.readthedocs.io/en/stable/"
 _URL_DOCS_LATEST = "https://pysad.readthedocs.io/en/latest/"
-_URL_PLAYGROUND = "https://huggingface.co/spaces/selimfirat/pysad-playground"
-_URL_PLAYGROUND_STATIC = "https://selimfirat-pysad-playground.static.hf.space/"
+_URL_SPACE = "https://huggingface.co/spaces/selimfirat/pysad-space"
+_URL_SPACE_STATIC = "https://selimfirat-pysad-space.static.hf.space/"
 _URL_STUDIO = "https://huggingface.co/spaces/selimfirat/pysad-studio"
+_URL_MCP = "https://huggingface.co/spaces/selimfirat/pysad-mcp"
+
+_PYSAD_BIBTEX = """@article{yilmaz2020pysad,
+  title={PySAD: A Streaming Anomaly Detection Framework in Python},
+  author={Yilmaz, Selim Firat and Kozat, Suleyman Serdar},
+  journal={arXiv preprint arXiv:2009.02572},
+  year={2020},
+  doi={10.48550/arXiv.2009.02572},
+  url={https://arxiv.org/abs/2009.02572}
+}"""
 
 # Detailed legal metadata per dataset collection in pysad.utils._datasets._SOURCES.
 _DATASET_GUIDE: dict[str, dict[str, Any]] = {
@@ -467,13 +477,17 @@ def _build_detector_catalog(
         nab_row = nab_by_name.get(name, {})
         ucr_row = ucr_by_name.get(name, {})
 
+        input_kind = cls._effective_input_kind()
+        playground_supported = input_kind != "edge" and name != "ZeroShotEmbeddingDetector"
+
         catalog.append(
             {
                 "name": name,
-                "input_kind": cls._effective_input_kind(),
+                "input_kind": input_kind,
                 "output_kind": getattr(cls, "_output_kind", "score"),
                 "has_decision_rule": bool(getattr(cls, "_has_decision_rule", False)),
                 "has_explain": hasattr(cls, "explain_partial"),
+                "playground_supported": playground_supported,
                 "required_params": required_params,
                 "requires_bounds": requires_bounds,
                 "supports_random_state": "random_state" in sig.parameters,
@@ -493,7 +507,7 @@ def _build_detector_catalog(
                 "ucr_solved_pct": ucr_row.get("solved_pct"),
                 "ucr_auroc": ucr_row.get("auroc"),
                 "docs_url": f"{_URL_DOCS}api/models.html#pysad.models.{name}",
-                "playground_url": f"{_URL_PLAYGROUND_STATIC}?detectors={name}",
+                "playground_url": f"{_URL_SPACE_STATIC}?tab=playground&detectors={name}",
                 "studio_url": _URL_STUDIO,
             }
         )
@@ -600,7 +614,7 @@ def _build_unified_comparisons(comparisons: dict[str, dict[str, Any]]) -> list[d
 
 
 def build_benchmark_data(root: Path = REPO_ROOT) -> dict[str, Any]:
-    """Assemble the complete JSON payload for spaces/benchmark/."""
+    """Assemble the complete JSON payload for spaces/pysad_space/."""
     bench_dir = root / "benchmarks" / "results"
     meta = json.loads((bench_dir / "benchmark_meta.json").read_text(encoding="utf-8"))
     bib_text, _ = collect_bibtex(root)
@@ -629,13 +643,16 @@ def build_benchmark_data(root: Path = REPO_ROOT) -> dict[str, Any]:
 
     return {
         "pysad_version": pysad.__version__,
+        "bibtex": _PYSAD_BIBTEX,
         "meta": meta,
         "links": {
             "repo": _URL_REPO,
             "docs": _URL_DOCS,
-            "playground": _URL_PLAYGROUND,
-            "playground_static": _URL_PLAYGROUND_STATIC,
-            "notebooks": f"{_URL_PLAYGROUND_STATIC}notebooks/lab/index.html?path=nyc_taxi_alerts.ipynb",
+            "space": _URL_SPACE,
+            "space_static": _URL_SPACE_STATIC,
+            "notebooks": "./notebooks/lab/index.html?path=nyc_taxi_alerts.ipynb",
+            "studio": _URL_STUDIO,
+            "mcp": _URL_MCP,
             "live_docs": f"{_URL_DOCS_LATEST}guides/live_dashboard.html",
             "mcp_docs": f"{_URL_DOCS_LATEST}guides/mcp.html",
         },
@@ -669,7 +686,7 @@ def build_benchmark_data(root: Path = REPO_ROOT) -> dict[str, Any]:
 
 def main() -> None:
     """Write benchmark_data.json to the target path."""
-    parser = argparse.ArgumentParser(description="Build PySAD benchmark space data JSON.")
+    parser = argparse.ArgumentParser(description="Build unified PySAD Space data JSON.")
     parser.add_argument(
         "--out",
         type=Path,

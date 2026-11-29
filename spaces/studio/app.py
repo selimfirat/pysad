@@ -193,17 +193,16 @@ def build_demo() -> gr.Blocks:
         gr.HTML(
             f"""
             <div class="pysad-header">
-              <h1>PySAD Gradio Lab (v{pysad.__version__})</h1>
+              <h1>PySAD Studio &amp; Live SSE Lab (v{pysad.__version__})</h1>
               <p>Discovers {len(engine.ALL_DETECTORS)} streaming detectors, {len(engine.ALL_CALIBRATORS)} calibrators, {len(engine.EXPLAINABLE_DETECTORS)} explainable detectors, and {len(engine.ALL_DRIFT_METERS)} drift monitors from PySAD.</p>
               <div class="pysad-links">
                 <a href="https://github.com/selimfirat/pysad" target="_blank">GitHub</a>
                 <a href="https://pysad.readthedocs.io/en/stable/" target="_blank">Documentation</a>
-                <a href="https://huggingface.co/spaces/selimfirat/pysad-benchmark" target="_blank">Benchmarks &amp; Selector</a>
-                <a href="https://selimfirat-pysad-benchmark.static.hf.space/?tab=selector" target="_blank">Choosing Anomaly Detector</a>
-                <a href="https://selimfirat-pysad-benchmark.static.hf.space/?tab=datasets" target="_blank">Datasets</a>
-                <a href="https://huggingface.co/spaces/selimfirat/pysad-playground" target="_blank">Browser Playground + Notebooks</a>
-                <a href="https://pysad.readthedocs.io/en/latest/guides/live_dashboard.html" target="_blank">Live Dashboard</a>
-                <a href="https://pysad.readthedocs.io/en/latest/guides/mcp.html" target="_blank">MCP Server</a>
+                <a href="https://huggingface.co/spaces/selimfirat/pysad-space" target="_blank">PySAD Space</a>
+                <a href="https://selimfirat-pysad-space.static.hf.space/?tab=selector" target="_blank">Choosing Anomaly Detector</a>
+                <a href="https://selimfirat-pysad-space.static.hf.space/?tab=datasets" target="_blank">Datasets</a>
+                <a href="./live" target="_blank">Live SSE Dashboard</a>
+                <a href="https://huggingface.co/spaces/selimfirat/pysad-mcp" target="_blank">MCP Server</a>
               </div>
             </div>
             """
@@ -342,6 +341,16 @@ def build_demo() -> gr.Blocks:
                     fn=evaluate_drift,
                     inputs=[meter_dd, drift_det_dd, drift_pts],
                     outputs=[drift_md, drift_plot, drift_code],
+                )
+
+            with gr.Tab("Live SSE Stream"):
+                gr.Markdown(
+                    "Stream prequential scores point by point over Server-Sent Events (SSE), inject `+6 sigma` spikes mid-stream, and copy the matching `pysad-live` CLI flags. "
+                    "[Open Live SSE Dashboard in a full tab](./live)."
+                )
+                gr.HTML(
+                    '<iframe src="./live" title="PySAD Live Streaming Dashboard" '
+                    'style="width:100%;height:780px;border:1px solid #b8c7c7;border-radius:8px;"></iframe>'
                 )
 
     return demo

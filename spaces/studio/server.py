@@ -1,4 +1,4 @@
-"""Server-side FastAPI + SSE Live Streaming Dashboard for Hugging Face Spaces."""
+"""Unified FastAPI + Gradio server for PySAD Studio and Live SSE Dashboard."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ from collections import OrderedDict
 from pathlib import Path
 from typing import Any
 
+import gradio as gr
 import numpy as np
 from fastapi import FastAPI, HTTPException, Query, Request, UploadFile
 from fastapi.responses import HTMLResponse, StreamingResponse
@@ -31,6 +32,11 @@ from pysad.live.terminal import (
 )
 from pysad.utils import Data, generate_stream
 
+try:
+    from spaces.studio.app import build_demo
+except ImportError:
+    from app import build_demo  # Deployed standalone at Hugging Face Space root.
+
 SPACE_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SPACE_DIR.parents[1] if len(SPACE_DIR.parents) > 1 else SPACE_DIR
 MAX_ACTIVE_SESSIONS = 32
@@ -38,7 +44,7 @@ MAX_UPLOAD_BYTES = 2 * 1024 * 1024
 MAX_UPLOADS = 32
 _LABEL_NAMES = {"label", "labels", "anomaly", "is_anomaly", "class", "target", "y"}
 
-app = FastAPI(title="PySAD Live Streaming Dashboard", version=pysad.__version__)
+app = FastAPI(title="PySAD Studio & Live Streaming Dashboard", version=pysad.__version__)
 
 _ACTIVE_INJECTIONS: dict[str, list[tuple[int, float]]] = {}
 _UPLOAD_CACHE: OrderedDict[str, tuple[np.ndarray, np.ndarray | None, list[str]]] = OrderedDict()
@@ -366,11 +372,14 @@ async def stream_sse(
     return StreamingResponse(event_generator(), media_type="text/event-stream")
 
 
-@app.get("/", response_class=HTMLResponse)
-def index() -> HTMLResponse:
-    """Serve the live streaming dashboard page."""
-    html = (SPACE_DIR / "index.html").read_text(encoding="utf-8")
+@app.get("/live", response_class=HTMLResponse)
+def live_dashboard() -> HTMLResponse:
+    """Serve the live SSE streaming dashboard page."""
+    html = (SPACE_DIR / "live.html").read_text(encoding="utf-8")
     return HTMLResponse(content=html)
+
+
+app = gr.mount_gradio_app(app, build_demo(), path="/")
 
 
 if __name__ == "__main__":

@@ -75,37 +75,26 @@ _EXTRA_DEPENDENCIES: dict[str, tuple[set[str], set[str]]] = {
         {"docs/examples.rst", "docs/_autodiscover.py"},
         {"examples/"},
     ),
-    "tests/test_playground_browser.py": (set(), {"spaces/playground/"}),
-    "tests/test_playground_space.py": (
+    "tests/test_pysad_space_browser.py": (set(), {"spaces/pysad_space/", "benchmarks/results/"}),
+    "tests/test_pysad_space.py": (
         set(),
         {
-            "spaces/playground/",
+            "spaces/pysad_space/",
+            "benchmarks/results/",
             "pysad/models/",
             "pysad/transform/probability_calibration/",
             "pysad/evaluation/",
             "pysad/utils/",
         },
     ),
-    "tests/test_benchmark_space.py": (
-        set(),
-        {"spaces/benchmark/", "benchmarks/results/", "pysad/models/", "pysad/utils/"},
-    ),
     "tests/test_studio_space.py": (
         set(),
         {
             "spaces/studio/",
-            "pysad/models/",
-            "pysad/transform/probability_calibration/",
-            "pysad/statistics/",
-        },
-    ),
-    "tests/test_live_space.py": (
-        set(),
-        {
-            "spaces/live/",
             "pysad/live/",
             "pysad/models/",
             "pysad/transform/probability_calibration/",
+            "pysad/statistics/",
         },
     ),
     "tests/test_mcp_space.py": (

@@ -4,7 +4,7 @@
 Choose a detector
 =================
 
-Choose two or three candidates from the table, then compare them on your data. For interactive constraint filtering and auto-generated pipeline snippets across all detectors, open `Choosing Anomaly Detector <https://selimfirat-pysad-benchmark.static.hf.space/?tab=selector>`_ or try candidates live in the `PySAD Playground <https://huggingface.co/spaces/selimfirat/pysad-playground>`_.
+Choose two or three candidates from the table, then compare them on your data. For interactive constraint filtering and auto-generated pipeline snippets across all detectors, open `Choosing Anomaly Detector <https://selimfirat-pysad-space.static.hf.space/?tab=selector>`_ or try candidates live in the `PySAD Space Playground <https://selimfirat-pysad-space.static.hf.space/?tab=playground>`_.
 
 Find candidates
 ---------------

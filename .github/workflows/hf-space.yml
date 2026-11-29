@@ -1,6 +1,6 @@
 name: deploy hf spaces
 
-# Syncs all PySAD Hugging Face Spaces (benchmark, playground+notebooks, studio, live, mcp)
+# Syncs all PySAD Hugging Face Spaces (space, studio, mcp)
 # when HF_TOKEN is configured.
 on:
   push:
@@ -16,7 +16,7 @@ on:
   workflow_dispatch:
     inputs:
       spaces:
-        description: "Spaces to sync: static (default), all (requires HF PRO for Gradio/Docker), or comma list"
+        description: "Spaces to sync: static (default), all (includes Docker Studio & MCP), or comma list"
         required: false
         default: "static"
 

@@ -61,7 +61,7 @@ Both libraries have Half-Space Trees, LODA, RS-Hash, the robust random cut fores
 Results
 -------
 
-All detectors run on the |num_datasets| shuffled ODDS datasets of the :doc:`benchmark <../benchmark>` with global NumPy seed 0, scoring each point before fitting (where ``score_first=True`` is supported; ``OCSVMDetector`` and ``RrcfDetector`` learn first and return 0 during the 50-point warm-up) and excluding the first 256 points from metrics. StreamAD's ``HSTreeDetector``, ``RShashDetector``, and ``xStreamDetector`` return mass or counts (higher for normal points), producing AUROC below 0.5 under higher-is-anomalous evaluation. View the sortable table and scatter plot on the `PySAD vs StreamAD tab <https://selimfirat-pysad-benchmark.static.hf.space/?tab=compare&suite=streamad>`_; the underlying CSV is ``benchmarks/results/comparison_streamad.csv``.
+All detectors run on the |num_datasets| shuffled ODDS datasets of the :doc:`benchmark <../benchmark>` with global NumPy seed 0, scoring each point before fitting (where ``score_first=True`` is supported; ``OCSVMDetector`` and ``RrcfDetector`` learn first and return 0 during the 50-point warm-up) and excluding the first 256 points from metrics. StreamAD's ``HSTreeDetector``, ``RShashDetector``, and ``xStreamDetector`` return mass or counts (higher for normal points), producing AUROC below 0.5 under higher-is-anomalous evaluation. View the sortable table and scatter plot on the `PySAD vs StreamAD tab <https://selimfirat-pysad-space.static.hf.space/?tab=compare&suite=streamad>`_; the underlying CSV is ``benchmarks/results/comparison_streamad.csv``.
 
 To regenerate the tables locally (Python 3.11 or older, C compiler required for ``accumulation-tree``):
 

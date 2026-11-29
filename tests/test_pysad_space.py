@@ -1,19 +1,69 @@
-"""Tests for the Hugging Face Space interactive playground engine and Gradio app."""
+"""Tests for the unified PySAD Space (benchmarks, selector, playground, notebooks, datasets)."""
 
 from __future__ import annotations
 
 import ast
 import json
+import re
 from pathlib import Path
 from urllib.parse import urlparse
 
 import numpy as np
 import pytest
 
-from spaces.playground import engine
+import pysad.models
+from pysad.utils._datasets import _SOURCES
+from spaces.pysad_space import build_data, engine
+
+SPACE_DIR = Path(__file__).resolve().parents[1] / "spaces" / "pysad_space"
 
 
-def test_default_detectors_match_odds_sota_trio():
+def test_benchmark_data_covers_all_detectors_datasets_and_tables():
+    """build_benchmark_data() includes every streaming detector, dataset source, and clean CSV tables."""
+    data = build_data.build_benchmark_data()
+
+    expected_detectors = {
+        name
+        for name in pysad.models.__all__
+        if getattr(getattr(pysad.models, name), "_is_detector", True)
+    }
+    assert {d["name"] for d in data["detectors"]} == expected_detectors
+    assert {ds["id"] for ds in data["datasets"]} == set(_SOURCES)
+    assert len(data["odds"]["summary"]) > 10
+    assert len(data["drift"]["summary"]) > 10
+    assert len(data["univariate"]["nab"]) > 10
+    assert set(data["comparisons"].keys()) == {
+        "pyod",
+        "river",
+        "capymoa",
+        "alibi_detect",
+        "streamad",
+    }
+    assert len(data["comparisons_all"]) >= 20
+    assert {row["library"] for row in data["comparisons_all"]} == {
+        "PySAD",
+        "PyOD",
+        "River",
+        "CapyMOA",
+        "Alibi Detect",
+        "StreamAD",
+    }
+    assert data["bibtex"]
+    assert data["links"]["space"] == "https://huggingface.co/spaces/selimfirat/pysad-space"
+
+    for row in data["odds"]["summary"]:
+        assert ":class:" not in row["display_name"]
+    for det in data["detectors"]:
+        assert ":cite:" not in det["summary"], f"Leaked :cite: in {det['name']}: {det['summary']}"
+        assert isinstance(det["playground_supported"], bool)
+    for ds in data["datasets"]:
+        assert ds["license"]
+        assert ds["legal_steps"]
+        assert ds["files"]
+        assert ds["access_tier"] in {"open_auto", "upstream_only", "agreement_required"}
+
+
+def test_default_detectors_match_odds_top_ranked_trio():
     """Playground defaults to top ODDS benchmark detectors while keeping LODA explainability."""
     assert engine.DEFAULT_DETECTORS == ["LocalOutlierProbability", "RSHash", "LODA"]
 
@@ -116,7 +166,6 @@ def test_live_anomaly_injection_is_detected_and_attributed_by_loda():
     assert res.traces[0].injected_total == 1
     assert res.traces[0].injected_caught == 1
 
-    # Feature 3 received the +7 sigma injection, so LODA.explain_partial() must flag it top.
     top_idx = int(np.argmax(res.explanation.contributions))
     assert res.stream.feature_names[top_idx] == "sensor_4"
 
@@ -176,8 +225,6 @@ def test_generated_pipeline_code_is_valid_python():
 
 def test_generated_pipeline_code_runs_end_to_end():
     """Generated snippet executes cleanly, including the LODA attribution block on alerts."""
-    import numpy as np
-
     code = engine.generate_pipeline_code(
         stream_name=engine.STREAM_SYNTHETIC,
         detectors=["LODA"],
@@ -194,8 +241,6 @@ def test_generated_pipeline_code_runs_end_to_end():
 
 def test_auto_discovered_detectors_and_calibrators_run_end_to_end():
     """Non-featured auto-discovered detectors and calibrators run and emit valid code."""
-    import pysad.models
-
     discovered = {d["name"] for d in engine.discover_detectors()}
     expected = {
         name
@@ -231,8 +276,6 @@ def test_auto_discovered_detectors_and_calibrators_run_end_to_end():
 
 def test_arrhythmia_stream_and_json_bridge():
     """Bundled Arrhythmia stream loads offline and produces a valid JSON payload for Pyodide."""
-    import json
-
     raw = engine.run_playground_json(
         stream_name=engine.STREAM_ARRHYTHMIA,
         detectors=engine.DEFAULT_DETECTORS,
@@ -250,45 +293,69 @@ def test_arrhythmia_stream_and_json_bridge():
     ast.parse(payload["pipeline_code"])
 
 
-def test_static_space_bundle_metadata():
-    """Static HF Space files exist, declare sdk: static, and default to ODDS SOTA detectors."""
-    space_dir = Path(__file__).resolve().parents[1] / "spaces" / "playground"
-    readme = (space_dir / "README.md").read_text(encoding="utf-8")
-    index_html = (space_dir / "index.html").read_text(encoding="utf-8")
+def test_unified_space_bundle_metadata_and_no_stale_links():
+    """Unified Space files declare sdk: static, all tabs, unified links, and zero em/en dashes."""
+    readme = (SPACE_DIR / "README.md").read_text(encoding="utf-8")
+    html = (SPACE_DIR / "index.html").read_text(encoding="utf-8")
+    worker_js = (SPACE_DIR / "worker.js").read_text(encoding="utf-8")
+    sw_js = (SPACE_DIR / "sw.js").read_text(encoding="utf-8")
+
     assert "sdk: static" in readme
-    assert (space_dir / "sw.js").is_file()
-    assert "./sw.js" in index_html
-    worker_js = (space_dir / "worker.js").read_text(encoding="utf-8")
-    assert "./worker.js" in index_html
+    for tab in ("benchmarks", "selector", "playground", "notebooks", "datasets"):
+        assert f'data-tab="{tab}"' in html
+    for subtab in ("odds", "drift", "univariate", "compare"):
+        assert f'data-subtab="{subtab}"' in html
+    assert ">Choosing Anomaly Detector<" in html
+    assert ">Notebooks<" in html
+    assert ">Datasets<" in html
+
+    for default_detector in ("LocalOutlierProbability", "RSHash", "LODA"):
+        assert f'value="{default_detector}" checked' in html
+
+    for target in (
+        "https://github.com/selimfirat/pysad",
+        "https://pysad.readthedocs.io/en/stable/",
+        "./notebooks/lab/index.html?path=nyc_taxi_alerts.ipynb",
+        "selimfirat/pysad-studio",
+        "selimfirat/pysad-mcp",
+        "https://pysad.readthedocs.io/en/latest/guides/live_dashboard.html",
+        "https://pysad.readthedocs.io/en/latest/guides/mcp.html",
+    ):
+        assert target in html
+
+    for stale in (
+        "pysad-benchmark",
+        "pysad-playground",
+        "huggingface.co/spaces/selimfirat/pysad-live",
+    ):
+        assert stale not in html
+        assert stale not in readme
+
+    assert (SPACE_DIR / "sw.js").is_file()
+    assert "./sw.js" in html
+    assert "./worker.js" in html
     assert "./engine.py" in worker_js
     assert "./data/nab/realKnownCause/nyc_taxi.csv" in worker_js
     assert "./data/arrhythmia.mat" in worker_js
-    assert "./initial_snapshot.json" in index_html
-    assert "plotly-basic-" in index_html
+    assert "./initial_snapshot.json" in html
+    assert "plotly-basic-" in html
     assert "unpackArchive" in worker_js
-    for default_detector in ("LocalOutlierProbability", "RSHash", "LODA"):
-        assert f'value="{default_detector}" checked' in index_html
-    assert "./notebooks/lab/index.html?path=nyc_taxi_alerts.ipynb" in index_html
-    assert "selimfirat/pysad-benchmark" in index_html
-    assert "selimfirat-pysad-benchmark.static.hf.space/?tab=selector" in index_html
-    assert "selimfirat-pysad-benchmark.static.hf.space/?tab=datasets" in index_html
-    assert ">Choosing Anomaly Detector<" in index_html
-    assert "https://pysad.readthedocs.io/en/latest/guides/live_dashboard.html" in index_html
-    assert "https://pysad.readthedocs.io/en/latest/guides/mcp.html" in index_html
-    assert 'id="pipelineCopyBox"' in index_html
-    sw_js = (space_dir / "sw.js").read_text(encoding="utf-8")
+    assert 'id="pipelineCopyBox"' in html
     assert 'url.pathname.includes("/lab/")' in sw_js
     assert 'url.pathname.includes("/notebooks/")' in sw_js
+
+    forbidden = ("\u2014", "&mdash;", "\u2013", "&ndash;")
+    for filename in ("index.html", "README.md", "build_data.py", "engine.py"):
+        text = (SPACE_DIR / filename).read_text(encoding="utf-8")
+        for tok in forbidden:
+            assert tok not in text, f"Found {tok!r} in {filename}"
 
 
 def test_service_worker_caches_essential_assets():
     """Service Worker precaches the assets needed for offline playback."""
-    import re
-
-    sw_js = (Path(__file__).resolve().parents[1] / "spaces/playground/sw.js").read_text(
-        encoding="utf-8"
-    )
+    sw_js = (SPACE_DIR / "sw.js").read_text(encoding="utf-8")
     assert "PRECACHE_URLs" in sw_js
+    assert "./benchmark_data.json" in sw_js
     assert "./worker.js" in sw_js
     assert "./engine.py" in sw_js
     assert "./manifest.json" in sw_js
@@ -305,8 +372,6 @@ def test_service_worker_caches_essential_assets():
 
 def test_initial_snapshot_json_omits_host_timings():
     """Precomputed snapshot provides deterministic scores/plots without host timing leakage."""
-    import json
-
     payload = json.loads(engine.build_initial_snapshot_json())
     assert payload["precomputed"] is True
     assert [tr["name"] for tr in payload["traces"]] == engine.DEFAULT_DETECTORS
@@ -314,16 +379,6 @@ def test_initial_snapshot_json_omits_host_timings():
         assert tr["us_per_point"] is None
         assert tr["points_per_second"] is None
         assert tr["auroc"] is not None and tr["auroc"] > 0.5
-
-
-def test_playground_files_have_no_em_or_en_dashes():
-    """Playground assets avoid em dashes and en dashes in prose, titles, and placeholders."""
-    space_dir = Path(__file__).resolve().parents[1] / "spaces" / "playground"
-    forbidden = ("\u2014", "&mdash;", "\u2013", "&ndash;")
-    for filename in ("index.html", "engine.py", "README.md"):
-        content = (space_dir / filename).read_text(encoding="utf-8")
-        for token in forbidden:
-            assert token not in content, f"Found {token!r} in {filename}"
 
 
 @pytest.mark.parametrize("calibrator", engine.CALIBRATOR_CHOICES)
@@ -370,8 +425,6 @@ def test_share_link_settings_round_trip_reproduces_identical_result():
     )
     first = engine.run_playground(**settings)
 
-    # Serialize the settings exactly as the share link does (updateUrlParams), then parse
-    # them back exactly as the page does (parseUrlParams), and rebuild the engine options.
     params = {
         "stream": settings["stream_name"],
         "detectors": ",".join(settings["detectors"]),

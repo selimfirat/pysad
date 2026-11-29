@@ -9,33 +9,32 @@ from scripts import sync_hf_spaces
 
 
 def test_stage_all_spaces_creates_complete_bundles(tmp_path: Path):
-    """Staging all 5 Spaces produces valid assets, JSON manifests, and wheels."""
+    """Staging all 3 Spaces produces valid assets, JSON manifests, and wheels."""
     staged = sync_hf_spaces.stage_spaces(
-        ["benchmark", "playground", "studio", "live", "mcp"],
+        ["space", "studio", "mcp"],
         tmp_path,
         skip_jupyterlite=True,
     )
-    assert set(staged.keys()) == {"benchmark", "playground", "studio", "live", "mcp"}
+    assert set(staged.keys()) == {"space", "studio", "mcp"}
 
-    bench_data = json.loads(
-        (staged["benchmark"] / "benchmark_data.json").read_text(encoding="utf-8")
-    )
+    bench_data = json.loads((staged["space"] / "benchmark_data.json").read_text(encoding="utf-8"))
     assert len(bench_data["detectors"]) >= 50
-    assert (staged["benchmark"] / "index.html").is_file()
+    assert (staged["space"] / "index.html").is_file()
 
-    pg_manifest = json.loads((staged["playground"] / "manifest.json").read_text(encoding="utf-8"))
-    assert (staged["playground"] / pg_manifest["wheel"]).is_file()
-    assert (staged["playground"] / "initial_snapshot.json").is_file()
-    assert (staged["playground"] / "data" / "arrhythmia.mat").is_file()
-    lab_redirect = staged["playground"] / "lab" / "index.html"
+    space_manifest = json.loads((staged["space"] / "manifest.json").read_text(encoding="utf-8"))
+    assert (staged["space"] / space_manifest["wheel"]).is_file()
+    assert (staged["space"] / "initial_snapshot.json").is_file()
+    assert (staged["space"] / "data" / "arrhythmia.mat").is_file()
+    lab_redirect = staged["space"] / "lab" / "index.html"
     assert lab_redirect.is_file()
     assert "../notebooks/lab/index.html" in lab_redirect.read_text(encoding="utf-8")
 
     studio_reqs = (staged["studio"] / "requirements.txt").read_text(encoding="utf-8")
-    assert "./pysad-" in studio_reqs
-    assert list(staged["studio"].glob("pysad-*.whl"))
+    assert "gradio" in studio_reqs
+    assert (staged["studio"] / "live.html").is_file()
+    assert (staged["studio"] / "server.py").is_file()
 
-    for docker_space in ("live", "mcp"):
+    for docker_space in ("studio", "mcp"):
         assert (staged[docker_space] / "Dockerfile").is_file()
         assert list((staged[docker_space] / "wheels").glob("pysad-*.whl"))
 

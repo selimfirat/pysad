@@ -657,7 +657,7 @@ class SSEHandler(SimpleHTTPRequestHandler):
 
     def log_message(self, format: str, *args: Any) -> None:
         """Suppress default log messages."""
-        pass
+        # Intentionally empty to silence BaseHTTPRequestHandler's default stderr logging.
 
 
 def broadcast(data: dict[str, Any]) -> None:

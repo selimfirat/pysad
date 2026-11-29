@@ -455,17 +455,21 @@ def test_run_server(monkeypatch) -> None:
             raise KeyboardInterrupt
 
         def server_close(self) -> None:
-            pass
+            # No-op stub for HTTPServer.server_close in unit test.
+            return
 
         def shutdown(self) -> None:
-            pass
+            # No-op stub for HTTPServer.shutdown in unit test.
+            return
 
     class FakeThread:
         def __init__(self, target=None, args=(), daemon=False) -> None:
-            pass
+            # No-op stub capturing Thread construction in unit test.
+            return
 
         def start(self) -> None:
-            pass
+            # No-op stub avoiding background thread launch in unit test.
+            return
 
     monkeypatch.setattr(server, "HTTPServer", FakeServer)
     monkeypatch.setattr(server.signal, "signal", lambda *a: None)

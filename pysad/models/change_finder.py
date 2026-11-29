@@ -7,6 +7,7 @@ from numpy.typing import NDArray
 
 from pysad.core.base_model import BaseModel
 from pysad.models._sdar import _SDAR
+from pysad.models._sdar import VARIANCE_REGULARIZATION as VARIANCE_REGULARIZATION
 from pysad.utils.validation import _finite_float, _int_at_least, check_univariate
 
 

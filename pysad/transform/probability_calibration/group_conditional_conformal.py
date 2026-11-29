@@ -175,20 +175,19 @@ class GroupConditionalConformalCalibrator(BasePostprocessor):
         if n_out == 0:
             return np.empty(0, dtype=np.float64)
         entry = self._regimes.get(None)
-        if entry is None:
+        if entry is None or len(entry[0]) == 0 or not entry[1]:
             return np.zeros(n_out, dtype=np.float64)
         window, sorted_vals = entry
         n = len(window)
-        if n == 0 or not sorted_vals:
-            return np.zeros(n_out, dtype=np.float64)
         sorted_arr = np.asarray(sorted_vals, dtype=np.float64)
         nan_mask = np.isnan(arr)
         if nan_mask.any():
             safe = np.where(nan_mask, 0.0, arr)
             out = np.searchsorted(sorted_arr, safe, side="left") / n
             out[nan_mask] = 0.0
-            return out
-        return np.searchsorted(sorted_arr, arr, side="left") / n
+        else:
+            out = np.searchsorted(sorted_arr, arr, side="left") / n
+        return out
 
     def fit_transform(self, scores: NDArray[Any]) -> NDArray[Any]:
         """Fits and calibrates a 1-D score batch in ``O(N log W)`` time for the default regime.

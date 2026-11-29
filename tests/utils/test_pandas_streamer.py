@@ -199,6 +199,18 @@ def test_pandas_streamer_unshuffled_memory():
         process.close()
 
 
+def _build_pandas_memory_frame(num_rows: int, data_kind: str) -> pd.DataFrame:
+    df = pd.DataFrame({"a": np.arange(num_rows)})
+    if data_kind == "mixed":
+        df["b"] = np.zeros(num_rows)
+        return df
+    if data_kind in ("nullable", "missing"):
+        df = df.astype("Int64")
+        if data_kind == "missing":
+            df.iloc[-1, 0] = pd.NA
+    return df
+
+
 def _run_pandas_streamer_unshuffled_memory_cases(conn):
     try:
         # Warm up lazy pandas/iterator initialization once before measuring per-case peak memory.
@@ -207,19 +219,9 @@ def _run_pandas_streamer_unshuffled_memory_cases(conn):
         warmup.close()
         for num_rows in (1_000, 200_000):
             for data_kind in ("mixed", "integer", "nullable", "missing"):
-                df = pd.DataFrame({"a": np.arange(num_rows)})
-                if data_kind == "mixed":
-                    df["b"] = np.zeros(num_rows)
-                elif data_kind in ("nullable", "missing"):
-                    df = df.astype("Int64")
-                    if data_kind == "missing":
-                        df.iloc[-1, 0] = pd.NA
-                for label_kind in (None, "series", "frame"):
-                    labels = None
-                    if label_kind == "series":
-                        labels = df["a"]
-                    elif label_kind == "frame":
-                        labels = df
+                df = _build_pandas_memory_frame(num_rows, data_kind)
+                label_map = {None: None, "series": df["a"], "frame": df}
+                for label_kind, labels in label_map.items():
                     _assert_pandas_streamer_unshuffled_memory(
                         df, labels, num_rows, data_kind, label_kind
                     )

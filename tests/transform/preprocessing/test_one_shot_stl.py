@@ -12,6 +12,28 @@ def _series(n, period, seed=0):
     return trend + seasonal + noise, noise
 
 
+def _build_step_system(y, u, m):
+    A = np.zeros((2 * m, 2 * m))
+    rhs = np.zeros(2 * m)
+    for j in range(m):
+        A[2 * j : 2 * j + 2, 2 * j : 2 * j + 2] += [[1.0, 1.0], [1.0, 2.0]]
+        rhs[2 * j : 2 * j + 2] = y[j], y[j] + u[j]
+    return A, rhs
+
+
+def _apply_stl_penalties(A_base, p_row, q_row, m, lam):
+    A_i = A_base.copy()
+    for j in range(1, m):
+        d = np.zeros(2 * m)
+        d[[2 * j - 2, 2 * j]] = -1.0, 1.0
+        A_i += lam * p_row[j] * np.outer(d, d)
+    for j in range(2, m):
+        d = np.zeros(2 * m)
+        d[[2 * j - 4, 2 * j - 2, 2 * j]] = 1.0, -2.0, 1.0
+        A_i += lam * q_row[j] * np.outer(d, d)
+    return A_i
+
+
 def _dense_residuals(y, v, period, lam, num_iterations):
     # Solves Eq. 7 of the paper on all points since the initialization at every step, with the
     # IRLS weights of Eq. 4 and 5, and returns the residual of the newest point of each step.
@@ -23,30 +45,16 @@ def _dense_residuals(y, v, period, lam, num_iterations):
     q = [[] for _ in range(num_iterations)]
     for m in range(1, len(y) + 1):
         u.append(v[(m - 1) % period])
-        A = np.zeros((2 * m, 2 * m))
-        rhs = np.zeros(2 * m)
-        for j in range(m):
-            A[2 * j : 2 * j + 2, 2 * j : 2 * j + 2] += [[1.0, 1.0], [1.0, 2.0]]
-            rhs[2 * j : 2 * j + 2] = y[j], y[j] + u[j]
+        A, rhs = _build_step_system(y, u, m)
         p_new = q_new = 1.0
         for i in range(num_iterations):
             p[i].append(p_new)
             q[i].append(q_new)
-            A_i = A.copy()
-            for j in range(1, m):
-                d = np.zeros(2 * m)
-                d[[2 * j - 2, 2 * j]] = -1.0, 1.0
-                A_i += lam * p[i][j] * np.outer(d, d)
-            for j in range(2, m):
-                d = np.zeros(2 * m)
-                d[[2 * j - 4, 2 * j - 2, 2 * j]] = 1.0, -2.0, 1.0
-                A_i += lam * q[i][j] * np.outer(d, d)
+            A_i = _apply_stl_penalties(A, p[i], q[i], m, lam)
             x = solve(A_i, rhs, assume_a="pos")
             tau = x[::2]
-            if m >= 2:
-                p_new = 0.5 / (abs(tau[-1] - tau[-2]) + 1e-5)
-            if m >= 3:
-                q_new = 0.5 / (abs(tau[-1] - 2 * tau[-2] + tau[-3]) + 1e-5)
+            p_new = 0.5 / (abs(tau[-1] - tau[-2]) + 1e-5) if m >= 2 else p_new
+            q_new = 0.5 / (abs(tau[-1] - 2 * tau[-2] + tau[-3]) + 1e-5) if m >= 3 else q_new
         residuals.append(y[m - 1] - x[-2] - x[-1])
         v[(m - 1) % period] = x[-1]
     return np.array(residuals)

@@ -5,8 +5,8 @@ from __future__ import annotations
 import argparse
 import ast
 import functools
+import importlib.util
 import json
-import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -513,24 +513,19 @@ def tests_plan(base: str) -> dict[str, object]:
     }
 
 
+@functools.lru_cache(maxsize=1)
+def _load_example_outputs_parser():
+    mod_path = ROOT / "docs" / "_example_outputs.py"
+    spec = importlib.util.spec_from_file_location("docs._example_outputs", mod_path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"Could not load {mod_path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.parse_documented_example_outputs
+
+
 def _parse_documented_example_outputs(text: str) -> dict[str, tuple[str, str]]:
-    outputs: dict[str, tuple[str, str]] = {}
-    for section in re.split(r"\n(?=\S[^\n]*\n[-~^]{3,}\n)", text):
-        inc = re.search(
-            r"^\.\.\s+literalinclude::\s+\.\./examples/(example_\w+\.py)", section, re.M
-        )
-        if inc is None:
-            continue
-        match = re.search(
-            r"(It prints:|The script ends with:)\n\n\.\.\s+code-block::\s+text\n\n((?: {3}.+\n?)+)",
-            section,
-        )
-        if match is None:
-            continue
-        mode = "endswith" if match.group(1).startswith("The script") else "exact"
-        expected = "\n".join(line[3:] for line in match.group(2).rstrip("\n").splitlines())
-        outputs[inc.group(1)] = (mode, expected)
-    return outputs
+    return _load_example_outputs_parser()(text)
 
 
 def _notebook_code(path: Path) -> str:

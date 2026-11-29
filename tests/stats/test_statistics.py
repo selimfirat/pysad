@@ -7,17 +7,43 @@ import pytest
 from pysad.statistics import AbsStatistic, MaxMeter, MinMeter, RunningStatistic
 
 
-def test_all_zero_stats():
-    import numpy as np
+def _assert_zero_stat_class(stat_cls, expected_val, num_items: int) -> None:
+    rm_kwargs = {"keep_values": True} if stat_cls in (MaxMeter, MinMeter) else {}
+    stat = stat_cls(**rm_kwargs)
+    abs_stat = AbsStatistic(stat_cls, **rm_kwargs)
+    window_size = 25
+    running_stat = RunningStatistic(stat_cls, window_size=window_size)
+    arr = np.zeros(num_items, dtype=np.float64)
+    prev_value = 0.0
+    for i in range(arr.shape[0]):
+        num = arr[i]
+        stat.update(num)
+        abs_stat.update(num)
+        running_stat.update(num)
+        if i > 1:  # for variance meter.
+            target = i + 1 if expected_val == "count" else expected_val
+            win_target = min(i + 1, window_size) if expected_val == "count" else expected_val
+            assert np.isclose(stat.get(), target)
+            assert np.isclose(abs_stat.get(), target)
+            assert np.isclose(running_stat.get(), win_target)
 
+            stat.remove(num)
+            abs_stat.remove(num)
+            assert np.isclose(stat.get(), prev_value)
+            assert np.isclose(abs_stat.get(), abs(prev_value))
+            stat.update(num)
+            abs_stat.update(num)
+
+        prev_value = stat.get()
+
+
+def test_all_zero_stats():
     from pysad.statistics import (
-        AbsStatistic,
         AverageMeter,
         CountMeter,
         MaxMeter,
         MedianMeter,
         MinMeter,
-        RunningStatistic,
         SumMeter,
         SumSquaresMeter,
         VarianceMeter,
@@ -39,33 +65,7 @@ def test_all_zero_stats():
     }
 
     for stat_cls, val in stat_classes.items():
-        rm_kwargs = {"keep_values": True} if stat_cls in (MaxMeter, MinMeter) else {}
-        stat = stat_cls(**rm_kwargs)
-        abs_stat = AbsStatistic(stat_cls, **rm_kwargs)
-        window_size = 25
-        running_stat = RunningStatistic(stat_cls, window_size=window_size)
-        arr = np.zeros(num_items, dtype=np.float64)
-        prev_value = 0.0
-        for i in range(arr.shape[0]):
-            num = arr[i]
-            stat.update(num)
-            abs_stat.update(num)
-            running_stat.update(num)
-            if i > 1:  # for variance meter.
-                assert np.isclose(stat.get(), val if val != "count" else i + 1)
-                assert np.isclose(abs_stat.get(), val if val != "count" else i + 1)
-                assert np.isclose(
-                    running_stat.get(), val if val != "count" else min(i + 1, window_size)
-                )
-
-                stat.remove(num)
-                abs_stat.remove(num)
-                assert np.isclose(stat.get(), prev_value)
-                assert np.isclose(abs_stat.get(), abs(prev_value))
-                stat.update(num)
-                abs_stat.update(num)
-
-            prev_value = stat.get()
+        _assert_zero_stat_class(stat_cls, val, num_items)
 
 
 def test_stats_with_batch_numpy():

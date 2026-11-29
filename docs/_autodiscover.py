@@ -8,6 +8,8 @@ import inspect
 import re
 from pathlib import Path
 
+from _example_outputs import parse_documented_example_outputs as parse_documented_example_outputs
+
 import pysad.models
 from pysad.utils import Data
 
@@ -81,6 +83,20 @@ def _extract_bibtex_entries(raw: str) -> list[tuple[str, str]]:
     return entries
 
 
+def _extract_bibtex_constant(node: ast.AST) -> str | None:
+    """Return string value if ``node`` assigns ``__bibtex__`` to a constant string."""
+    val: ast.AST | None = None
+    if isinstance(node, ast.Assign):
+        if any(isinstance(t, ast.Name) and t.id == "__bibtex__" for t in node.targets):
+            val = node.value
+    elif isinstance(node, ast.AnnAssign):
+        if isinstance(node.target, ast.Name) and node.target.id == "__bibtex__":
+            val = node.value
+    if isinstance(val, ast.Constant) and isinstance(val.value, str):
+        return val.value
+    return None
+
+
 def _iter_bibtex_Literals(tree: ast.AST) -> list[str]:
     """Extracts module-level and class-level `__bibtex__` string constants from an AST."""
     found: list[str] = []
@@ -89,19 +105,9 @@ def _iter_bibtex_Literals(tree: ast.AST) -> list[str]:
         if isinstance(node, ast.ClassDef):
             nodes_to_scan.extend(node.body)
     for node in nodes_to_scan:
-        if isinstance(node, ast.Assign) and any(
-            isinstance(t, ast.Name) and t.id == "__bibtex__" for t in node.targets
-        ):
-            if isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
-                found.append(node.value.value)
-        elif (
-            isinstance(node, ast.AnnAssign)
-            and isinstance(node.target, ast.Name)
-            and node.target.id == "__bibtex__"
-            and isinstance(node.value, ast.Constant)
-            and isinstance(node.value.value, str)
-        ):
-            found.append(node.value.value)
+        value = _extract_bibtex_constant(node)
+        if value is not None:
+            found.append(value)
     return found
 
 
@@ -130,6 +136,68 @@ def collect_bibtex(root: Path) -> tuple[str, set[str]]:
     return "\n\n".join(ordered) + "\n", set(by_key)
 
 
+def _parse_autosummary_options(
+    lines: list[str], start: int
+) -> tuple[list[str], str | None, list[str], set[str], int]:
+    kept_options: list[str] = []
+    kind: str | None = None
+    tail_names: list[str] = []
+    exclude_names: set[str] = set()
+    i = start
+    while i < len(lines) and re.match(r"^\s+:[A-Za-z0-9_-]+:", lines[i]):
+        opt_match = re.match(r"^\s+:([A-Za-z0-9_-]+):\s*(.*)$", lines[i])
+        if opt_match is None:
+            raise ValueError(f"Invalid autosummary option line: {lines[i]!r}")
+        opt_name, opt_val = opt_match.group(1), opt_match.group(2).strip()
+        if opt_name == "kind":
+            kind = opt_val
+        elif opt_name == "tail":
+            tail_names = [item.strip() for item in opt_val.split(",") if item.strip()]
+        elif opt_name == "exclude":
+            exclude_names.update(item.strip() for item in opt_val.split(",") if item.strip())
+        else:
+            kept_options.append(lines[i])
+        i += 1
+    return kept_options, kind, tail_names, exclude_names, i
+
+
+def _consume_autosummary_body(lines: list[str], start: int) -> tuple[bool, int]:
+    i = start
+    has_explicit_items = False
+    while i < len(lines):
+        stripped = lines[i].strip()
+        if stripped == "":
+            i += 1
+        elif lines[i].startswith("   "):
+            has_explicit_items = True
+            i += 1
+        else:
+            break
+    return has_explicit_items, i
+
+
+def _select_autosummary_exports(
+    module: object,
+    public_exports: list[str],
+    kind: str | None,
+    tail_names: list[str],
+    exclude_names: set[str],
+) -> list[str]:
+    selected = [n for n in public_exports if n not in exclude_names]
+    if kind == "classes":
+        selected = [n for n in selected if inspect.isclass(getattr(module, n))]
+    elif kind == "functions":
+        selected = [n for n in selected if not inspect.isclass(getattr(module, n))]
+    if not tail_names:
+        return selected
+    tail_set = set(tail_names)
+    selected_set = set(selected)
+    return [
+        *(n for n in selected if n not in tail_set),
+        *(n for n in tail_names if n in selected_set),
+    ]
+
+
 def expand_api_autosummary(text: str) -> str:
     """Populates empty `.. autosummary::` directives in an API `.rst` page from `__all__`."""
     mod_match = re.search(r"^\.\.\s+(?:current)?module::\s+(\S+)", text, flags=re.M)
@@ -149,56 +217,17 @@ def expand_api_autosummary(text: str) -> str:
             continue
 
         out.append(lines[i])
-        i += 1
-        kept_options: list[str] = []
-        kind: str | None = None
-        tail_names: list[str] = []
-        exclude_names: set[str] = set()
-        while i < len(lines) and re.match(r"^\s+:[A-Za-z0-9_-]+:", lines[i]):
-            opt_match = re.match(r"^\s+:([A-Za-z0-9_-]+):\s*(.*)$", lines[i])
-            if opt_match is None:
-                raise ValueError(f"Invalid autosummary option line: {lines[i]!r}")
-            opt_name, opt_val = opt_match.group(1), opt_match.group(2).strip()
-            if opt_name == "kind":
-                kind = opt_val
-            elif opt_name == "tail":
-                tail_names = [item.strip() for item in opt_val.split(",") if item.strip()]
-            elif opt_name == "exclude":
-                exclude_names.update(item.strip() for item in opt_val.split(",") if item.strip())
-            else:
-                kept_options.append(lines[i])
-            i += 1
-
+        kept_options, kind, tail_names, exclude_names, i = _parse_autosummary_options(lines, i + 1)
         out.extend(kept_options)
         body_start = i
-        has_explicit_items = False
-        while i < len(lines):
-            stripped = lines[i].strip()
-            if stripped == "":
-                i += 1
-                continue
-            if lines[i].startswith("   "):
-                has_explicit_items = True
-                i += 1
-                continue
-            break
-
+        has_explicit_items, i = _consume_autosummary_body(lines, i)
         if has_explicit_items:
             out.extend(lines[body_start:i])
             continue
 
-        selected = [n for n in public_exports if n not in exclude_names]
-        if kind == "classes":
-            selected = [n for n in selected if inspect.isclass(getattr(module, n))]
-        elif kind == "functions":
-            selected = [n for n in selected if not inspect.isclass(getattr(module, n))]
-        if tail_names:
-            tail_set = set(tail_names)
-            selected = [
-                *(n for n in selected if n not in tail_set),
-                *(n for n in tail_names if n in set(selected)),
-            ]
-
+        selected = _select_autosummary_exports(
+            module, public_exports, kind, tail_names, exclude_names
+        )
         out.append("")
         out.extend(f"   {name}" for name in selected)
         if i < len(lines):
@@ -260,6 +289,16 @@ def expand_detectors_tables(text: str) -> str:
     return text
 
 
+def _extract_citation_keys(doc: str, cite_pattern: re.Pattern[str]) -> list[str]:
+    keys: list[str] = []
+    for group in cite_pattern.findall(doc):
+        for raw_key in group.split(","):
+            key = raw_key.strip()
+            if key and key not in keys:
+                keys.append(key)
+    return keys
+
+
 def expand_detector_catalog(text: str) -> str:
     """Replaces the ``.. detector-catalog-table::`` marker with a list of every detector.
 
@@ -276,17 +315,8 @@ def expand_detector_catalog(text: str) -> str:
         if cls is None or not is_detector_model(name):
             continue
         kind = cls._effective_input_kind()
-        doc = inspect.getdoc(cls) or ""
-        keys: list[str] = []
-        for group in cite_pattern.findall(doc):
-            for key in group.split(","):
-                key = key.strip()
-                if key and key not in keys:
-                    keys.append(key)
-        if keys:
-            citation = ", ".join(f":cite:`{key}`" for key in keys)
-        else:
-            citation = "No paper citation"
+        keys = _extract_citation_keys(inspect.getdoc(cls) or "", cite_pattern)
+        citation = ", ".join(f":cite:`{key}`" for key in keys) if keys else "No paper citation"
         rows.append(
             f"   * - :class:`~pysad.models.{name}`\n     - {citation}\n     - {kind.title()}"
         )
@@ -309,6 +339,48 @@ def _humanize_example_stem(stem: str) -> str:
     return " ".join(words)
 
 
+def _example_start_line(source: str, tree: ast.Module, doc: str | None) -> int:
+    if doc is None or not tree.body:
+        return 1
+    first_stmt = tree.body[0]
+    if not isinstance(first_stmt, ast.Expr) or first_stmt.end_lineno is None:
+        return 1
+    src_lines = source.splitlines()
+    start_line = first_stmt.end_lineno + 1
+    while start_line <= len(src_lines) and not src_lines[start_line - 1].strip():
+        start_line += 1
+    return start_line
+
+
+def _render_example_section(py_path: Path) -> str:
+    source = py_path.read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    doc = ast.get_docstring(tree)
+    start_line = _example_start_line(source, tree, doc)
+
+    if doc and "\n\n" in doc:
+        first, rest = doc.split("\n\n", 1)
+        title = first.strip().rstrip(".")
+        prose = rest.strip()
+    else:
+        title = _humanize_example_stem(py_path.stem)
+        prose = (doc or "").strip()
+
+    underline = "~" * len(title)
+    section_parts = [f"{title}\n{underline}"]
+    if prose:
+        section_parts.append(prose)
+    inc = (
+        f".. literalinclude:: ../examples/{py_path.name}\n"
+        f"   :language: python\n"
+        f"   :caption: examples/{py_path.name}"
+    )
+    if start_line > 1:
+        inc += f"\n   :lines: {start_line}-"
+    section_parts.append(inc)
+    return "\n\n".join(section_parts)
+
+
 def expand_examples_gallery(text: str, root: Path) -> str:
     """Replaces `.. auto-examples::` with sections for any `examples/example_*.py` not yet included."""
     marker = ".. auto-examples::"
@@ -318,91 +390,37 @@ def expand_examples_gallery(text: str, root: Path) -> str:
     included = set(
         re.findall(r"^\.\.\s+literalinclude::\s+\.\./examples/(example_\w+\.py)", text, re.M)
     )
-    blocks: list[str] = []
-    for py_path in sorted((root / "examples").glob("example_*.py")):
-        if py_path.name in included:
-            continue
-        source = py_path.read_text(encoding="utf-8")
-        tree = ast.parse(source)
-        doc = ast.get_docstring(tree)
-        start_line = 1
-        if (
-            doc is not None
-            and tree.body
-            and isinstance(tree.body[0], ast.Expr)
-            and tree.body[0].end_lineno is not None
-        ):
-            src_lines = source.splitlines()
-            start_line = tree.body[0].end_lineno + 1
-            while start_line <= len(src_lines) and not src_lines[start_line - 1].strip():
-                start_line += 1
-
-        if doc and "\n\n" in doc:
-            first, rest = doc.split("\n\n", 1)
-            title = first.strip().rstrip(".")
-            prose = rest.strip()
-        else:
-            title = _humanize_example_stem(py_path.stem)
-            prose = (doc or "").strip()
-
-        underline = "~" * len(title)
-        section_parts = [f"{title}\n{underline}"]
-        if prose:
-            section_parts.append(prose)
-        inc = (
-            f".. literalinclude:: ../examples/{py_path.name}\n"
-            f"   :language: python\n"
-            f"   :caption: examples/{py_path.name}"
-        )
-        if start_line > 1:
-            inc += f"\n   :lines: {start_line}-"
-        section_parts.append(inc)
-        blocks.append("\n\n".join(section_parts))
-
+    blocks = [
+        _render_example_section(py_path)
+        for py_path in sorted((root / "examples").glob("example_*.py"))
+        if py_path.name not in included
+    ]
     if not blocks:
         return text.replace(marker, "")
     gallery = "More examples\n-------------\n\n" + "\n\n".join(blocks)
     return text.replace(marker, gallery)
 
 
-def parse_documented_example_outputs(text: str) -> dict[str, tuple[str, str]]:
-    """Extracts `{example_name: ('exact' | 'endswith', expected_stdout)}` from `docs/examples.rst`."""
-    outputs: dict[str, tuple[str, str]] = {}
-    for section in re.split(r"\n(?=\S[^\n]*\n[-~^]{3,}\n)", text):
-        inc = re.search(
-            r"^\.\.\s+literalinclude::\s+\.\./examples/(example_\w+\.py)", section, re.M
-        )
-        if inc is None:
+def _extract_drift_count(bench_tree: ast.Module) -> int:
+    for node in bench_tree.body:
+        if not isinstance(node, ast.Assign) or len(node.targets) != 1:
             continue
-        match = re.search(
-            r"(It prints:|The script ends with:)\n\n\.\.\s+code-block::\s+text\n\n((?: {3}.+\n?)+)",
-            section,
-        )
-        if match is None:
-            continue
-        mode = "endswith" if match.group(1).startswith("The script") else "exact"
-        expected = "\n".join(line[3:] for line in match.group(2).rstrip("\n").splitlines())
-        outputs[inc.group(1)] = (mode, expected)
-    return outputs
+        target = node.targets[0]
+        if (
+            isinstance(target, ast.Name)
+            and target.id == "DRIFT"
+            and isinstance(node.value, ast.Dict)
+        ):
+            return len(node.value.keys)
+    return 0
 
 
 def doc_counts(root: Path) -> dict[str, int]:
     """Computes live counts exposed as reStructuredText substitutions across the docs."""
     num_detectors = sum(1 for name in pysad.models.__all__ if is_detector_model(name))
-    num_drift = 0
     bench_tree = ast.parse((root / "benchmarks" / "benchmark.py").read_text(encoding="utf-8"))
-    for node in bench_tree.body:
-        if (
-            isinstance(node, ast.Assign)
-            and len(node.targets) == 1
-            and isinstance(node.targets[0], ast.Name)
-            and node.targets[0].id == "DRIFT"
-            and isinstance(node.value, ast.Dict)
-        ):
-            num_drift = len(node.value.keys)
-            break
     return {
         "num_datasets": len(Data.datasets()),
         "num_detectors": num_detectors,
-        "num_drift_streams": num_drift,
+        "num_drift_streams": _extract_drift_count(bench_tree),
     }

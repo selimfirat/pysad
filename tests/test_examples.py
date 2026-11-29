@@ -42,25 +42,57 @@ DOCUMENTED_OUTPUTS = parse_documented_example_outputs(
 _NUMBER_RE = re.compile(r"(?<!\w)-?\d+(?:\.\d+)?", re.ASCII)
 
 
-def _example_pysad_files(code: str) -> set[str]:
-    """Returns the repository-relative pysad source files transitively imported by `code`."""
+def _from_import_pysad_modules(node: ast.ImportFrom) -> list[str]:
+    if not node.module or not node.module.startswith("pysad"):
+        return []
+    mod = importlib.import_module(node.module)
+    modules: list[str] = []
+    for alias in node.names:
+        obj = getattr(mod, alias.name, mod)
+        mod_name = obj.__name__ if isinstance(obj, ModuleType) else getattr(obj, "__module__", "")
+        if isinstance(mod_name, str) and mod_name.startswith("pysad"):
+            modules.append(mod_name)
+    return modules
+
+
+def _collect_code_pysad_modules(code: str) -> list[str]:
     todo: list[str] = []
     for node in ast.walk(ast.parse(code)):
-        if isinstance(node, ast.ImportFrom) and node.module and node.module.startswith("pysad"):
-            mod = importlib.import_module(node.module)
-            for alias in node.names:
-                obj = getattr(mod, alias.name, mod)
-                mod_name = (
-                    obj.__name__ if isinstance(obj, ModuleType) else getattr(obj, "__module__", "")
-                )
-                if isinstance(mod_name, str) and mod_name.startswith("pysad"):
-                    todo.append(mod_name)
+        if isinstance(node, ast.ImportFrom):
+            todo.extend(_from_import_pysad_modules(node))
         elif isinstance(node, ast.Import):
             for alias in node.names:
                 if alias.name.startswith("pysad"):
                     importlib.import_module(alias.name)
                     todo.append(alias.name)
+    return todo
 
+
+def _transitive_module_pysad_deps(module: ModuleType) -> list[str]:
+    deps: list[str] = []
+    for value in vars(module).values():
+        name = value.__name__ if isinstance(value, ModuleType) else getattr(value, "__module__", "")
+        if isinstance(name, str) and name.split(".")[0] == "pysad":
+            deps.append(name)
+    if module.__file__ is None:
+        return deps
+    for node in ast.walk(ast.parse(Path(module.__file__).read_text(encoding="utf-8"))):
+        if not isinstance(node, ast.ImportFrom):
+            continue
+        target = sys.modules.get(node.module)
+        if (
+            target is not None
+            and target.__name__.split(".")[0] == "pysad"
+            and target.__file__ is not None
+            and not target.__file__.endswith("__init__.py")
+        ):
+            deps.append(target.__name__)
+    return deps
+
+
+def _example_pysad_files(code: str) -> set[str]:
+    """Returns the repository-relative pysad source files transitively imported by `code`."""
+    todo = _collect_code_pysad_modules(code)
     files: set[str] = set()
     pysad_root = Path(pysad.__file__).parents[1]
     while todo:
@@ -71,25 +103,8 @@ def _example_pysad_files(code: str) -> set[str]:
         if path in files:
             continue
         files.add(path)
-        if path.endswith("/__init__.py"):
-            continue
-        for value in vars(module).values():
-            name = (
-                value.__name__
-                if isinstance(value, ModuleType)
-                else getattr(value, "__module__", "")
-            )
-            if isinstance(name, str) and name.split(".")[0] == "pysad":
-                todo.append(name)
-        for node in ast.walk(ast.parse(Path(module.__file__).read_text(encoding="utf-8"))):
-            target = sys.modules.get(node.module) if isinstance(node, ast.ImportFrom) else None
-            if (
-                target is not None
-                and target.__name__.split(".")[0] == "pysad"
-                and target.__file__ is not None
-                and not target.__file__.endswith("__init__.py")
-            ):
-                todo.append(target.__name__)
+        if not path.endswith("/__init__.py"):
+            todo.extend(_transitive_module_pysad_deps(module))
     return files
 
 

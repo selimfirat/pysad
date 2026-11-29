@@ -113,52 +113,73 @@ def _parse_shard_spec(spec: str) -> tuple[int, int]:
     return shard_idx, shard_total
 
 
+def _should_keep_item(
+    item: pytest.Item,
+    changed: set[str],
+    active_models: set[str],
+    inits_changed: bool,
+    file_cache: dict[str, bool],
+) -> bool:
+    try:
+        rel_path = item.path.resolve().relative_to(ROOT).as_posix()
+    except ValueError:
+        return True
+    selected = file_cache.get(rel_path)
+    if selected is None:
+        selected = _is_test_file_selected(rel_path, changed, active_models)
+        file_cache[rel_path] = selected
+    if not selected:
+        return False
+    is_unchanged_contract = (
+        rel_path in _CONTRACT_FILES and rel_path not in changed and not inits_changed
+    )
+    if is_unchanged_contract and not _contract_item_selected(item, changed):
+        return False
+    return True
+
+
+def _filter_items_since_base(
+    items: list[pytest.Item], base: str, deselected: list[pytest.Item]
+) -> list[pytest.Item]:
+    changed = _changed_files_since(base)
+    if (_GLOBAL_TRIGGERS & changed) or _deps_changed_since(base):
+        return items
+    active_models = active_model_names()
+    inits_changed = any(f.endswith("/__init__.py") for f in changed)
+    file_cache: dict[str, bool] = {}
+    kept: list[pytest.Item] = []
+    for item in items:
+        if _should_keep_item(item, changed, active_models, inits_changed, file_cache):
+            kept.append(item)
+        else:
+            deselected.append(item)
+    return kept
+
+
+def _apply_item_sharding(
+    items: list[pytest.Item], shard_spec: str, deselected: list[pytest.Item]
+) -> list[pytest.Item]:
+    shard_idx, shard_total = _parse_shard_spec(shard_spec)
+    sharded: list[pytest.Item] = []
+    for idx, item in enumerate(items):
+        if idx % shard_total == shard_idx:
+            sharded.append(item)
+        else:
+            deselected.append(item)
+    return sharded
+
+
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
     """Filter unaffected tests/contract cases and optionally shard items cleanly."""
     base = os.environ.get("PYSAD_TESTS_SINCE")
     deselected: list[pytest.Item] = []
 
     if base:
-        changed = _changed_files_since(base)
-        if not ((_GLOBAL_TRIGGERS & changed) or _deps_changed_since(base)):
-            active_models = active_model_names()
-            inits_changed = any(f.endswith("/__init__.py") for f in changed)
-            file_cache: dict[str, bool] = {}
-            kept: list[pytest.Item] = []
-            for item in items:
-                try:
-                    rel_path = item.path.resolve().relative_to(ROOT).as_posix()
-                except ValueError:
-                    kept.append(item)
-                    continue
-                selected = file_cache.get(rel_path)
-                if selected is None:
-                    selected = _is_test_file_selected(rel_path, changed, active_models)
-                    file_cache[rel_path] = selected
-                if not selected:
-                    deselected.append(item)
-                    continue
-                if (
-                    rel_path in _CONTRACT_FILES
-                    and rel_path not in changed
-                    and not inits_changed
-                    and not _contract_item_selected(item, changed)
-                ):
-                    deselected.append(item)
-                    continue
-                kept.append(item)
-            items[:] = kept
+        items[:] = _filter_items_since_base(items, base, deselected)
 
     shard_spec = os.environ.get("PYSAD_TEST_SHARD", "").strip()
     if shard_spec:
-        shard_idx, shard_total = _parse_shard_spec(shard_spec)
-        sharded: list[pytest.Item] = []
-        for idx, item in enumerate(items):
-            if idx % shard_total == shard_idx:
-                sharded.append(item)
-            else:
-                deselected.append(item)
-        items[:] = sharded
+        items[:] = _apply_item_sharding(items, shard_spec, deselected)
 
     if deselected:
         config.hook.pytest_deselected(items=deselected)

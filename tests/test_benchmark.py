@@ -720,7 +720,7 @@ def test_base_cache_dir_and_compare_dirs(tmp_path, monkeypatch, capsys):
     calls = []
 
     def fake_run(job):
-        ds, det, seed, points, ci = job
+        ds, det, seed, _, _ = job
         calls.append(det)
         return {
             "dataset": ds,
@@ -739,6 +739,7 @@ def test_base_cache_dir_and_compare_dirs(tmp_path, monkeypatch, capsys):
 
     class DummyExecutor:
         def __init__(self, *args, **kwargs):
+            # Ignore executor pool arguments in synchronous test stub.
             pass
 
         def __enter__(self):

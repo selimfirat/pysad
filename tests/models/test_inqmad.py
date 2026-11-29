@@ -589,7 +589,7 @@ def test_inqmad_measure_resizes_psi_buffer():
     original_psi_buf = model._psi_buf
     assert original_psi_buf.shape[0] == 8
     # _measure should not recreate it for same dimension
-    psi, _ = model._measure(np.array([0.5, 0.5, 0.5]))
+    _, _ = model._measure(np.array([0.5, 0.5, 0.5]))
     assert model._psi_buf is original_psi_buf
 
 
@@ -605,7 +605,7 @@ def test_inqmad_measure_resizes_psi_buffer_on_dim_change():
     model._rho = np.eye(16)  # Match new dimension
     model.feature_min = np.zeros(3)
     model.feature_range = np.ones(3)
-    psi, _ = model._measure(np.array([0.5, 0.5, 0.5]))
+    _, _ = model._measure(np.array([0.5, 0.5, 0.5]))
     assert model._psi_buf.shape[0] == 16
     assert model._psi_buf is not original_psi_buf
 
@@ -630,7 +630,7 @@ def test_inqmad_measure_resizes_proj_buf():
     model._num_states = 600
     model._states_buf = np.empty((600, 1024))
     model._weights_buf = np.ones(600)
-    psi, _ = model._measure(np.array([0.5, 0.5, 0.5]))
+    _, _ = model._measure(np.array([0.5, 0.5, 0.5]))
     # _proj_buf should be resized to at least 600
     assert model._proj_buf.shape[0] >= 600
 

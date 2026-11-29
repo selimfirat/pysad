@@ -255,9 +255,6 @@ class _ScalarRingBufferMachine(RuleBasedStateMachine):
         oldest_buf = self.buf.oldest()
         if len(self.ref) == 0:
             assert oldest_buf is None
-        elif len(self.ref) < self.window_size:
-            expected = float(self.ref[0])
-            assert oldest_buf == expected
         else:
             expected = float(self.ref[0])
             assert oldest_buf == expected

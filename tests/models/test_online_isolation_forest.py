@@ -474,7 +474,7 @@ def test_online_isolation_tree_maybe_split_leaf_on_root():
     tree.depth_limit = 0.5
     # Now call _maybe_split_leaf on the root (parent=None)
     # The root has data_size=2 >= threshold=1, so it should split
-    selected, changed, leaf = tree._maybe_split_leaf(
+    _, changed, leaf = tree._maybe_split_leaf(
         root, parent=None, child_idx=0, rng=np.random.RandomState(1)
     )
     assert changed is True
@@ -611,7 +611,7 @@ def test_online_isolation_forest_non_binary_tree_learn_and_score():
     tree.root = root
     tree.data_size = 4
     tree.depth_limit = 2.0
-    selected, changed, leaf = tree._learn_path(np.array([1.5, 1.5]), np.random.RandomState(1))
+    selected, _, _ = tree._learn_path(np.array([1.5, 1.5]), np.random.RandomState(1))
     assert selected is True
 
     # Test non-binary _refresh_bounds
@@ -625,7 +625,7 @@ def test_online_isolation_forest_non_binary_tree_learn_and_score():
     assert score >= 0.0
 
     # Test non-binary _unlearn
-    changed, leaf = tree.unlearn_one(np.array([0.0, 0.0]), np.random.RandomState(0), selected=True)
+    changed, _ = tree.unlearn_one(np.array([0.0, 0.0]), np.random.RandomState(0), selected=True)
     assert isinstance(changed, bool)
 
     # Test non-binary score_partial through OnlineIsolationForest

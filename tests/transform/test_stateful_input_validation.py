@@ -165,7 +165,7 @@ def _num_detectors_for(name: str) -> int:
 def _output_shape(name: str, num_features: int) -> tuple:
     """Return the expected output shape for a transformer."""
     if name == "ShingleTransformer":
-        return (num_features * 3,)  # shingle_size=3
+        return (num_features * 3,)  # shingle size of 3
     if name in ("SeasonalTrendDecomposer", "OneShotSTL", "ModifiedSTLResidualTransformer"):
         return (1,)
     if name == "DrainLogParser":
@@ -196,9 +196,9 @@ def _poorly_validated(name: str) -> bool:
 def _initialization_length(name: str) -> int:
     """Return the number of points before transformer produces finite outputs."""
     if name == "OneShotSTL":
-        return 15  # num_init_periods * period = 3 * 5
+        return 15  # 3 init periods of length 5
     if name == "ModifiedSTLResidualTransformer":
-        return 11  # 2 * period + 1 = 11
+        return 11  # 2 * period + 1 warmup steps
     return 0
 
 

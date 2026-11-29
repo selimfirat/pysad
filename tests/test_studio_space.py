@@ -151,7 +151,7 @@ def test_studio_gradio_app_builds_and_evaluates_if_installed():
 
     demo = app.build_demo()
     assert demo is not None
-    status, rows, fig, code = app.evaluate_comparison(
+    _, rows, fig, code = app.evaluate_comparison(
         stream_name=engine.STREAM_SYNTHETIC,
         csv_file=None,
         num_points=300,

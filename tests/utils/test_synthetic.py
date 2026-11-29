@@ -29,7 +29,7 @@ def test_generate_stream_random_state():
 
     X1, y1 = generate_stream(random_state=0)
     X2, y2 = generate_stream(random_state=0)
-    X3, y3 = generate_stream(random_state=1)
+    _, y3 = generate_stream(random_state=1)
 
     np.testing.assert_array_equal(X1, X2)
     np.testing.assert_array_equal(y1, y2)

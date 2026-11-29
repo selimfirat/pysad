@@ -402,11 +402,9 @@ def _build_detector(
     kind = cls._effective_input_kind()
     if kind == "edge" and X.shape[1] < 2:
         raise ValueError(f"{name} requires 2-column [src, dst] edge inputs.")
-    feat_idx = (
-        (0 if X.shape[1] == 1 else primary_feature_idx)
-        if kind in ("univariate", "timestamped")
-        else None
-    )
+    feat_idx: int | None = None
+    if kind in ("univariate", "timestamped"):
+        feat_idx = 0 if X.shape[1] == 1 else primary_feature_idx
 
     prefix = X[: max(10, warmup)]
     prefix_1d = prefix[:, feat_idx : feat_idx + 1] if feat_idx is not None else prefix
@@ -778,7 +776,8 @@ def run_drift_experiment(
 
     warmup = 150
     m_static, m_adapt = AUROCMetric(), AUROCMetric()
-    assert stream.y is not None
+    if stream.y is None:
+        raise ValueError("Drift experiment stream must include ground-truth labels.")
     m_static.update_batch(stream.y[warmup:], static_scores[warmup:])
     m_adapt.update_batch(stream.y[warmup:], adaptive_scores[warmup:])
 

@@ -624,13 +624,13 @@ class SSEHandler(SimpleHTTPRequestHandler):
                     ).result(timeout=1.5)
                     self.wfile.write(f"data: {json.dumps(data)}\n\n".encode())
                     self.wfile.flush()
-                except (TimeoutError, Exception):
+                except Exception:
                     # Send heartbeat
                     self.wfile.write(b": heartbeat\n\n")
                     self.wfile.flush()
                     continue
 
-        except (ConnectionError, BrokenPipeError, OSError):
+        except OSError:
             pass
         finally:
             STATE.clients.discard(queue)

@@ -144,8 +144,6 @@ def _has_constant_warmup(name: str, params: dict[str, Any]) -> bool:
 
 def _warmup_score(name: str, params: dict[str, Any] | None = None) -> float:
     """Expected score during warmup period for a model with constant warmup."""
-    if name in ("PredictiveAnomalyDetector", "ForecastingAnomalyDetector"):
-        return 0.0
     return 0.0
 
 

@@ -17,6 +17,9 @@ from numpy.typing import NDArray
 from pysad.utils import ArrayStreamer, Data, generate_stream
 from pysad.utils._naming import calibrator_alias, snake_case
 
+_MODELS_MODULE = "pysad.models"
+_CALIBRATORS_MODULE = "pysad.transform.probability_calibration"
+
 # ANSI escape codes
 CSI = "\x1b["
 RESET = f"{CSI}0m"
@@ -806,20 +809,20 @@ def compute_feature_bounds(
 
 def _discover_detector_classes() -> dict[str, tuple[str, str]]:
     """Return a lookup map from normalized detector keys to `(module, class_name)`."""
-    models_mod = importlib.import_module("pysad.models")
+    models_mod = importlib.import_module(_MODELS_MODULE)
     mapping: dict[str, tuple[str, str]] = {}
     for class_name in getattr(models_mod, "__all__", ()):
         cls = getattr(models_mod, class_name, None)
         if cls is None or not getattr(cls, "_is_detector", True):
             continue
-        mapping.setdefault(class_name.lower(), ("pysad.models", class_name))
-        mapping.setdefault(snake_case(class_name), ("pysad.models", class_name))
+        mapping.setdefault(class_name.lower(), (_MODELS_MODULE, class_name))
+        mapping.setdefault(snake_case(class_name), (_MODELS_MODULE, class_name))
     return mapping
 
 
 def available_detectors() -> list[str]:
     """Return class names of all streaming detectors in `pysad.models.__all__`."""
-    models_mod = importlib.import_module("pysad.models")
+    models_mod = importlib.import_module(_MODELS_MODULE)
     return [
         name
         for name in getattr(models_mod, "__all__", ())
@@ -942,13 +945,13 @@ def detector_needs_bounds(name: str) -> bool:
 
 def available_calibrators() -> list[str]:
     """Return class names of all probability calibrators exported by PySAD."""
-    module = importlib.import_module("pysad.transform.probability_calibration")
+    module = importlib.import_module(_CALIBRATORS_MODULE)
     return list(getattr(module, "__all__", ()))
 
 
 def _calibrator_lookup() -> dict[str, str]:
     """Map every accepted calibrator key (class name, snake_case, short alias) to its class name."""
-    module = importlib.import_module("pysad.transform.probability_calibration")
+    module = importlib.import_module(_CALIBRATORS_MODULE)
     lookup: dict[str, str] = {}
     for cls_name in getattr(module, "__all__", ()):
         for key in (calibrator_alias(cls_name), cls_name.lower(), snake_case(cls_name)):
@@ -966,7 +969,7 @@ def calibrator_class(name: str) -> Any:
             f"Unknown calibrator: {name}. "
             f"Available: {sorted(calibrator_alias(c) for c in available_calibrators())}"
         )
-    module = importlib.import_module("pysad.transform.probability_calibration")
+    module = importlib.import_module(_CALIBRATORS_MODULE)
     return getattr(module, class_name)
 
 

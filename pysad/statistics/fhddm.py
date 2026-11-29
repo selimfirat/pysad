@@ -5,6 +5,8 @@ from collections import deque
 
 from pysad.core.base_statistic import BaseStatistic
 
+_DELTA_RANGE_ERROR = "delta must be in (0, 1)."
+
 
 def _hoeffding_bound(window_size: int, delta: float) -> float:
     """Returns the Hoeffding bound for a window of binary values.
@@ -119,7 +121,7 @@ class FHDDMMeter(BaseStatistic):
         if window_size < 1:
             raise ValueError("window_size must be a positive integer.")
         if not 0.0 < delta < 1.0:
-            raise ValueError("delta must be in (0, 1).")
+            raise ValueError(_DELTA_RANGE_ERROR)
 
         self.window_size = window_size
         self.delta = delta
@@ -248,7 +250,7 @@ class FHDDMSMeter(BaseStatistic):
         if long_window_size <= short_window_size:
             raise ValueError("long_window_size must be larger than short_window_size.")
         if not 0.0 < delta < 1.0:
-            raise ValueError("delta must be in (0, 1).")
+            raise ValueError(_DELTA_RANGE_ERROR)
 
         self.short_window_size = short_window_size
         self.long_window_size = long_window_size
@@ -398,7 +400,7 @@ class FHDDMSAddMeter(BaseStatistic):
         if stack_size < 1:
             raise ValueError("stack_size must be a positive integer.")
         if not 0.0 < delta < 1.0:
-            raise ValueError("delta must be in (0, 1).")
+            raise ValueError(_DELTA_RANGE_ERROR)
 
         self.short_window_size = short_window_size
         self.stack_size = stack_size

@@ -295,7 +295,7 @@ class _HSChains:
         self.fs: NDArray[np.intp] = np.empty((n_chains, depth), dtype=np.intp)
         self.rand_arr: NDArray[np.float64] = np.empty((n_chains, k))
         for c in range(n_chains):
-            self.fs[c] = [rng.randint(0, k) for d in range(depth)]
+            self.fs[c] = [rng.randint(0, k) for _ in range(depth)]
             self.rand_arr[c] = rng.rand(k)
 
         self.set_deltamax(deltamax)

@@ -178,7 +178,7 @@ def plot_streaming_ribbon(
         cal.fit_partial(float(s))
 
     # Determine alerts where scores exceed the threshold.
-    alerts = np.where(scores > thresholds)[0]
+    alerts = np.nonzero(scores > thresholds)[0]
 
     # Prepare lower bound for the ribbon.
     lower: NDArray[np.float64] | None

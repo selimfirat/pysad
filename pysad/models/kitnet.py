@@ -19,7 +19,9 @@ class _CorClust:
         self.c: NDArray[np.float64] = np.zeros(num_features, dtype=np.float64)
         self.c_r: NDArray[np.float64] = np.zeros(num_features, dtype=np.float64)
         self.c_rs: NDArray[np.float64] = np.zeros(num_features, dtype=np.float64)
-        self.C: NDArray[np.float64] = np.zeros((num_features, num_features), dtype=np.float64)
+        self.corr_matrix: NDArray[np.float64] = np.zeros(
+            (num_features, num_features), dtype=np.float64
+        )
         self.n_updates = 0
 
     def update(self, x: NDArray[np.float64]) -> None:
@@ -28,13 +30,13 @@ class _CorClust:
         c_rt = x - self.c / self.n_updates
         self.c_r += c_rt
         self.c_rs += c_rt**2
-        self.C += np.outer(c_rt, c_rt)
+        self.corr_matrix += np.outer(c_rt, c_rt)
 
     def corr_dist(self) -> NDArray[np.float64]:
         c_rs_sqrt = np.sqrt(self.c_rs)
         denom = np.outer(c_rs_sqrt, c_rs_sqrt)
         denom[denom == 0.0] = 1e-100
-        dist: NDArray[np.float64] = 1.0 - self.C / denom
+        dist: NDArray[np.float64] = 1.0 - self.corr_matrix / denom
         dist[dist < 0.0] = 0.0
         return dist
 

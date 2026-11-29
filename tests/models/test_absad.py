@@ -95,7 +95,7 @@ def test_calculate_feature_relevance_fallback() -> None:
     # Point at the center of the reference set
     x = np.zeros(3)
 
-    relevance, selected = _calculate_feature_relevance(ref_set, x, theta=0.4)
+    _, selected = _calculate_feature_relevance(ref_set, x, theta=0.4)
     assert len(selected) == 3
     assert np.array_equal(selected, np.arange(3))
 

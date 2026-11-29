@@ -34,6 +34,7 @@ class Response(io.BytesIO):
         return self
 
     def __exit__(self, *args):
+        # Nothing to clean up for in-memory mock response.
         pass
 
 
@@ -213,14 +214,14 @@ def test_get_data_download_and_cache(tmp_path, monkeypatch):
     assert not target_file.exists()
 
     # First call: downloads
-    X, y = data.get_data("cardio.mat")
+    X, _ = data.get_data("cardio.mat")
     assert download_count == 1
     assert target_file.exists()
     assert target_file.read_bytes() == b"MATLAB dummy content"
     assert X.shape == (10, 4)
 
     # Second call: reads from cache without re-downloading
-    X2, y2 = data.get_data("cardio.mat")
+    X2, _ = data.get_data("cardio.mat")
     assert download_count == 1
     assert X2.shape == (10, 4)
 
@@ -924,7 +925,7 @@ def _load_ucr_series(monkeypatch, data_file: str, data_base_path: str) -> tuple:
 
     # Monkeypatch following the existing test pattern
     def urlopen(req, timeout):
-        return type("R", (), {"read": lambda self, *a: content, "headers": {}}())()
+        return type("R", (), {"read": lambda self, *a: content, "headers": {}})()
 
     monkeypatch.setattr("urllib.request.urlopen", urlopen)
     monkeypatch.setattr(pysad.utils.data, "_UCR_CHECKSUM", hashlib.sha256(content).hexdigest())
@@ -952,7 +953,6 @@ def _load_smd_stream(monkeypatch, data_file: str, data_base_path: str) -> tuple:
         f.write("0.1,0.2\n0.3,0.4\n0.5,0.6\n")
 
     # Labels file (matching the data file name)
-    "smd/labels/" + data_file
     labels_path = os.path.join(smd_dir, "labels", data_file)
     os.makedirs(os.path.dirname(labels_path), exist_ok=True)
     with open(labels_path, "w") as f:
@@ -1343,9 +1343,7 @@ def test_smd_streaming_get_stream_shuffles_scales_and_limits(tmp_path, monkeypat
     assert set(ys).issubset({0, 1})
 
     # Test scale=True scales features to [0, 1]
-    Xs_scaled, ys_scaled = data.get_stream(
-        "smd/machine-1-1.txt", random_state=1, max_points=3, scale=True
-    )
+    Xs_scaled, _ = data.get_stream("smd/machine-1-1.txt", random_state=1, max_points=3, scale=True)
     assert Xs_scaled.shape == (3, 2)
     # First feature: original values [0, 2, 4, 6, 8] -> shuffled subset scaled to [0, 1]
     # Second feature: original values [10, 20, 30, 40, 50] -> shuffled subset scaled to [0, 1]
@@ -1403,7 +1401,7 @@ def test_smap_streaming_get_stream_shuffles_scales_and_limits(tmp_path, monkeypa
     assert set(ys).issubset({0, 1})
 
     # Test scale=True scales features to [0, 1]
-    Xs_scaled, ys_scaled = data.get_stream("smap/P-1.npy", random_state=1, max_points=4, scale=True)
+    Xs_scaled, _ = data.get_stream("smap/P-1.npy", random_state=1, max_points=4, scale=True)
     assert Xs_scaled.shape == (4, 2)
     assert np.all(Xs_scaled >= 0.0) and np.all(Xs_scaled <= 1.0), (
         "Scaled features must be in [0, 1]"
@@ -1452,7 +1450,7 @@ def test_msl_streaming_get_stream_shuffles_scales_and_limits(tmp_path, monkeypat
     assert set(ys).issubset({0, 1})
 
     # Test scale=True scales features to [0, 1]
-    Xs_scaled, ys_scaled = data.get_stream("msl/M-1.npy", random_state=1, max_points=3, scale=True)
+    Xs_scaled, _ = data.get_stream("msl/M-1.npy", random_state=1, max_points=3, scale=True)
     assert Xs_scaled.shape == (3, 3)
     assert np.all(Xs_scaled >= 0.0) and np.all(Xs_scaled <= 1.0), (
         "Scaled features must be in [0, 1]"
@@ -1493,21 +1491,21 @@ def test_smd_smap_msl_streaming_anomaly_rate_preserved(tmp_path, monkeypatch):
     data = Data(data_base_path=str(tmp_path))
 
     # SMD: 2 anomalies out of 4 = 0.5
-    X_smd, y_smd = data.get_data("smd/machine-1-1.txt")
+    _, y_smd = data.get_data("smd/machine-1-1.txt")
     smd_anomaly_rate = float(np.mean(y_smd))
     stream_smd = list(data.get_iterator("smd/machine-1-1.txt", shuffle=False))
     y_stream_smd = np.array([y for _, y in stream_smd])
     assert float(np.mean(y_stream_smd)) == smd_anomaly_rate
 
     # SMAP: 3 anomalies out of 10 = 0.3
-    X_smap, y_smap = data.get_data("smap/P-1.npy")
+    _, y_smap = data.get_data("smap/P-1.npy")
     smap_anomaly_rate = float(np.mean(y_smap))
     stream_smap = list(data.get_iterator("smap/P-1.npy", shuffle=False))
     y_stream_smap = np.array([y for _, y in stream_smap])
     assert float(np.mean(y_stream_smap)) == smap_anomaly_rate
 
     # MSL: 2 anomalies out of 5 = 0.4
-    X_msl, y_msl = data.get_data("msl/M-1.npy")
+    _, y_msl = data.get_data("msl/M-1.npy")
     msl_anomaly_rate = float(np.mean(y_msl))
     stream_msl = list(data.get_iterator("msl/M-1.npy", shuffle=False))
     y_stream_msl = np.array([y for _, y in stream_msl])

@@ -163,7 +163,7 @@ class KNNCAD(BaseModel):
 
         new_score = self._ncm(new_item, sigma)
 
-        return 1.0 * len(np.where(np.array(scores) < new_score)[0]) / len(scores), new_score
+        return 1.0 * len(np.nonzero(np.array(scores) < new_score)[0]) / len(scores), new_score
 
     def fit_partial(self, X: NDArray[np.float64], y: int | None = None) -> KNNCAD:
         """Updates the model with the next instance. Note that this model is univariate.

@@ -39,7 +39,7 @@ EXAMPLES_EXECUTION_ORDER = [e for e in _SLOW_EXAMPLES if e in EXAMPLES] + [
 DOCUMENTED_OUTPUTS = parse_documented_example_outputs(
     (ROOT / "docs" / "examples.rst").read_text(encoding="utf-8")
 )
-_NUMBER_RE = re.compile(r"(?<![A-Za-z0-9_])-?\d+(?:\.\d+)?")
+_NUMBER_RE = re.compile(r"(?<!\w)-?\d+(?:\.\d+)?", re.ASCII)
 
 
 def _example_pysad_files(code: str) -> set[str]:

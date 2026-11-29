@@ -96,11 +96,12 @@ class FunctionTransformer(BaseTransformer):
     ) -> NDArray[np.float64]:
         rows = [transform_fn(xi) for xi in X]
         if not rows:
-            width = (
-                self.output_dims
-                if self.output_dims > 0
-                else (X.shape[1] if isinstance(X, np.ndarray) and X.ndim >= 2 else 0)
-            )
+            if self.output_dims > 0:
+                width = self.output_dims
+            elif isinstance(X, np.ndarray) and X.ndim >= 2:
+                width = X.shape[1]
+            else:
+                width = 0
             return np.empty((0, width), dtype=np.float64)
         return np.stack(rows, axis=0)
 

@@ -302,7 +302,7 @@ class StreamKMPlusPlus(BaseModel):
         Returns:
             np.float64 array of shape (num_centers, num_features): The centers, with num_centers the smaller of `num_clusters` and the number of points.
         """
-        num_points, num_features = points.shape
+        num_points = points.shape[0]
         num_centers = min(self.num_clusters, num_points)
         centers = np.repeat(points[:1], num_centers, axis=0)
         sq_norms = (points**2).sum(axis=1)

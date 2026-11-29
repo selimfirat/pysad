@@ -65,10 +65,7 @@ def get_minmax_array(X: NDArray[np.float64]) -> tuple[NDArray[np.float64], NDArr
     Returns:
         tuple[np.ndarray, np.ndarray]: The minimum and the maximum of each feature, each a np.float64 array of shape (num_features,).
     """
-    min = np.min(X, axis=0)
-    max = np.max(X, axis=0)
-
-    return min, max
+    return np.min(X, axis=0), np.max(X, axis=0)
 
 
 def get_minmax_scalar(x: NDArray[np.float64]) -> tuple[float, float]:

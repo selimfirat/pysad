@@ -224,7 +224,7 @@ def _run_pandas_streamer_unshuffled_memory_cases(conn):
                         df, labels, num_rows, data_kind, label_kind
                     )
                     gc.collect()
-    except BaseException as exc:
+    except Exception as exc:
         conn.send(f"{type(exc).__name__}: {exc}")
     else:
         conn.send(None)

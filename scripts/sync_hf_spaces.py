@@ -182,7 +182,9 @@ def _stage_docker_space(name: str, stage_dir: Path, wheel_path: Path) -> Path:
     _copy_shared_data(out / "data")
     wheels_dir = out / "wheels"
     wheels_dir.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(wheel_path, wheels_dir / wheel_path.name)
+    # Pin the wheel under a stable name so the Dockerfile can install it without
+    # a wildcard (scorecard Pinned-Dependencies).
+    shutil.copy2(wheel_path, wheels_dir / "pysad.whl")
     return out
 
 

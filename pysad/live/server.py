@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
+import queue
 import signal
 import threading
 import time
@@ -25,7 +25,7 @@ from .terminal import (
 # Global state for the server
 class ServerState:
     def __init__(self) -> None:
-        self.clients: set[asyncio.Queue[dict[str, Any]]] = set()
+        self.clients: set[queue.Queue[dict[str, Any]]] = set()
         self.running = False
         self.stream_thread: threading.Thread | None = None
         self.detector = None
@@ -593,8 +593,8 @@ class SSEHandler(SimpleHTTPRequestHandler):
         self.end_headers()
 
         # Create a queue for this client
-        queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
-        STATE.clients.add(queue)
+        client_queue: queue.Queue[dict[str, Any]] = queue.Queue()
+        STATE.clients.add(client_queue)
 
         try:
             # Send initial metadata
@@ -619,9 +619,7 @@ class SSEHandler(SimpleHTTPRequestHandler):
             while STATE.running:
                 try:
                     # Wait for data with timeout
-                    data = asyncio.run_coroutine_threadsafe(
-                        asyncio.wait_for(queue.get(), timeout=1.0), asyncio.get_event_loop()
-                    ).result(timeout=1.5)
+                    data = client_queue.get(timeout=1.0)
                     self.wfile.write(f"data: {json.dumps(data)}\n\n".encode())
                     self.wfile.flush()
                 except Exception:
@@ -633,7 +631,7 @@ class SSEHandler(SimpleHTTPRequestHandler):
         except OSError:
             pass
         finally:
-            STATE.clients.discard(queue)
+            STATE.clients.discard(client_queue)
 
     def handle_status(self) -> None:
         """Return current status as JSON."""
@@ -662,10 +660,10 @@ class SSEHandler(SimpleHTTPRequestHandler):
 
 def broadcast(data: dict[str, Any]) -> None:
     """Broadcast data to all connected SSE clients."""
-    for queue in STATE.clients:
+    for client_queue in STATE.clients:
         try:
-            queue.put_nowait(data)
-        except asyncio.QueueFull:
+            client_queue.put_nowait(data)
+        except queue.Full:
             pass
 
 

@@ -2,3 +2,4 @@ mcp==2.3.0
 starlette==1.10.0
 python-multipart==0.0.34
 uvicorn[standard]==0.55.0
+pysad @ git+https://github.com/selimfirat/pysad.git@7da9a49952aec8b689d5d7c25b642d068d25b591

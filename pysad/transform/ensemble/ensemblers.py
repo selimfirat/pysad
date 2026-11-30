@@ -154,10 +154,12 @@ class _BucketScoreEnsembler(PYODScoreEnsembler):
         self, scores: NDArray[np.float64], rng: np.random.RandomState
     ) -> NDArray[np.float64]:
         n_estimators = scores.shape[1]
+        if n_estimators < 4:
+            raise ValueError(f"Dynamic mode requires at least 4 detectors, got {n_estimators}.")
         high = n_estimators // 2
         bucket_scores = np.empty((scores.shape[0], self.n_buckets), dtype=np.float64)
         for b in range(self.n_buckets):
-            size = int(rng.randint(2, high))
+            size = 2 if high <= 2 else int(rng.randint(2, high))
             ind = rng.choice(n_estimators, size=size, replace=False)
             bucket_scores[:, b] = (
                 scores[:, ind].max(axis=1) if self._aom else scores[:, ind].mean(axis=1)

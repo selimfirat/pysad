@@ -170,3 +170,62 @@ def test_bucket_ensemblers_draw_distinct_buckets_with_an_int_seed(ensembler_cls,
     ).transform_partial(scores)
 
     assert from_seed == from_generator
+
+
+@pytest.mark.parametrize(
+    "ensembler_cls",
+    ["AverageOfMaximumScoreEnsembler", "MaximumOfAverageScoreEnsembler"],
+)
+@pytest.mark.parametrize("n_detectors", [2, 3])
+def test_dynamic_bucket_ensemblers_reject_fewer_than_four_detectors(ensembler_cls, n_detectors):
+    """Dynamic mode requires at least 4 detectors and raises a clear ValueError (#1281)."""
+    import numpy as np
+
+    from pysad.transform import ensemble as ensemble_module
+
+    cls = getattr(ensemble_module, ensembler_cls)
+    scores = np.array(BUCKET_SCORES)[:, :n_detectors]
+
+    with pytest.raises(ValueError, match="at least 4 detectors"):
+        cls(n_buckets=2, method="dynamic", random_state=0).fit_transform(scores)
+
+
+@pytest.mark.parametrize(
+    "ensembler_cls",
+    ["AverageOfMaximumScoreEnsembler", "MaximumOfAverageScoreEnsembler"],
+)
+def test_dynamic_bucket_ensemblers_accept_four_detectors(ensembler_cls):
+    """Dynamic mode works with 4 detectors using bucket size 2 (#1281)."""
+    import numpy as np
+
+    from pysad.transform import ensemble as ensemble_module
+
+    cls = getattr(ensemble_module, ensembler_cls)
+    scores = np.array(BUCKET_SCORES)[:, :4]
+
+    combined = cls(n_buckets=2, method="dynamic", random_state=0).fit_transform(scores)
+    assert combined.shape == (len(scores),)
+    assert np.all(combined >= scores.min(axis=1) - 1e-12)
+    assert np.all(combined <= scores.max(axis=1) + 1e-12)
+
+
+@pytest.mark.parametrize(
+    "ensembler_cls",
+    ["AverageOfMaximumScoreEnsembler", "MaximumOfAverageScoreEnsembler"],
+)
+@pytest.mark.parametrize("n_detectors,n_buckets", [(2, 2), (3, 3), (4, 2)])
+def test_static_bucket_ensemblers_unchanged_for_two_to_four_detectors(
+    ensembler_cls, n_detectors, n_buckets
+):
+    """Static mode continues to work for 2, 3, and 4 detectors (#1281)."""
+    import numpy as np
+
+    from pysad.transform import ensemble as ensemble_module
+
+    cls = getattr(ensemble_module, ensembler_cls)
+    scores = np.array(BUCKET_SCORES)[:, :n_detectors]
+
+    combined = cls(n_buckets=n_buckets, method="static", random_state=0).fit_transform(scores)
+    assert combined.shape == (len(scores),)
+    assert np.all(combined >= scores.min(axis=1) - 1e-12)
+    assert np.all(combined <= scores.max(axis=1) + 1e-12)

@@ -138,21 +138,23 @@ class BaseTransformer(ABC):
         self, X: NDArray[Any], transform_partial: Callable[[NDArray[Any]], NDArray[Any]]
     ) -> NDArray[Any]:
         raw_dims = getattr(self, "output_dims", -1)
-        output_dims = (
+        known_dims = (
             raw_dims
             if isinstance(raw_dims, int) and not isinstance(raw_dims, bool) and raw_dims > 0
-            else X.shape[1]
+            else None
         )
-        transformed_X = np.empty((X.shape[0], output_dims), dtype=np.float64)
+
         if isinstance(X, np.ndarray) and X.ndim == 2:
+            output_dims = known_dims if known_dims is not None else X.shape[1]
+            transformed_X = np.empty((X.shape[0], output_dims), dtype=np.float64)
             for i in range(len(X)):
                 transformed_X[i] = transform_partial(X[i])
             return transformed_X
 
-        for i, (xi, _) in enumerate(_iterate(X)):
-            transformed_X[i] = transform_partial(xi)
-
-        return transformed_X
+        rows = [np.asarray(transform_partial(xi), dtype=np.float64) for xi, _ in _iterate(X)]
+        if not rows:
+            return np.empty((0, known_dims if known_dims is not None else 0), dtype=np.float64)
+        return np.vstack(rows)
 
 
 class _TransformerChain(BaseTransformer):

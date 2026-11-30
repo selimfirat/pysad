@@ -227,6 +227,24 @@ def test_base_transformer_fit_method():
     np.testing.assert_array_equal(transformer.fitted_data[1], X[1])
 
 
+@pytest.mark.parametrize("make_input", [list, iter])
+def test_base_transformer_transform_accepts_lists_and_generators(make_input):
+    """transform and fit_transform accept plain lists and one-pass iterables, not only NumPy arrays."""
+    rows = [np.array([1.0, 2.0]), np.array([3.0, 4.0])]
+    expected = np.array([[2.0, 3.0], [4.0, 5.0]])
+
+    np.testing.assert_array_equal(ConcreteTransformer().transform(make_input(rows)), expected)
+    np.testing.assert_array_equal(ConcreteTransformer().fit_transform(make_input(rows)), expected)
+
+
+def test_base_transformer_transform_empty_input_returns_zero_rows():
+    """Empty input gives an array with zero rows."""
+    result = ConcreteTransformer().transform([])
+
+    assert result.shape == (0, 0)
+    assert result.dtype == np.float64
+
+
 @pytest.mark.parametrize(
     "base_cls",
     [BaseModel, BaseMetric, BasePostprocessor, BaseStatistic, BaseStreamer, BaseTransformer],

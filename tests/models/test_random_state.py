@@ -129,6 +129,52 @@ def test_kitnet_autoencoders_share_one_generator():
         assert not np.array_equal(a, b)
 
 
+@pytest.mark.parametrize(
+    ("shingle_size", "time_decay", "expected"),
+    [
+        (
+            1,
+            0.0,
+            [
+                3.297222222222222,
+                0.877104377104377,
+                2.1029761904761903,
+                2.4732142857142856,
+                4.423611111111112,
+                2.0208333333333335,
+            ],
+        ),
+        (
+            3,
+            0.1,
+            [
+                2.8875000000000006,
+                3.9236111111111107,
+                5.116071428571429,
+                3.461904761904762,
+                4.36765873015873,
+                5.854166666666667,
+            ],
+        ),
+    ],
+)
+def test_robust_random_cut_forest_seeded_scores(shingle_size, time_decay, expected):
+    """Cut sampling keeps seeded scores through duplicates and reservoir updates."""
+    from pysad.models import RobustRandomCutForest
+
+    stream = np.random.RandomState(12).normal(size=(80, 3))
+    stream[::5] = stream[0]
+    model = RobustRandomCutForest(
+        num_trees=12,
+        tree_size=16,
+        shingle_size=shingle_size,
+        time_decay=time_decay,
+        random_state=42,
+    )
+
+    np.testing.assert_allclose(model.fit_score(stream)[-6:], expected, rtol=1e-14)
+
+
 def test_robust_random_cut_forest_score_partial_does_not_advance_rng():
     """score_partial must not advance the model's RNG (issue #977)."""
     from pysad.models import RobustRandomCutForest

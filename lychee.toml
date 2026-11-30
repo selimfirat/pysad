@@ -23,5 +23,10 @@ exclude = [
   '^https://doi\.org/10\.46298/',
   '^https://coveralls\.io/',
   '^https://img\.shields\.io/.*',
+  # Autosummary stubs rendered under docs/generated/ are gitignored build
+  # artifacts (.gitignore) and are not published on GitHub, so furo's "View this
+  # page" links to docs/generated/*.rst cannot resolve. Do not fail linkcheck on
+  # them; there is no repository file to point at.
+  '^https://github\.com/selimfirat/pysad/blob/master/docs/generated/',
   '^file://',
 ]

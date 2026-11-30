@@ -180,15 +180,19 @@ See ``examples/prequential_evaluation.ipynb`` in :doc:`../examples` for a comple
 Choose between WindowedMetric and RollingMetric
 -----------------------------------------------
 
-Use :class:`~pysad.evaluation.WindowedMetric` (``pysad/evaluation/windowed_metric.py``) to evaluate
-non-overlapping stream chunks, and :class:`~pysad.evaluation.RollingMetric`
-(``pysad/evaluation/rolling_metric.py``) to track only the most recent pairs:
+Use :class:`~pysad.evaluation.WindowedMetric` to evaluate non-overlapping stream chunks, and
+:class:`~pysad.evaluation.RollingMetric` to track only the most recent pairs:
 
 - ``WindowedMetric`` creates a fresh metric instance after every ``window_size`` instances and
-  averages completed windows that contain both classes (an empty window or no completed valid
-  windows returns ``None``).
-- ``RollingMetric`` keeps a sliding buffer of the most recent ``window_size`` label-score pairs
-  and drops the oldest pair on each update; an empty window returns ``None``.
+  averages completed windows that contain both classes. Before the first window completes, it
+  returns the value of the partial window when that window contains both classes. Set
+  ``ignore_nonempty_last=False`` to also include a partial last window in the average. It returns
+  ``None`` when no window with both classes is available.
+- ``RollingMetric`` keeps a sliding buffer of the most recent ``window_size`` label-score pairs and
+  drops the oldest pair on each update. It returns ``None`` only for an empty window.
+
+Use ``RollingMetric`` to follow recent performance after drift. Use ``WindowedMetric`` for a stable
+average over completed chunks. Both keep ``O(window_size)`` storage and ``O(1)`` updates.
 
 Report a stable result
 ----------------------

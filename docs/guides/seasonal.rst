@@ -59,13 +59,25 @@ Set the parameters
    The number of recent values that the detector uses. It must be greater than ``2 * period``. One or two weeks of data is a good start. The detector gives 0 until the window is full.
 
 ``max_anomalies``
-   The largest fraction of the window that the test looks for as anomalies, 0.1 by default. It must be at most 0.49. The test looks for at least one anomaly. A larger value finds more anomalies and raises more false alerts.
+   The largest fraction of the window that the test looks for as anomalies, 0.1 by default. It must be at most 0.49. The test looks for ``max(1, int(max_anomalies * window_size))`` anomalies, so it always tests at least one. A larger value finds more anomalies and raises more false alerts.
 
 ``direction``
    ``"pos"`` flags only high values, ``"neg"`` only low values, and ``"both"`` both. The default is ``"pos"``.
 
 ``alpha``
    The significance level of the test, which controls its false alert rate. A smaller value raises fewer alerts.
+
+``auto_period``
+   Whether to estimate the period online instead of fixing it. The default is ``False``. When enabled, the detector starts with ``period`` and switches to the period estimated by :class:`pysad.statistics.OnlinePeriodicityMeter` once the meter produces a valid estimate.
+
+``period_window_size``
+   The number of recent values the period meter uses. It defaults to ``window_size`` and must be at least 4.
+
+``min_period``
+   The smallest period the meter accepts. The default is 2.
+
+``max_period``
+   The largest period the meter accepts. It defaults to ``period_window_size // 2`` (the Nyquist limit).
 
 Choose the variant
 ------------------

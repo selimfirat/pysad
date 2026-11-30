@@ -44,6 +44,18 @@ def _copy_shared_data(dest_data: Path) -> None:
 def _build_wheel(out_dir: Path) -> Path:
     """Build the PySAD wheel once into `out_dir` and return its Path."""
     out_dir.mkdir(parents=True, exist_ok=True)
+    # A prior editable install (`pip install -e .`) leaves a source-tree
+    # `pysad.egg-info/` (with `PKG-INFO`). `uv build` re-runs `egg_info` and
+    # rewrites `PKG-INFO` via a temp file + os.replace; on Windows overwriting
+    # an existing `PKG-INFO` left by the editable install fails with
+    # "Access is denied". Start from a clean egg-info so the wheel build does
+    # not collide with metadata from the editable install.
+    egg_info = REPO_ROOT / "pysad.egg-info"
+    if egg_info.exists():
+        if egg_info.is_dir():
+            shutil.rmtree(egg_info)
+        else:
+            egg_info.unlink()
     uv_exe = shutil.which("uv")
     if uv_exe:
         subprocess.run(

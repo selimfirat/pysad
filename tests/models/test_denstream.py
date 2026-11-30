@@ -108,3 +108,32 @@ def test_pruning_forgets_untouched_clusters(init_samples: int) -> None:
         model.fit_partial(np.array([10.0]))
     assert model.score_partial(np.array([0.0])) == 1.0
     assert model.score_partial(np.array([10.0])) < 1.0
+
+
+def test_initialization_expansion_stops_at_border_points() -> None:
+    # 0.9 is within epsilon of the seed 0.0, but it has fewer than mu
+    # neighbors, so expansion stops at it instead of growing through it.
+    model = DenStream(init_samples=4, epsilon=1.0, mu=3)
+    model.fit(np.array([[0.0], [0.9], [-0.9], [10.0]]))
+
+    assert model.score_partial(np.array([0.0])) == 0.0
+    assert model.score_partial(np.array([10.0])) == 0.5
+
+
+def test_pruning_skips_outlier_rule_when_denominator_vanishes() -> None:
+    # A vanishing decaying factor makes 2^(-lambda * T_p) round to exactly 1.0,
+    # so the prune denominator is zero and pruning skips the outlier weight rule
+    # instead of dividing by zero.
+    model = DenStream(
+        init_samples=2,
+        epsilon=1.0,
+        decaying_factor=1e-320,
+        prune_interval=1,
+    )
+    model.fit(np.zeros((2, 1)))
+    for _ in range(10):
+        model.fit_partial(np.array([0.0]))
+
+    # Repeated inserts merge into the cluster at 0.0 and promote it to a
+    # p-micro-cluster once its weight passes the core threshold.
+    assert model.score_partial(np.array([0.0])) == 0.0

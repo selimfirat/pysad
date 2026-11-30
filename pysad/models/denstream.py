@@ -237,19 +237,18 @@ class DenStream(BaseModel):
 
         Ties on distance are broken by choosing the first cluster with minimum distance.
         """
-        if not clusters:
-            return None, None, float("inf")
-
         min_dist = float("inf")
         nearest_idx: int | None = None
+        nearest_cluster: _DenStreamMicroCluster | None = None
         for i, cluster in enumerate(clusters):
             dist = self._distance(x, cluster.center)
             if dist < min_dist:
                 min_dist = dist
                 nearest_idx = i
+                nearest_cluster = cluster
         if nearest_idx is None:
             return None, None, float("inf")
-        return nearest_idx, clusters[nearest_idx], min_dist
+        return nearest_idx, nearest_cluster, min_dist
 
     def _merge_into_cluster(
         self, x: NDArray[np.float64], cluster: _DenStreamMicroCluster, timestamp: int

@@ -187,12 +187,11 @@ class _ForestArena:
         np.maximum(highs, point, out=spans)
         spans -= L
         span_sums = spans.sum(axis=1)
-        r = rng.uniform(0.0, span_sums)
+        r = rng.random_sample(n) * span_sums
         np.cumsum(spans, axis=1, out=spans)
 
-        dims = (spans < r[:, None]).sum(axis=1)
-        if (dims == d).any():
-            dims[dims == d] = 0
+        # If every span falls below the draw, argmax returns dimension 0.
+        dims = (spans >= r[:, None]).argmax(axis=1)
 
         cuts = L[row_idx, dims] + spans[row_idx, dims] - r
         stopped = (cuts <= lows[row_idx, dims]) | (cuts >= highs[row_idx, dims])

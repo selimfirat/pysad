@@ -259,6 +259,18 @@ class SAND(BaseModel):
             d += weight * np.sqrt(np.maximum(sq.min(axis=1), 0.0))
         return d
 
+    def _match_cluster(
+        self, centroids: list[NDArray[np.float64]], centroid: NDArray[np.float64]
+    ) -> int | None:
+        """Return the nearest old cluster within its distance threshold."""
+        if not centroids:
+            return None
+        distances = _sbd(np.array(centroids), centroid)[0]
+        close = distances < self.distances_
+        if not close.any():
+            return None
+        return int(np.flatnonzero(close)[distances[close].argmin(axis=0)])
+
     def _update(self, batch: NDArray[Any]) -> None:
         """Clusters a complete batch and updates Θ, its weights, ``mu`` and ``sigma`` (Algorithms 2 to 4)."""
         rng = self._rng if self._rng is not None else check_random_state(None)
@@ -281,16 +293,13 @@ class SAND(BaseModel):
             distance = _sbd(members, centroid)[0].mean()
             latest = start + indices[-1]
 
-            if num_old:
-                to_old = _sbd(np.array(centroids[:num_old]), centroid)[0]
-                close = to_old < self.distances_
-                if close.any():
-                    match = int(np.flatnonzero(close)[to_old[close].argmin(axis=0)])
-                    aligned = _align(members, _sbd(members, centroids[match])[1])
-                    matrices[match] = matrices[match] + aligned.T @ aligned
-                    centroids[match] = _shape(matrices[match], aligned)
-                    merges.setdefault(match, []).append((len(indices), distance, latest))
-                    continue
+            match = self._match_cluster(centroids[:num_old], centroid)
+            if match is not None:
+                aligned = _align(members, _sbd(members, centroids[match])[1])
+                matrices[match] = matrices[match] + aligned.T @ aligned
+                centroids[match] = _shape(matrices[match], aligned)
+                merges.setdefault(match, []).append((len(indices), distance, latest))
+                continue
 
             aligned = _align(members, _sbd(members, centroid)[1])
             centroids.append(centroid)

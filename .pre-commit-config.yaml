@@ -47,7 +47,7 @@ repos:
       - id: ruff-format
 
   - repo: https://github.com/crate-ci/typos
-    rev: 276087d9a4f06398b3e04825487805e2d7375888  # frozen: v1.52.2
+    rev: 6b8d5532f97e7efe2bf6907daac17b3c9f8926ba  # frozen: v1.52.2
     hooks:
       - id: typos
         args: [--force-exclude]

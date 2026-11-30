@@ -1,5 +1,6 @@
-import asyncio
 import json
+import queue
+import signal
 import threading
 import time
 import urllib.error
@@ -111,6 +112,67 @@ def test_sse_events_endpoint_sends_metadata() -> None:
         httpd.server_close()
 
 
+def test_sse_events_receives_broadcast_data() -> None:
+    """Test that the SSE /events endpoint writes broadcast data points to the client."""
+    orig_running = server.STATE.running
+    orig_clients = set(server.STATE.clients)
+    orig_history = list(server.STATE.history)
+
+    try:
+        server.STATE.running = True
+        server.STATE.history.clear()
+        server.STATE.clients.clear()
+
+        args = _args(0)
+        httpd = server.HTTPServer((args.host, args.port), server.SSEHandler)
+        port = httpd.server_address[1]
+        http_thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+        http_thread.start()
+        try:
+            response = urllib.request.urlopen(f"http://127.0.0.1:{port}/events", timeout=11)
+            try:
+                # Wait until the handler has registered its client queue.
+                for _ in range(200):
+                    if server.STATE.clients:
+                        break
+                    time.sleep(0.05)
+                else:
+                    raise AssertionError("no SSE client registered")
+
+                # Broadcast while the handler is waiting on its queue. The handler
+                # then writes the data point, covering the success path of the loop.
+                server.broadcast({"step": 1, "score": 0.5, "calibrated_score": 0.5})
+
+                deadline = time.time() + 10
+                saw_broadcast = False
+                for line in response:
+                    line = line.decode().strip()
+                    if line.startswith("data: "):
+                        try:
+                            payload = json.loads(line[len("data: ") :])
+                        except json.JSONDecodeError:
+                            continue
+                        if "step" in payload:
+                            saw_broadcast = True
+                            break
+                    if time.time() > deadline:
+                        break
+                assert saw_broadcast, "no SSE broadcast data received"
+            finally:
+                # Let the handler exit its queue wait before closing/shutting down.
+                server.STATE.running = False
+                response.close()
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+    finally:
+        server.STATE.running = orig_running
+        server.STATE.clients.clear()
+        server.STATE.clients.update(orig_clients)
+        server.STATE.history.clear()
+        server.STATE.history.extend(orig_history)
+
+
 def test_web_dashboard_history_404_and_broadcast(tmp_path):
     csv_path = tmp_path / "data.csv"
     csv_path.write_text("f1,f2\n0.1,0.2\n0.3,0.4\n0.5,0.6\n", encoding="utf-8")
@@ -141,8 +203,8 @@ def test_web_dashboard_history_404_and_broadcast(tmp_path):
             httpd.shutdown()
             httpd.server_close()
 
-        q_ok: asyncio.Queue[dict[str, int]] = asyncio.Queue(maxsize=2)
-        q_full: asyncio.Queue[dict[str, int]] = asyncio.Queue(maxsize=1)
+        q_ok: queue.Queue[dict[str, int]] = queue.Queue(maxsize=2)
+        q_full: queue.Queue[dict[str, int]] = queue.Queue(maxsize=1)
         q_full.put_nowait({"step": 0})
         server.STATE.clients.update({q_ok, q_full})
         server.broadcast({"step": 1})
@@ -178,7 +240,7 @@ def test_sse_handler_log_message() -> None:
 
 def test_broadcast_queue_full() -> None:
     """Test broadcast handles full queue without error."""
-    q_full: asyncio.Queue[dict[str, int]] = asyncio.Queue(maxsize=1)
+    q_full: queue.Queue[dict[str, int]] = queue.Queue(maxsize=1)
     q_full.put_nowait({"step": 0})
     server.STATE.clients.add(q_full)
     try:
@@ -249,7 +311,7 @@ def test_sse_handler_client_cleanup() -> None:
         server.STATE.clients.clear()
         server.STATE.running = True
 
-        q = asyncio.Queue()
+        q = queue.Queue()
         server.STATE.clients.add(q)
         assert q in server.STATE.clients
 
@@ -446,6 +508,7 @@ def test_run_server(monkeypatch) -> None:
     args.max_points = 2
 
     started = []
+    captured_handler: dict = {}
 
     class FakeServer:
         def __init__(self, address, handler) -> None:
@@ -472,9 +535,19 @@ def test_run_server(monkeypatch) -> None:
             return
 
     monkeypatch.setattr(server, "HTTPServer", FakeServer)
-    monkeypatch.setattr(server.signal, "signal", lambda *a: None)
+    monkeypatch.setattr(
+        server.signal,
+        "signal",
+        lambda signum, handler: captured_handler.setdefault(signum, handler),
+    )
     monkeypatch.setattr(server.threading, "Thread", FakeThread)
 
     assert server.run_server(args) == 0
     assert len(started) == 1
+    assert server.STATE.running is False
+
+    # Invoke the installed signal handler to cover its body (lines 778-780).
+    handler = captured_handler.get(signal.SIGINT)
+    assert handler is not None
+    handler(signal.SIGINT, None)
     assert server.STATE.running is False

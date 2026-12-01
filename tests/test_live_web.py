@@ -502,6 +502,37 @@ def test_stream_worker_rate_control_sleeps(monkeypatch) -> None:
         server.STATE.history.extend(orig_history)
 
 
+def test_stream_worker_uses_provided_random_state() -> None:
+    """Test stream_worker skips seeding when random_state is already in kwargs."""
+    # Covers the false branch of line 675: random_state already provided.
+    args = _args(0)
+    args.detector_kwargs = '{"random_state": 7}'
+    args.max_points = 2
+
+    # Save original state
+    orig_detector = server.STATE.detector
+    orig_calibrator = server.STATE.calibrator
+    orig_args = server.STATE.args
+    orig_running = server.STATE.running
+    orig_history = list(server.STATE.history)
+    orig_step = server.STATE.step
+
+    try:
+        server.STATE.running = True
+        server.STATE.history.clear()
+        server.stream_worker(args)
+        assert server.STATE.detector is not None
+        assert server.STATE.calibrator is not None
+    finally:
+        server.STATE.detector = orig_detector
+        server.STATE.calibrator = orig_calibrator
+        server.STATE.args = orig_args
+        server.STATE.running = orig_running
+        server.STATE.history.clear()
+        server.STATE.history.extend(orig_history)
+        server.STATE.step = orig_step
+
+
 def test_run_server(monkeypatch) -> None:
     """Test run_server starts the stream and server, then shuts down."""
     args = _args(0)

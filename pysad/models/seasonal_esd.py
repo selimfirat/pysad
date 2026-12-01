@@ -488,8 +488,3 @@ class SeasonalHybridESD(SeasonalESD):
     """
 
     _use_median = True
-
-    def _center_scale(self, values: NDArray[np.float64]) -> tuple[float, float]:
-        center = float(np.median(values))
-        scale = 1.4826 * float(np.median(np.abs(values - center)))
-        return center, scale

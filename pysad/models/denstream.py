@@ -246,8 +246,6 @@ class DenStream(BaseModel):
                 min_dist = dist
                 nearest_idx = i
                 nearest_cluster = cluster
-        if nearest_idx is None:
-            return None, None, float("inf")
         return nearest_idx, nearest_cluster, min_dist
 
     def _merge_into_cluster(

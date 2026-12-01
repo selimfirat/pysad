@@ -1577,12 +1577,12 @@ def _module_pysad_dependencies(module):
         target_file = getattr(target, "__file__", None)
         if target_file is not None and not target_file.endswith("__init__.py"):
             deps.append(target.__name__)
-    return deps
+    return sorted(set(deps))
 
 
 def pysad_files(objects):
     """The pysad source files that define ``objects`` and the pysad names that those files import."""
-    files, todo = set(), [obj.__module__ for obj in objects]
+    files, todo = set(), sorted({obj.__module__ for obj in objects})
     while todo:
         module = sys.modules[todo.pop()]
         # relative to the folder of the installed pysad, which can be another checkout in CI

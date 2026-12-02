@@ -89,7 +89,12 @@ class AverageScoreEnsembler(_DeterministicScoreEnsembler):
                 f"got {weights.shape}."
             )
         w = weights.ravel()
-        return np.asarray((scores @ w) / w.sum(), dtype=np.float64)
+        if not np.all(np.isfinite(w)):
+            raise ValueError("AverageScoreEnsembler got non-finite estimator_weights.")
+        weight_sum = w.sum()
+        if weight_sum == 0.0:
+            raise ValueError("AverageScoreEnsembler got estimator_weights that sum to zero.")
+        return np.asarray((scores @ w) / weight_sum, dtype=np.float64)
 
 
 class MaximumScoreEnsembler(_DeterministicScoreEnsembler):

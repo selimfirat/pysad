@@ -64,6 +64,43 @@ def test_weighted_average_ensembler_output_values():
 
 
 @pytest.mark.parametrize(
+    "weights,match",
+    [
+        ([1.0, -1.0, 0.0], "sum to zero"),
+        ([1.0, float("nan"), 1.0], "non-finite"),
+        ([1.0, float("inf"), 1.0], "non-finite"),
+    ],
+)
+def test_weighted_average_ensembler_rejects_invalid_weights(weights, match):
+    import numpy as np
+
+    from pysad.transform.ensemble import AverageScoreEnsembler
+
+    scores = np.array(SCORES)
+    with pytest.raises(ValueError, match=match):
+        AverageScoreEnsembler(estimator_weights=np.array(weights)).fit_transform(scores)
+
+
+def test_weighted_average_ensembler_accepts_negative_weights_with_nonzero_sum():
+    import numpy as np
+
+    from pysad.transform.ensemble import AverageScoreEnsembler
+
+    scores = np.array(SCORES)
+    weights = np.array([2.0, -1.0, 1.0])
+    expected = np.array(
+        [
+            (2 * 0.1 - 1 * 0.5 + 1 * 0.9) / 2,
+            (2 * 0.8 - 1 * 0.2 + 1 * 0.4) / 2,
+            (2 * 0.3 - 1 * 0.3 + 1 * 0.6) / 2,
+            (2 * 1.0 - 1 * 0.0 + 1 * 0.5) / 2,
+        ]
+    )
+    ensembled_scores = AverageScoreEnsembler(estimator_weights=weights).fit_transform(scores)
+    np.testing.assert_allclose(ensembled_scores, expected)
+
+
+@pytest.mark.parametrize(
     "ensembler_cls,kwargs",
     [
         ("AverageOfMaximumScoreEnsembler", {"n_buckets": 3, "random_state": 0}),

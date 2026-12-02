@@ -26,12 +26,10 @@ import ast
 import csv
 import functools
 import hashlib
-import importlib.metadata
 import importlib.util
 import inspect
 import json
 import os
-import platform
 import shutil
 import subprocess
 import sys
@@ -469,15 +467,13 @@ CACHE_DIR = Path.home() / ".cache" / "pysad" / "benchmark"
 
 
 def _result_cache_paths(jobs: list[tuple], cache_dir: Path) -> dict[tuple, Path]:
-    """Build cache paths from source contents, job settings, and runtime versions."""
+    """Build cache paths from source contents and job settings."""
     shared = pysad_files([Data, fix_seed, ShingleTransformer, ConformalProbabilityCalibrator])
     shared |= pysad_files(
         [getattr(probability_calibration, n) for n in probability_calibration.__all__]
     )
     package_root = Path(pysad.__file__).resolve().parents[1]
-    runtime = sorted((d.metadata["Name"], d.version) for d in importlib.metadata.distributions())
     common = hashlib.sha256()
-    common.update(json.dumps([sys.version, platform.platform(), runtime]).encode())
     for path in [Path(__file__), ROOT / _PYPROJECT_TOML]:
         common.update(path.read_bytes())
     fingerprints = {}

@@ -186,6 +186,38 @@ def _kde_cdf(t: float, los_history: NDArray[np.float64], bandwidth: float) -> fl
     return float(np.mean(ndtr((t - los_history) / bandwidth)))
 
 
+def _kde_control_limit(
+    los_history: NDArray[np.float64], confidence: float, h: float
+) -> float | None:
+    """Solve the KDE-based control limit, or return `None` when it cannot be solved.
+
+    Finds the ``confidence`` quantile of the fitted Gaussian KDE on `los_history`
+    with bandwidth `h` by bracketing the quantile and running Brent's method.
+
+    Args:
+        los_history (np.ndarray): 1D array of historical Local Outlier Scores in the window.
+        confidence (float): Statistical confidence level 1 - gamma.
+        h (float): KDE bandwidth from Scott's rule.
+
+    Returns:
+        float or None: Control limit threshold, or `None` when the quantile cannot be
+            bracketed inside the search range.
+    """
+    low = float(np.min(los_history) - 5.0 * h)
+    high = float(np.max(los_history) + 10.0 * h)
+    cdf_low = _kde_cdf(low, los_history, h)
+    cdf_high = _kde_cdf(high, los_history, h)
+    while cdf_high < confidence and high < 1e6:
+        high += 10.0 * h
+        cdf_high = _kde_cdf(high, los_history, h)
+    if cdf_low <= confidence <= cdf_high:
+        solved = float(
+            brentq(lambda t: _kde_cdf(t, los_history, h) - confidence, low, high, xtol=1e-5)
+        )
+        return max(0.0, solved)
+    return None
+
+
 def _calculate_control_limit(los_history: NDArray[np.float64], confidence: float) -> float:
     """Estimates the control limit using Gaussian Kernel Density Estimation (KDE).
 
@@ -208,29 +240,15 @@ def _calculate_control_limit(los_history: NDArray[np.float64], confidence: float
         # Constant or degenerate LOS distribution
         return float(np.max(los_history))
 
-    control_limit: float | None = None
     try:
         kde = gaussian_kde(los_history, bw_method="scott")
         h = float(kde.factor * std_los)
         if h >= 1e-12:
-            low = float(np.min(los_history) - 5.0 * h)
-            high = float(np.max(los_history) + 10.0 * h)
-            cdf_low = _kde_cdf(low, los_history, h)
-            cdf_high = _kde_cdf(high, los_history, h)
-
-            while cdf_high < confidence and high < 1e6:
-                high += 10.0 * h
-                cdf_high = _kde_cdf(high, los_history, h)
-
-            if cdf_low <= confidence <= cdf_high:
-                solved = float(
-                    brentq(lambda t: _kde_cdf(t, los_history, h) - confidence, low, high, xtol=1e-5)
-                )
-                control_limit = max(0.0, solved)
+            limit = _kde_control_limit(los_history, confidence, h)
+            if limit is not None:
+                return limit
     except Exception:
-        control_limit = None
-    if control_limit is not None:
-        return control_limit
+        pass
     return float(np.quantile(los_history, confidence))
 
 

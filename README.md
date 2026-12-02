@@ -170,14 +170,14 @@ If a kernel is unavailable, the detector uses NumPy. PySAD does not require the 
 
 Use these guides to map your existing workflow to PySAD:
 
-- [Azure AI Anomaly Detector and Metrics Advisor](https://pysad.readthedocs.io/en/stable/guides/migrate_azure.html)
-- [AWS Lookout for Equipment and Kinesis RCF](https://pysad.readthedocs.io/en/stable/guides/migrate_aws.html)
-- [Darts](https://pysad.readthedocs.io/en/stable/guides/migrate_darts.html)
-- [Salesforce Merlion](https://pysad.readthedocs.io/en/stable/guides/migrate_merlion.html)
-- [Alibi Detect](https://pysad.readthedocs.io/en/stable/guides/migrate_alibi_detect.html)
-- [ADTK](https://pysad.readthedocs.io/en/stable/guides/migrate_adtk.html)
-- [StatsForecast and Nixtla](https://pysad.readthedocs.io/en/stable/guides/migrate_statsforecast.html)
-- [River](https://pysad.readthedocs.io/en/stable/guides/migrate_river.html)
+- [Azure AI Anomaly Detector and Metrics Advisor](https://pysad.readthedocs.io/en/latest/guides/migrate_azure.html)
+- [AWS Lookout for Equipment and Kinesis RCF](https://pysad.readthedocs.io/en/latest/guides/migrate_aws.html)
+- [Darts](https://pysad.readthedocs.io/en/latest/guides/migrate_darts.html)
+- [Salesforce Merlion](https://pysad.readthedocs.io/en/latest/guides/migrate_merlion.html)
+- [Alibi Detect](https://pysad.readthedocs.io/en/latest/guides/migrate_alibi_detect.html)
+- [ADTK](https://pysad.readthedocs.io/en/latest/guides/migrate_adtk.html)
+- [StatsForecast and Nixtla](https://pysad.readthedocs.io/en/latest/guides/migrate_statsforecast.html)
+- [River](https://pysad.readthedocs.io/en/latest/guides/migrate_river.html)
 
 ## Quick start
 

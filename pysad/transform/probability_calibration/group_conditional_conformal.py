@@ -9,6 +9,9 @@ import numpy as np
 from numpy.typing import NDArray
 
 from pysad.core.base_postprocessor import BasePostprocessor
+from pysad.transform.probability_calibration.conformal_prediction import (
+    _conformal_fit_transform_1d,
+)
 from pysad.utils.window import Window
 
 
@@ -202,23 +205,9 @@ class GroupConditionalConformalCalibrator(BasePostprocessor):
             np.float64 array of shape (num_instances,): Calibrated scores.
         """
         if isinstance(scores, np.ndarray) and scores.ndim == 1 and not np.isnan(scores).any():
-            m = len(scores)
-            out = np.empty(m, dtype=np.float64)
-            if m == 0:
-                return out
             window, sorted_vals = self._get_or_create(None)
             buf = window._buffer
             w_size = self.window_size
-            _bisect_left = bisect_left
-            _insort = insort
-            _isnan = math.isnan
-            for i, s in enumerate(scores.tolist()):
-                if len(buf) == w_size:
-                    oldest = buf.oldest()
-                    if oldest is not None and not _isnan(oldest):
-                        del sorted_vals[_bisect_left(sorted_vals, oldest)]
-                buf.append(s)
-                _insort(sorted_vals, s)
-                out[i] = _bisect_left(sorted_vals, s) / len(buf)
-            return out
+            vals = scores.tolist()
+            return _conformal_fit_transform_1d(vals, buf, sorted_vals, w_size)
         return super().fit_transform(scores)

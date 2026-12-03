@@ -29,6 +29,45 @@ def _transform_conformal_1d(
     return np.searchsorted(sorted_arr, arr, side="left") / n
 
 
+def _conformal_fit_transform_1d(
+    vals: list[float],
+    buf: Any,
+    sorted_vals: list[float],
+    w_size: int,
+) -> NDArray[np.float64]:
+    """Fits and calibrates a 1-D score batch against a sorted window in O(N log W).
+
+    Each score is inserted into the sorted window, evicting the oldest window score first when
+    the window is full, and the output is the rank of the score within the window divided by the
+    current window length. ``buf`` and ``sorted_vals`` are mutated in place.
+
+    Args:
+        vals: The scores to calibrate, in stream order.
+        buf: The bounded window buffer holding the current window scores.
+        sorted_vals: The window scores kept sorted, mutated by this call.
+        w_size: The window capacity.
+
+    Returns:
+        np.float64 array of shape (len(vals),): The calibrated scores.
+    """
+    m = len(vals)
+    out = np.empty(m, dtype=np.float64)
+    if m == 0:
+        return out
+    _bisect_left = bisect_left
+    _insort = insort
+    _isnan = math.isnan
+    for i, s in enumerate(vals):
+        if len(buf) == w_size:
+            oldest = buf.oldest()
+            if oldest is not None and not _isnan(oldest):
+                del sorted_vals[_bisect_left(sorted_vals, oldest)]
+        buf.append(s)
+        _insort(sorted_vals, s)
+        out[i] = _bisect_left(sorted_vals, s) / len(buf)
+    return out
+
+
 class ConformalProbabilityCalibrator(BasePostprocessor):
     """Converts each score into the fraction of scores in the window that are lower than it, by conformal prediction :cite:`laxhammar2013online,ishimtsev2017conformal`.
 
@@ -128,24 +167,8 @@ class ConformalProbabilityCalibrator(BasePostprocessor):
     def fit_transform(self, scores: NDArray[Any]) -> NDArray[Any]:
         """Fits and calibrates a 1-D score batch in ``O(N log W)`` time."""
         if isinstance(scores, np.ndarray) and scores.ndim == 1 and not np.isnan(scores).any():
-            m = len(scores)
-            out = np.empty(m, dtype=np.float64)
-            if m == 0:
-                return out
-            buf = self.window._buffer
-            sorted_vals = self._sorted
-            w_size = self.window_size
-            _bisect_left = bisect_left
-            _insort = insort
-            _isnan = math.isnan
             vals = cast(list[float], scores.astype(np.float64, copy=False).tolist())
-            for i, s in enumerate(vals):
-                if len(buf) == w_size:
-                    oldest = buf.oldest()
-                    if oldest is not None and not _isnan(oldest):
-                        del sorted_vals[_bisect_left(sorted_vals, oldest)]
-                buf.append(s)
-                _insort(sorted_vals, s)
-                out[i] = _bisect_left(sorted_vals, s) / len(buf)
-            return out
+            return _conformal_fit_transform_1d(
+                vals, self.window._buffer, self._sorted, self.window_size
+            )
         return super().fit_transform(scores)

@@ -168,6 +168,30 @@ def _rejects_nan_input(method: Callable[..., Any]) -> Callable[..., Any]:
     return wrapper
 
 
+def _wrap_method_if_needed(
+    cls: type,
+    name: str,
+    flag_attr: str,
+    wrapper: Callable[..., Any],
+) -> None:
+    """Wraps a method of ``cls`` with ``wrapper`` unless it is already wrapped.
+
+    The method is looked up only in ``cls.__dict__`` so subclasses control their
+    own wrapping instead of inheriting a wrapped version from a parent. A method
+    is skipped when it already carries ``flag_attr`` as a truthy attribute, which
+    prevents double wrapping.
+
+    Args:
+        cls: The class whose method may be wrapped.
+        name: The method name to wrap.
+        flag_attr: The attribute that marks an already-wrapped method.
+        wrapper: The decorator to apply when the method is not yet wrapped.
+    """
+    method = cls.__dict__.get(name)
+    if callable(method) and not getattr(method, flag_attr, False):
+        setattr(cls, name, wrapper(method))
+
+
 class BaseModel(ABC):
     """Abstract base class for the models.
 
@@ -218,14 +242,10 @@ class BaseModel(ABC):
         super().__init_subclass__(**kwargs)
 
         for name in ("score_partial", "fit_score_partial"):
-            method = cls.__dict__.get(name)
-            if callable(method) and not getattr(method, "_returns_float_score", False):
-                setattr(cls, name, _returns_float_score(method))
+            _wrap_method_if_needed(cls, name, "_returns_float_score", _returns_float_score)
 
         for name in ("predict_partial", "fit_predict_partial"):
-            method = cls.__dict__.get(name)
-            if callable(method) and not getattr(method, "_returns_int_decision", False):
-                setattr(cls, name, _returns_int_decision(method))
+            _wrap_method_if_needed(cls, name, "_returns_int_decision", _returns_int_decision)
 
         # The batch names are here for subclasses that override them and bypass the wrapped
         # single-instance methods, such as the pyod integrations scoring a whole window at once.
@@ -241,9 +261,7 @@ class BaseModel(ABC):
             "predict_partial",
             "fit_predict_partial",
         ):
-            method = cls.__dict__.get(name)
-            if callable(method) and not getattr(method, "_rejects_nan_input", False):
-                setattr(cls, name, _rejects_nan_input(method))
+            _wrap_method_if_needed(cls, name, "_rejects_nan_input", _rejects_nan_input)
 
         cls._raw_fit_partial = inspect.unwrap(cls.fit_partial)
         cls._raw_score_partial = inspect.unwrap(cls.score_partial)

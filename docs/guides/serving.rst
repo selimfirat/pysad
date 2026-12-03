@@ -1,10 +1,10 @@
 .. meta::
-   :description: Run PySAD with Pathway, Prometheus alerts, OpenTelemetry metrics, Kafka, FastAPI, the MCP server, and disk or Redis state checkpoints.
+   :description: Run PySAD with Pathway, Prometheus alerts, OpenTelemetry metrics, Kafka, FastAPI, Polars batches, PyFlink keyed state, the MCP server, and disk or Redis state checkpoints.
 
 Serve detectors in production
 =============================
 
-This guide covers Pathway streams, Kafka consumers, FastAPI endpoints, disk and Redis checkpoints, Prometheus alerting, and OpenTelemetry metrics. External clients belong in your application environment, not in PySAD dependencies.
+This guide covers Pathway streams, Kafka consumers, Polars batches, PyFlink keyed state, FastAPI endpoints, disk and Redis checkpoints, Prometheus alerting, and OpenTelemetry metrics. External clients belong in your application environment, not in PySAD dependencies.
 
 .. code-block:: python
 
@@ -254,11 +254,88 @@ Expose counters on localhost using ``prometheus_client`` (or OpenTelemetry's ``P
 
 Keep metric labels fixed (never use timestamps or record IDs as labels). Alert via Prometheus when ``sum by (job, instance) (increase(pysad_alerts_total[5m])) > 0`` holds for one minute. For OpenTelemetry, create counters via ``MeterProvider(metric_readers=[PrometheusMetricReader()])``; see :doc:`mcp` for wrapping ``create_mcp_server().call_tool``.
 
+Polars streaming batches
+------------------------
+
+Score rows from a Polars query with one PySAD detector. Install ``polars`` in your application environment. PySAD does not declare it as a dependency. Keep the detector outside the batch loop so it learns across batch boundaries.
+
+.. code-block:: python
+
+   import polars as pl
+
+   from pysad.models import LODA
+   from pysad.utils import PolarsStreamer
+
+   model = LODA(random_state=0)
+   streamer = PolarsStreamer()
+   query = pl.scan_csv("metrics.csv").select("cpu", "memory", "latency")
+   for batch in query.collect_batches(chunk_size=1024, maintain_order=True):
+       for x in streamer.iter(batch):
+           score = model.fit_score_partial(x)
+           print(score)
+
+`collect_batches <https://docs.pola.rs/api/python/stable/reference/lazyframe/api/polars.LazyFrame.collect_batches.html>`_
+is an unstable Polars API. Use a Polars version that supports it in your application environment.
+Consume the batch iterator to completion.
+Keep feature order fixed and handle null values before scoring.
+For an existing DataFrame, see :doc:`stream_data`.
+
+PyFlink keyed state
+-------------------
+
+PyFlink provides a Python DataStream API for Apache Flink. Use Flink-managed keyed state so checkpoints include each detector. This recipe needs a matching Flink and PyFlink installation, Java, and PySAD on every Python worker.
+
+Save the recipe as ``flink_serving.py`` and run it with your configured Flink Python environment. For example, use ``flink run --python flink_serving.py``. The `Flink state guide <https://nightlies.apache.org/flink/flink-docs-stable/docs/dev/datastream/fault-tolerance/state/>`_ covers keyed state and expiration.
+
+.. code-block:: python
+
+   import numpy as np
+   from pyflink.common import Types
+   from pyflink.datastream import KeyedProcessFunction, StreamExecutionEnvironment
+   from pyflink.datastream.state import ValueStateDescriptor
+
+   from pysad.models import LODA
+
+   class ScorePoint(KeyedProcessFunction):
+       def open(self, runtime_context):
+           descriptor = ValueStateDescriptor("detector", Types.PICKLED_BYTE_ARRAY())
+           self.model_state = runtime_context.get_state(descriptor)
+
+       def process_element(self, value, ctx):
+           model = self.model_state.value()
+           if model is None:
+               model = LODA(random_state=0)
+           score = model.fit_score_partial(np.asarray(value[1], dtype=float))
+           self.model_state.update(model)
+           yield value[0], score
+
+   env = StreamExecutionEnvironment.get_execution_environment()
+   env.enable_checkpointing(10_000)
+   source = env.from_collection(
+       collection=[("server-a", [0.1, 0.2]), ("server-b", [0.3, 0.4])],
+       type_info=Types.TUPLE([Types.STRING(), Types.LIST(Types.DOUBLE())]),
+   )
+   scores = source.key_by(lambda value: value[0], key_type=Types.STRING()).process(
+       ScorePoint(),
+       output_type=Types.TUPLE([Types.STRING(), Types.DOUBLE()]),
+   )
+   scores.print()
+   env.execute("PySAD serving")
+
+The recipe updates state before emitting each score.
+``Types.PICKLED_BYTE_ARRAY()`` serializes the Python model for Flink state.
+Use trusted checkpoints and the same PySAD version on all workers.
+For a live job, replace the collection source and print sink with your connectors.
+Configure durable checkpoint storage and source replay before relying on restart recovery.
+The print sink does not provide exactly-once delivery.
+Set state expiration or limit active keys to bound the total number of detectors.
+See :doc:`alerts` to calibrate scores before applying an alert threshold.
+
 Next steps
 ----------
 
 - :doc:`production` covers warm-up from history, per-source detectors, and latency measurement.
 - :doc:`alerts` explains thresholds and probability calibration.
 - :doc:`evaluate` shows how to measure detector performance before deploying.
-- :doc:`streaming_engines` shows recipes for Polars, Bytewax, PyFlink, River, CapyMOA, scikit-learn, and scikit-multiflow.
+- :doc:`streaming_engines` shows recipes for Bytewax, River, CapyMOA, scikit-learn, and scikit-multiflow.
 - :doc:`mcp` covers Model Context Protocol server tools, production hardening, and monitoring.

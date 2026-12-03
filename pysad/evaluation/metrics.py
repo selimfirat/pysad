@@ -6,6 +6,7 @@ from math import sqrt
 from typing import cast
 
 import numpy as np
+from numpy.typing import NDArray
 from sklearn.metrics import average_precision_score, roc_auc_score
 
 from pysad.core.base_metric import BaseMetric
@@ -41,7 +42,7 @@ def _binary_probability_batch(
     y_true: Iterable[int],
     y_pred: Iterable[float],
     probability_error: str = "y_pred must be a finite probability in [0, 1].",
-) -> tuple[np.ndarray, np.ndarray]:
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
     """Validates a whole batch of binary labels and probabilities, returning float arrays."""
     yt_arr = y_true if isinstance(y_true, np.ndarray) else np.asarray(list(y_true))
     yp_arr = y_pred if isinstance(y_pred, np.ndarray) else np.asarray(list(y_pred))

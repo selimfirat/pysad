@@ -13,24 +13,40 @@ def _scores(model, X):
     return np.array([model.fit_score_partial(x) for x in X])
 
 
-def test_drift_threshold_none_matches_reference_window():
-    """None skips the drift test and retrains on every window, preserving historical behavior."""
+def test_drift_threshold_none_retrains_on_every_window():
+    """drift_threshold=None retrains the forest on every completed window and is reproducible."""
     fix_seed(61)
     rng = np.random.RandomState(61)
     X = rng.normal(size=(WINDOW_SIZE * 3, 3))
 
-    asd = IForestASD(window_size=WINDOW_SIZE, **IFOREST_KWARGS)
-    from pysad.models.iforest_asd import _IsolationForest
+    model = IForestASD(window_size=WINDOW_SIZE, **IFOREST_KWARGS)
+    assert model.drift_threshold is None
 
-    reference = ReferenceWindowModel(
-        _IsolationForest,
-        window_size=WINDOW_SIZE,
-        sliding_size=WINDOW_SIZE,
-        **IFOREST_KWARGS,
-    )
+    scores = []
+    forests = []
+    for i, x in enumerate(X):
+        scores.append(model.fit_score_partial(x))
+        if (i + 1) % WINDOW_SIZE == 0:
+            forests.append(model.model)
 
-    np.testing.assert_array_equal(_scores(asd, X), _scores(reference, X))
-    assert asd.drift_threshold is None
+    assert len(forests) == len(X) // WINDOW_SIZE
+    assert all(forests[i] is not forests[i + 1] for i in range(len(forests) - 1))
+
+    # A seeded run is reproducible and does not advance NumPy's global random state.
+    fix_seed(11)
+    expected_global = np.random.rand(3)
+    fix_seed(11)
+    again = IForestASD(window_size=WINDOW_SIZE, **IFOREST_KWARGS)
+    for x in X:
+        again.fit_score_partial(x)
+    np.testing.assert_array_equal(np.random.rand(3), expected_global)
+
+    fix_seed(61)
+    rng = np.random.RandomState(61)
+    X_again = rng.normal(size=(WINDOW_SIZE * 3, 3))
+    again = IForestASD(window_size=WINDOW_SIZE, **IFOREST_KWARGS)
+    scores_again = [again.fit_score_partial(x) for x in X_again]
+    np.testing.assert_array_equal(scores_again, scores)
 
 
 def test_first_window_matches_unconditional_retrain():

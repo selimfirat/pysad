@@ -29,7 +29,7 @@
         "refs.bib"
     ],
     "rules": [
-        "Use fit_partial(x), score_partial(x), and fit_score_partial(x) on 1-D arrays of shape (num_features,). Decision-capable models and pipelines also expose predict_partial(x), fit_predict_partial(x), predict(X), and fit_predict(X) returning 0 or 1.",
+        "Use fit_partial(x), score_partial(x), and fit_score_partial(x) on 1-D arrays of shape (num_features,). Decision-capable models expose predict_partial(x)/fit_predict_partial(x) returning 0 or 1 each, and predict(X)/fit_predict(X) returning 0/1 arrays.",
         "Higher scores always mean more anomalous instances across every detector, postprocessor, ensembler, and calibrator.",
         "score_partial(x) never mutates model state; use fit_score_partial(x) for prequential score-before-learn evaluation.",
         "Univariate detectors expect a 1-D array of shape (1,), such as np.array([value]), not a scalar or shape (1, 1); reshape 1-D series with values.reshape(-1, 1) for ArrayStreamer.",

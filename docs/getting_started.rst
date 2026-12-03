@@ -140,7 +140,7 @@ Raw score scales differ: 2.5 can be high for one detector and low for another. C
 
 .. code-block:: text
 
-   20 alerts, 15 of them true anomalies
+   19 alerts, 15 of them true anomalies
 
 A value of 0.99 means that 99% of the window’s scores are lower. The window holds up to 500 scores, including the current score. This rank is not an anomaly probability. We skip alerts for a 200-point warm-up. Choose a suitable warm-up, threshold and window for your data using :doc:`guides/alerts`.
 

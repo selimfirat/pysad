@@ -226,9 +226,11 @@ for t, x in enumerate(ArrayStreamer().iter(X)):
     if t >= 200 and calibrated >= 0.99:  # skip a short warm-up
         alerts.append(t)
 
-# Prints: 20 alerts, 15 of them true anomalies
+# Prints: 19 alerts, 15 of them true anomalies
 print(f"{len(alerts)} alerts, {y[alerts].sum()} of them true anomalies")
 ```
+
+Do not smooth scores with `AveragePostprocessor` before you calibrate them. Averaging smears short spikes, so a single spike no longer stands out after averaging. Calibrate raw scores first. Use a short window only for sustained anomalies, such as level shifts. See [the alerts guide](https://pysad.readthedocs.io/en/stable/guides/alerts.html).
 
 ### Explain an alert
 

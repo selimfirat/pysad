@@ -205,7 +205,8 @@ def build_demo() -> gr.Blocks:
                 <a href="https://huggingface.co/spaces/selimfirat/pysad-mcp" target="_blank">MCP Server</a>
               </div>
             </div>
-            """
+            """,
+            padding=True,
         )
 
         with gr.Tabs():
@@ -248,6 +249,7 @@ def build_demo() -> gr.Blocks:
                     with gr.Column(scale=8):
                         status_md = gr.Markdown("Ready.")
                         metrics_df = gr.Dataframe(
+                            row_count=1,
                             headers=[
                                 "Detector",
                                 "AUROC",
@@ -350,7 +352,8 @@ def build_demo() -> gr.Blocks:
                 )
                 gr.HTML(
                     '<iframe src="./live" title="PySAD Live Streaming Dashboard" '
-                    'style="width:100%;height:780px;border:1px solid #b8c7c7;border-radius:8px;"></iframe>'
+                    'style="width:100%;height:780px;border:1px solid #b8c7c7;border-radius:8px;"></iframe>',
+                    padding=True,
                 )
 
     return demo

@@ -529,3 +529,50 @@ def test_probability_metric_empty_batch(metric_name):
     before = metric.get()
     metric.update_batch([], [])
     assert metric.get() == before
+
+def test_auroc_rejects_invalid_single_label():
+    import pytest
+
+    from pysad.evaluation import AUROCMetric
+
+    metric = AUROCMetric()
+    metric.update(0, 0.1)
+    with pytest.raises(ValueError, match="y_true must be 0 or 1"):
+        metric.update(2, 0.9)
+    assert metric.y_true == [0]
+    assert metric.y_pred == [0.1]
+
+
+def test_aupr_rejects_invalid_single_label():
+    import pytest
+
+    from pysad.evaluation import AUPRMetric
+
+    metric = AUPRMetric()
+    with pytest.raises(ValueError, match="y_true must be 0 or 1"):
+        metric.update(-1, 0.5)
+    assert metric.y_true == []
+
+
+def test_auroc_rejects_invalid_batch_without_mutating_state():
+    import pytest
+
+    from pysad.evaluation import AUROCMetric
+
+    metric = AUROCMetric()
+    metric.update(1, 0.7)
+    with pytest.raises(ValueError, match="y_true must be 0 or 1"):
+        metric.update_batch([0, 1, 3], [0.2, 0.4, 0.6])
+    assert metric.y_true == [1]
+    assert metric.y_pred == [0.7]
+
+
+def test_aupr_accepts_valid_batch():
+    import numpy as np
+
+    from pysad.evaluation import AUPRMetric
+
+    metric = AUPRMetric()
+    metric.update_batch([0, 1, 0, 1], [0.1, 0.9, 0.2, 0.8])
+    assert metric.y_true == [0, 1, 0, 1]
+    assert np.isfinite(metric.get())

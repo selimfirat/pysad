@@ -7,6 +7,7 @@ from typing import Any, ClassVar
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 from sklearn.ensemble import IsolationForest
+from sklearn.utils import check_random_state
 
 from pysad.integrations.reference_window_model import ReferenceWindowModel
 from pysad.utils import _iterate
@@ -174,6 +175,7 @@ class IForestASD(ReferenceWindowModel):
         initial_window_X (np.float64 array of shape (num_initial_instances, num_features)): The initial window to fit for the initial calibration period. The model fits the forest to these instances (Default=None).
         window_size (int): The size of the reference window and its sliding (Default=2048).
         drift_threshold (float or None): Algorithm 2's anomaly-rate threshold :math:`u`, in ``[0, 1]``. The forest is rebuilt only when the fraction of instances labeled as anomalies in a full window is greater than or equal to this value. In their empirical evaluation on real-world benchmark datasets, the authors set :math:`u` to match each dataset's expected anomaly (contamination) rate. ``None`` retrains on every window (Default=None).
+        random_state (int or np.random.RandomState or None): The random state of the isolation forests. It is resolved once and shared by every forest refit, so seeded runs are deterministic and do not advance NumPy's global random state (Default=None).
         **kwargs: Keyword arguments passed to scikit-learn's ``IsolationForest``, for example ``n_estimators``. ``contamination`` defaults to 0.1.
     """
 
@@ -184,10 +186,15 @@ class IForestASD(ReferenceWindowModel):
         initial_window_X: NDArray[np.float64] | None = None,
         window_size: int = 2048,
         drift_threshold: float | None = None,
+        random_state: int | np.random.RandomState | None = None,
         **kwargs: Any,
     ) -> None:
         _check_drift_threshold(drift_threshold)
-        kwargs = {"contamination": 0.1, **kwargs}
+        self.random_state = random_state
+        # Resolve the generator once and share it across every forest refit, so seeded runs are
+        # deterministic and match a globally seeded stream without advancing NumPy's global state.
+        self._rng = check_random_state(random_state)
+        kwargs = {"contamination": 0.1, "random_state": self._rng, **kwargs}
         super().__init__(_IsolationForest, window_size, window_size, initial_window_X, **kwargs)
         self.drift_threshold = drift_threshold
         self._drift_check_active = self.initial_ref_window
@@ -208,16 +215,13 @@ class IForestASD(ReferenceWindowModel):
 
         self.cur_window_X.append(np.array(X))
 
-        if (
-            not self.initial_ref_window
-            and len(self.cur_window_X) < self.window_size
-            and (self.reference_window_X is None or len(self.reference_window_X) < self.window_size)
-        ):
-            if len(self.cur_window_X) & (len(self.cur_window_X) - 1) == 0:
+        if self._should_refit(len(self.cur_window_X)):
+            if not self.initial_ref_window and len(self.cur_window_X) < self.window_size:
+                # First window filling: copy the current window as the reference window.
                 self.reference_window_X = self.cur_window_X.copy()
                 self._fit_model()
-        elif len(self.cur_window_X) % self.sliding_size == 0:
-            self._complete_window()
+            else:
+                self._complete_window()
 
         return self
 
@@ -241,18 +245,7 @@ class IForestASD(ReferenceWindowModel):
         y_pred = np.empty(len(X), dtype=np.float64)
         start = 0
         for i, (xi, _) in enumerate(_iterate(X)):
-            next_len = len(self.cur_window_X) + 1
-            if (
-                not self.initial_ref_window
-                and next_len < self.window_size
-                and (
-                    self.reference_window_X is None
-                    or len(self.reference_window_X) < self.window_size
-                )
-            ):
-                refit = (next_len & (next_len - 1)) == 0
-            else:
-                refit = next_len % self.sliding_size == 0
+            refit = self._should_refit(len(self.cur_window_X) + 1)
 
             if refit:
                 y_pred[start : i + 1] = self.score(X[start : i + 1])

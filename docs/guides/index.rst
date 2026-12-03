@@ -93,13 +93,13 @@ Choose a guide for the task you need to complete. These guides assume familiarit
 
       :doc:`serving`
 
-      Consume from Kafka or Redpanda, expose a FastAPI streaming endpoint, and checkpoint state to disk or Redis.
+      Score Polars batches and PyFlink keyed streams, consume from Kafka or Redpanda, expose FastAPI endpoints, and checkpoint state to disk or Redis.
 
    .. container:: card
 
       :doc:`streaming_engines`
 
-      Run PySAD detectors inside Polars, Bytewax, PyFlink, River, CapyMOA, scikit-learn, and scikit-multiflow without adding core dependencies.
+      Run PySAD detectors inside Bytewax, River, CapyMOA, scikit-learn, and scikit-multiflow without adding core dependencies.
 
    .. container:: card
 

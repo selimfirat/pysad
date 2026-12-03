@@ -92,6 +92,29 @@ def test_auroc_single_class_error():
         metric.get()
 
 
+def test_auroc_and_aupr_reject_non_binary_labels():
+    """AUROCMetric and AUPRMetric reject non-binary labels on single and batch updates."""
+    from pysad.evaluation import AUPRMetric, AUROCMetric
+
+    for metric_cls in (AUROCMetric, AUPRMetric):
+        metric = metric_cls()
+        metric.update(0, 0.1)
+        metric.update(1, 0.9)
+        before_score = metric.get()
+
+        with pytest.raises(ValueError, match="y_true must be 0 or 1"):
+            metric.update(2, 0.5)
+        assert metric.y_true == [0, 1]
+        assert metric.y_pred == [0.1, 0.9]
+        assert metric.get() == before_score
+
+        with pytest.raises(ValueError, match="y_true must be 0 or 1"):
+            metric.update_batch([0, 2, 1], [0.2, 0.5, 0.8])
+        assert metric.y_true == [0, 1]
+        assert metric.y_pred == [0.1, 0.9]
+        assert metric.get() == before_score
+
+
 def test_precision_recall_threshold_on_model_scores():
     """Test PrecisionMetric and RecallMetric with a threshold on scores from a streaming model."""
     import numpy as np

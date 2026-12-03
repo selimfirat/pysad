@@ -37,6 +37,24 @@ def _validate_binary_probability(y_true: int, y_pred: float) -> None:
         raise ValueError("y_pred must be a finite probability in [0, 1].")
 
 
+def _binary_probability_batch(
+    y_true: Iterable[int],
+    y_pred: Iterable[float],
+    probability_error: str = "y_pred must be a finite probability in [0, 1].",
+) -> tuple[np.ndarray, np.ndarray]:
+    """Validates a whole batch of binary labels and probabilities, returning float arrays."""
+    yt_arr = y_true if isinstance(y_true, np.ndarray) else np.asarray(list(y_true))
+    yp_arr = y_pred if isinstance(y_pred, np.ndarray) else np.asarray(list(y_pred))
+    if len(yt_arr) != len(yp_arr):
+        raise ValueError(_LENGTH_MISMATCH_ERROR)
+    if not ((yt_arr == 0) | (yt_arr == 1)).all():
+        raise ValueError(_BINARY_LABEL_ERROR)
+    yp_arr = yp_arr.astype(np.float64, copy=False)
+    if not ((yp_arr >= 0.0) & (yp_arr <= 1.0)).all():
+        raise ValueError(probability_error)
+    return yt_arr.astype(np.float64, copy=False), yp_arr
+
+
 def _confusion_counts_batch(
     y_true: Iterable[int],
     y_pred: Iterable[float],
@@ -167,6 +185,29 @@ class BrierScoreMetric(BaseMetric):
         else:
             self.negatives_ += 1
 
+    def update_batch(self, y_true: Iterable[int], y_pred: Iterable[float]) -> BrierScoreMetric:
+        """Record batches of binary labels and anomaly probabilities in vectorized form.
+
+        Args:
+            y_true (Iterable[int]): True labels in stream order, 1 for an anomaly or 0 for normal.
+            y_pred (Iterable[float]): Probabilities of an anomaly in [0, 1], in stream order.
+
+        Raises:
+            ValueError: If the lengths differ, any label is not 0 or 1, or any
+                probability is not finite or lies outside [0, 1]. Invalid
+                batches leave the metric unchanged.
+
+        Returns:
+            BrierScoreMetric: The metric itself.
+        """
+        yt, yp = _binary_probability_batch(y_true, y_pred)
+        positives = int(yt.sum())
+        self.squared_error_sum_ += float(np.square(yp - yt).sum())
+        self.count_ += len(yt)
+        self.positives_ += positives
+        self.negatives_ += len(yt) - positives
+        return self
+
     def get(self) -> float:
         """Return the mean squared error, or 0.0 for an empty stream.
 
@@ -242,6 +283,34 @@ class ExpectedCalibrationErrorMetric(BaseMetric):
             self.positives_ += 1
         else:
             self.negatives_ += 1
+
+    def update_batch(
+        self, y_true: Iterable[int], y_pred: Iterable[float]
+    ) -> ExpectedCalibrationErrorMetric:
+        """Record batches of binary labels and anomaly probabilities in vectorized form.
+
+        Args:
+            y_true (Iterable[int]): True labels in stream order, 1 for an anomaly or 0 for normal.
+            y_pred (Iterable[float]): Probabilities of an anomaly in [0, 1], in stream order.
+
+        Raises:
+            ValueError: If the lengths differ, any label is not 0 or 1, or any
+                probability is not finite or lies outside [0, 1]. Invalid
+                batches leave the metric unchanged.
+
+        Returns:
+            ExpectedCalibrationErrorMetric: The metric itself.
+        """
+        yt, yp = _binary_probability_batch(y_true, y_pred)
+        indices = np.searchsorted(self._edges, yp, side="right")
+        positives = int(yt.sum())
+        self.counts_ += np.bincount(indices, minlength=self.num_bins)
+        self.label_sums_ += np.bincount(indices, weights=yt, minlength=self.num_bins)
+        self.probability_sums_ += np.bincount(indices, weights=yp, minlength=self.num_bins)
+        self.count_ += len(yt)
+        self.positives_ += positives
+        self.negatives_ += len(yt) - positives
+        return self
 
     def get(self) -> float:
         """Return the calibration error, or 0.0 for an empty stream.
@@ -560,6 +629,31 @@ class LogLossMetric(BaseMetric):
             self.positives_ += 1
         else:
             self.negatives_ += 1
+        return self
+
+    def update_batch(self, y_true: Iterable[int], y_pred: Iterable[float]) -> LogLossMetric:
+        """Updates the metric with batches of true classes and predicted anomaly probabilities in vectorized form.
+
+        Args:
+            y_true (Iterable[int]): Ground truth classes in stream order. Each is 1 or 0.
+            y_pred (Iterable[float]): Predicted anomaly probabilities in [0, 1], in stream order.
+
+        Raises:
+            ValueError: If the lengths differ, any `y_true` is not 0 or 1, or any
+                `y_pred` is outside [0, 1] or NaN. Invalid batches leave the metric unchanged.
+
+        Returns:
+            LogLossMetric: The metric itself.
+        """
+        yt, yp = _binary_probability_batch(
+            y_true, y_pred, "y_pred must be a probability between 0 and 1."
+        )
+        p = np.clip(yp, self.eps, 1.0 - self.eps)
+        positives = int(yt.sum())
+        self.total_loss_ += float(-np.log(np.where(yt == 1, p, 1.0 - p)).sum())
+        self.count_ += len(yt)
+        self.positives_ += positives
+        self.negatives_ += len(yt) - positives
         return self
 
     def get(self) -> float | None:

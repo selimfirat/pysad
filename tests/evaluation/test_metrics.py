@@ -427,3 +427,105 @@ def test_metrics_empty_batch(metric_cls):
     reference = cls()
     reference.update_batch([1, 0, 1, 0], [1, 0, 0, 1])
     assert metric.get() == reference.get()
+
+
+PROBABILITY_METRICS = [
+    "BrierScoreMetric",
+    "ExpectedCalibrationErrorMetric",
+    "LogLossMetric",
+]
+
+
+@pytest.mark.parametrize("metric_name", PROBABILITY_METRICS)
+@pytest.mark.parametrize("as_array", [False, True])
+def test_probability_metric_batch_matches_sequential(metric_name, as_array):
+    """Vectorized batches give the same state as sequential updates, including bin edges."""
+    import numpy as np
+
+    import pysad.evaluation as evaluation
+
+    cls = getattr(evaluation, metric_name)
+    rng = np.random.default_rng(0)
+    labels = rng.integers(0, 2, size=200)
+    probabilities = rng.random(200)
+    probabilities[:12] = [0.0, 1.0, 0.1, 0.2, 0.5, 0.9, 0.3, 0.7, 0.0, 1.0, 0.6, 0.4]
+    if not as_array:
+        labels, probabilities = labels.tolist(), probabilities.tolist()
+
+    sequential = cls()
+    for label, probability in zip(labels, probabilities, strict=True):
+        sequential.update(label, probability)
+
+    batched = cls()
+    batched.update(1, 0.25)
+    batched.update(0, 0.75)
+    reference = cls()
+    reference.update(1, 0.25)
+    reference.update(0, 0.75)
+    for label, probability in zip(labels, probabilities, strict=True):
+        reference.update(label, probability)
+
+    assert batched.update_batch(labels, probabilities) is batched
+    assert batched.get() == pytest.approx(reference.get())
+    assert batched.has_both_classes() == reference.has_both_classes()
+
+    fresh = cls().update_batch(labels, probabilities)
+    assert fresh.get() == pytest.approx(sequential.get())
+    if metric_name == "ExpectedCalibrationErrorMetric":
+        np.testing.assert_array_equal(fresh.counts_, sequential.counts_)
+
+
+@pytest.mark.parametrize("metric_name", PROBABILITY_METRICS)
+@pytest.mark.parametrize(
+    "labels, probabilities, match",
+    [
+        ([1, 2], [0.5, 0.5], "y_true must be 0 or 1"),
+        ([1, -1], [0.5, 0.5], "y_true must be 0 or 1"),
+        ([1, 0], [0.5, 1.5], "y_pred must be a"),
+        ([1, 0], [0.5, -0.1], "y_pred must be a"),
+        ([1, 0], [0.5, float("nan")], "y_pred must be a"),
+        ([1, 0], [0.5, float("inf")], "y_pred must be a"),
+        ([1, 0], [0.5], "same length"),
+    ],
+)
+def test_probability_metric_invalid_batch_leaves_state_unchanged(
+    metric_name, labels, probabilities, match
+):
+    """A batch with any invalid pair raises before updating the metric."""
+    import pysad.evaluation as evaluation
+
+    cls = getattr(evaluation, metric_name)
+    metric = cls()
+    metric.update(1, 0.8)
+    before = metric.get()
+
+    with pytest.raises(ValueError, match=match):
+        metric.update_batch(labels, probabilities)
+
+    assert metric.get() == before
+    assert not metric.has_both_classes()
+    metric.update(0, 0.2)
+    reference = cls()
+    reference.update(1, 0.8)
+    reference.update(0, 0.2)
+    assert metric.get() == reference.get()
+
+
+@pytest.mark.parametrize("metric_name", PROBABILITY_METRICS)
+def test_probability_metric_empty_batch(metric_name):
+    """Empty batches keep the empty or current score and allow later updates."""
+    import numpy as np
+
+    import pysad.evaluation as evaluation
+
+    cls = getattr(evaluation, metric_name)
+    metric = cls()
+    empty = metric.get()
+    assert metric.update_batch([], []) is metric
+    assert metric.update_batch(np.array([], dtype=int), np.array([], dtype=float)) is metric
+    assert metric.get() == empty
+
+    metric.update(1, 0.8)
+    before = metric.get()
+    metric.update_batch([], [])
+    assert metric.get() == before

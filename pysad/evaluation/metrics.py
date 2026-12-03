@@ -104,16 +104,27 @@ class BaseSKLearnMetric(BaseMetric, metaclass=ABCMeta):
         Args:
             y_true (int): Ground truth class. Either 1 or 0.
             y_pred (float): Predicted class or anomaly score. Higher values correspond to more anomalousness and lower values correspond to more normalness.
+
+        Raises:
+            ValueError: If ``y_true`` is not ``0`` or ``1``.
         """
+        if y_true not in (0, 1):
+            raise ValueError(_BINARY_LABEL_ERROR)
         self.y_true.append(y_true)
         self.y_pred.append(y_pred)
 
     def update_batch(self, y_true: Iterable[int], y_pred: Iterable[float]) -> BaseSKLearnMetric:
-        """Appends batches of true labels and predicted values in stream order."""
+        """Appends batches of true labels and predicted values in stream order.
+
+        Raises:
+            ValueError: If ``y_true`` and ``y_pred`` differ in length or ``y_true`` contains values other than ``0`` or ``1``.
+        """
         yt_list = y_true.tolist() if isinstance(y_true, np.ndarray) else list(y_true)
         yp_list = y_pred.tolist() if isinstance(y_pred, np.ndarray) else list(y_pred)
         if len(yt_list) != len(yp_list):
             raise ValueError(_LENGTH_MISMATCH_ERROR)
+        if any(yt not in (0, 1) for yt in yt_list):
+            raise ValueError(_BINARY_LABEL_ERROR)
         self.y_true.extend(yt_list)
         self.y_pred.extend(yp_list)
         return self

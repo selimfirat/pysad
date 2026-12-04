@@ -1,4 +1,4 @@
-gradio==6.33.0
+gradio==6.40.0
 plotly==7.2.0
 fastapi==0.165.1
 uvicorn[standard]==0.55.0

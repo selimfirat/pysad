@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import shutil
 import subprocess
@@ -166,6 +167,18 @@ def stage_space(stage_dir: Path, wheel_path: Path, *, skip_jupyterlite: bool = F
     return out
 
 
+def _write_hashed_requirements(src_req: Path, dest_req: Path, wheel_path: Path) -> None:
+    """Copy `src_req` to `dest_req` and append the staged wheel with its SHA-256 hash."""
+    digest = hashlib.sha256(wheel_path.read_bytes()).hexdigest()
+    lines = [
+        line
+        for line in src_req.read_text(encoding="utf-8").splitlines()
+        if not line.strip().startswith("pysad")
+    ]
+    lines.append(f"./wheels/{wheel_path.name} --hash=sha256:{digest}")
+    dest_req.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
 def stage_studio(stage_dir: Path, wheel_path: Path) -> Path:
     """Stage the unified Docker Studio + Live SSE Space with exact wheel pinning."""
     out = stage_dir / "studio"
@@ -181,13 +194,7 @@ def stage_studio(stage_dir: Path, wheel_path: Path) -> Path:
     wheels_dir = out / "wheels"
     wheels_dir.mkdir(parents=True, exist_ok=True)
     shutil.copy2(wheel_path, wheels_dir / wheel_path.name)
-
-    req_lines = [
-        line
-        for line in (src / _REQUIREMENTS_TXT).read_text(encoding="utf-8").splitlines()
-        if not line.strip().startswith("pysad")
-    ]
-    (out / _REQUIREMENTS_TXT).write_text("\n".join(req_lines) + "\n", encoding="utf-8")
+    _write_hashed_requirements(src / _REQUIREMENTS_TXT, out / _REQUIREMENTS_TXT, wheel_path)
     return out
 
 
@@ -195,14 +202,13 @@ def _stage_docker_space(name: str, stage_dir: Path, wheel_path: Path) -> Path:
     out = stage_dir / name
     out.mkdir(parents=True, exist_ok=True)
     src = REPO_ROOT / "spaces" / name
-    for filename in ("Dockerfile", "server.py", _INDEX_HTML, _REQUIREMENTS_TXT, _README_MD):
+    for filename in ("Dockerfile", "server.py", _INDEX_HTML, _README_MD):
         shutil.copy2(src / filename, out / filename)
     _copy_shared_data(out / "data")
     wheels_dir = out / "wheels"
     wheels_dir.mkdir(parents=True, exist_ok=True)
-    # Pin the wheel under a stable name so the Dockerfile can install it without
-    # a wildcard (scorecard Pinned-Dependencies).
-    shutil.copy2(wheel_path, wheels_dir / "pysad.whl")
+    shutil.copy2(wheel_path, wheels_dir / wheel_path.name)
+    _write_hashed_requirements(src / _REQUIREMENTS_TXT, out / _REQUIREMENTS_TXT, wheel_path)
     return out
 
 

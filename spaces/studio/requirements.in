@@ -1,0 +1,15 @@
+# Regenerate on Linux with Python 3.12:
+#   uv pip compile --generate-hashes --python-platform x86_64-unknown-linux-gnu --python-version 3.12 --no-annotate spaces/studio/requirements.in -o spaces/studio/requirements.txt
+gradio==6.33.0
+plotly==7.2.0
+fastapi==0.165.1
+uvicorn[standard]==0.55.0
+python-multipart==0.0.34
+# Transitive security floors (matching pyproject.toml / OSV).
+certifi>=2026.10.18
+orjson>=3.11.6
+pillow>=12.3.0
+# PySAD runtime dependencies (for installing the staged pysad wheel with --require-hashes).
+numpy==2.4.6
+scikit-learn==1.9.1
+scipy>=1.15.4

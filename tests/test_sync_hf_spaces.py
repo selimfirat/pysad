@@ -33,13 +33,18 @@ def test_stage_all_spaces_creates_complete_bundles(tmp_path: Path):
 
     studio_reqs = (staged["studio"] / "requirements.txt").read_text(encoding="utf-8")
     assert "gradio" in studio_reqs
+    assert "--hash=sha256:" in studio_reqs
+    assert "./wheels/pysad-" in studio_reqs
     assert (staged["studio"] / "live.html").is_file()
     assert (staged["studio"] / "server.py").is_file()
 
     assert (staged["studio"] / "Dockerfile").is_file()
     assert list((staged["studio"] / "wheels").glob("pysad-*.whl"))
     assert (staged["mcp"] / "Dockerfile").is_file()
-    assert (staged["mcp"] / "wheels" / "pysad.whl").is_file()
+    assert list((staged["mcp"] / "wheels").glob("pysad-*.whl"))
+    mcp_reqs = (staged["mcp"] / "requirements.txt").read_text(encoding="utf-8")
+    assert "--hash=sha256:" in mcp_reqs
+    assert "./wheels/pysad-" in mcp_reqs
 
     for space_name, folder in staged.items():
         readme = (folder / "README.md").read_text(encoding="utf-8")

@@ -142,3 +142,51 @@ def test_polars_streamer_nulls_across_buffers(as_frame):
             np.testing.assert_array_equal(label, [expected])
         else:
             assert label is expected
+
+
+def test_polars_streamer_shuffled_chunks_and_alignment(monkeypatch):
+    num_rows = 1_100
+    values = [i for i in range(num_rows - 1)] + [None]
+    df = pl.DataFrame(
+        {
+            "a": pl.Series(values, dtype=pl.Int16),
+            "b": np.arange(num_rows, dtype="float32"),
+        }
+    )
+    labels = pl.Series("label", [True] * (num_rows - 1) + [None])
+
+    frame_call_sizes: list[int] = []
+    series_call_sizes: list[int] = []
+    orig_df_to_numpy = pl.DataFrame.to_numpy
+    orig_series_to_numpy = pl.Series.to_numpy
+
+    def tracked_df_to_numpy(self, *args, **kwargs):
+        frame_call_sizes.append(len(self))
+        return orig_df_to_numpy(self, *args, **kwargs)
+
+    def tracked_series_to_numpy(self, *args, **kwargs):
+        series_call_sizes.append(len(self))
+        return orig_series_to_numpy(self, *args, **kwargs)
+
+    monkeypatch.setattr(pl.DataFrame, "to_numpy", tracked_df_to_numpy)
+    monkeypatch.setattr(pl.Series, "to_numpy", tracked_series_to_numpy)
+
+    rows = list(PolarsStreamer(shuffle=True, random_state=7).iter(df, labels))
+    repeat_rows = list(PolarsStreamer(shuffle=True, random_state=7).iter(df, labels))
+
+    assert len(rows) == num_rows
+    assert series_call_sizes == []
+    assert frame_call_sizes
+    assert max(frame_call_sizes) <= 513 < num_rows
+
+    expected_order = list(ArrayStreamer(shuffle=True, random_state=7).iter(np.arange(num_rows)))
+    for (row, label), idx, (rep_row, rep_label) in zip(
+        rows, expected_order, repeat_rows, strict=True
+    ):
+        assert row.dtype == np.dtype("float32")
+        expected_a = np.nan if idx == num_rows - 1 else float(idx)
+        np.testing.assert_array_equal(row, np.array([expected_a, idx], dtype="float32"))
+        expected_label = None if idx == num_rows - 1 else True
+        assert label is expected_label
+        np.testing.assert_array_equal(rep_row, row)
+        assert rep_label is label

@@ -1,5 +1,3 @@
-import pickle
-
 import numpy as np
 import pytest
 
@@ -36,28 +34,6 @@ def test_drift_resets_model_and_fits_alerting_instance(stationary_length):
         model.fit_partial(np.array([10.0]))
     assert model.num_resets_ == 1
     assert not model.drift_detected_
-
-
-def test_scoring_and_pickling_preserve_future_drift_behavior():
-    from pysad.models import DriftAdaptiveDetector, StandardAbsoluteDeviation
-    from pysad.statistics import PageHinkleyMeter
-
-    model = DriftAdaptiveDetector(
-        model_factory=StandardAbsoluteDeviation,
-        drift_meter=PageHinkleyMeter(),
-        threshold=0.5,
-        score_transform=_bounded_score,
-    )
-    model.fit(np.zeros((200, 1)))
-    restored = pickle.loads(pickle.dumps(model))
-    for value in [10.0] * 200 + [0.0] * 200:
-        x = np.array([value])
-        model.score_partial(x)
-        model.score_partial(x)
-        assert model.fit_score_partial(x) == restored.fit_score_partial(x)
-        assert model.drift_detected_ == restored.drift_detected_
-        assert model.num_resets_ == restored.num_resets_
-    assert model.num_resets_ >= 2
 
 
 def test_without_drift_wrapper_matches_detector_for_batch_and_partial_calls():

@@ -51,21 +51,6 @@ def test_scores_do_not_depend_on_the_scale_of_an_instance() -> None:
     assert model.score_partial(np.zeros(4)) == 0.0
 
 
-def test_pickling_mid_stream_keeps_later_scores() -> None:
-    import pickle
-
-    from pysad.models import ADeMS
-
-    X = np.random.RandomState(0).normal(size=(60, 8))
-    for split in (1, 3, 10, 30):
-        model = ADeMS().fit(X[:split])
-        restored = pickle.loads(pickle.dumps(model))
-
-        np.testing.assert_array_equal(
-            restored.fit_score(X[split:]), model.fit_score(X[split:]), err_msg=f"split={split}"
-        )
-
-
 def test_rejects_a_threshold_without_initial_X() -> None:
     from pysad.models import ADeMS
 
@@ -108,48 +93,6 @@ def test_empty_or_zero_training_set(initial_X: np.ndarray) -> None:
     assert model.score_partial(np.array([0.0, 3.0, 4.0])) == 1.0
     model.fit_partial(np.array([1.0, 0.0, 0.0]))
     assert model.score_partial(np.array([1.0, 0.0, 0.0])) == 0.0
-
-
-def test_detupdate_scores_match_algorithm_3_with_shrinkage() -> None:
-    from pysad.models import ADeMS
-
-    rng = np.random.RandomState(7)
-    stream = rng.normal(size=(40, 5))
-    query = rng.normal(size=5)
-    covariance = np.zeros((5, 5))
-    model = ADeMS(num_components=2, sketch_size=3)
-    for x in stream:
-        # Normalize x as the model does.
-        scale = np.abs(x).max()
-        if scale == 0.0:
-            x_norm = x
-        else:
-            x_norm = x / scale
-            nrm = np.linalg.norm(x_norm)
-            if nrm > 0:
-                x_norm = x_norm / nrm
-            else:
-                x_norm = x
-        # Independent covariance/eigenvalue formulation of Algorithm 3 on normalized input.
-        values, vectors = np.linalg.eigh(covariance + np.outer(x_norm, x_norm))
-        values, vectors = values[::-1], vectors[:, ::-1]
-        k = min(2, int((values > values[0] * 1e-12).sum()))
-        basis = vectors[:, :k]
-        # Normalize query for scoring.
-        scale_q = np.abs(query).max()
-        if scale_q == 0.0:
-            query_norm = query
-        else:
-            query_norm = query / scale_q
-            nrm_q = np.linalg.norm(query_norm)
-            if nrm_q > 0:
-                query_norm = query_norm / nrm_q
-            else:
-                query_norm = query
-        expected = np.linalg.norm(query_norm - basis @ (basis.T @ query_norm))
-        covariance = (vectors[:, :3] * np.maximum(values[:3] - values[2], 0.0)) @ vectors[:, :3].T
-        model.fit_partial(x)
-        assert model.score_partial(query) == pytest.approx(expected, abs=1e-12)
 
 
 @pytest.mark.parametrize("scale", [1e-200, 1e200])

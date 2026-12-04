@@ -269,3 +269,65 @@ def test_pandas_streamer_nullable_labels(as_frame):
     for i, (_, label) in enumerate(rows):
         assert label.dtype == expected.dtype
         np.testing.assert_array_equal(label, expected[i : i + 1] if as_frame else expected[i])
+
+
+def test_pandas_streamer_shuffled_chunks_and_alignment(monkeypatch):
+    num_rows = 320
+    custom_index = np.arange(1000, 1000 + num_rows)
+    nullable_col = pd.Series(np.arange(num_rows, dtype="int64"), index=custom_index, dtype="Int64")
+    nullable_col.iloc[-1] = pd.NA
+    single_df = pd.DataFrame({"a": nullable_col}, index=custom_index)
+    mixed_df = pd.DataFrame(
+        {"a": nullable_col, "b": np.arange(num_rows) * 0.5},
+        index=custom_index,
+    )
+    labels = pd.Series(
+        np.arange(num_rows) + 10, index=np.arange(2000, 2000 + num_rows), dtype="int32"
+    )
+
+    call_sizes: list[int] = []
+    orig_df_to_numpy = pd.DataFrame.to_numpy
+    orig_series_to_numpy = pd.Series.to_numpy
+
+    def tracked_df_to_numpy(self, *args, **kwargs):
+        call_sizes.append(len(self))
+        return orig_df_to_numpy(self, *args, **kwargs)
+
+    def tracked_series_to_numpy(self, *args, **kwargs):
+        call_sizes.append(len(self))
+        return orig_series_to_numpy(self, *args, **kwargs)
+
+    monkeypatch.setattr(pd.DataFrame, "to_numpy", tracked_df_to_numpy)
+    monkeypatch.setattr(pd.Series, "to_numpy", tracked_series_to_numpy)
+
+    # 1. Single-column nullable Int64 promotes consistently to float64 across shuffled chunks.
+    single_rows = list(PandasStreamer(shuffle=True, random_state=7).iter(single_df, labels))
+    repeat_rows = list(PandasStreamer(shuffle=True, random_state=7).iter(single_df, labels))
+
+    assert len(single_rows) == num_rows
+    assert call_sizes
+    assert max(call_sizes) <= 128 < num_rows
+
+    expected_order = list(ArrayStreamer(shuffle=True, random_state=7).iter(np.arange(num_rows)))
+    for (row, label), idx, (rep_row, rep_label) in zip(
+        single_rows, expected_order, repeat_rows, strict=True
+    ):
+        assert row.dtype == np.dtype("float64")
+        assert label.dtype == np.dtype("int32")
+        expected_val = np.nan if idx == num_rows - 1 else float(idx)
+        np.testing.assert_array_equal(row, [expected_val])
+        assert label == idx + 10
+        np.testing.assert_array_equal(rep_row, row)
+        assert rep_label == label
+
+    # 2. Multi-column DataFrame matches unshuffled dtypes, missing values, and label alignment.
+    call_sizes.clear()
+    unshuffled_mixed = list(PandasStreamer(shuffle=False).iter(mixed_df, labels))
+    shuffled_mixed = list(PandasStreamer(shuffle=True, random_state=7).iter(mixed_df, labels))
+
+    assert max(call_sizes) <= 128 < num_rows
+    for (row, label), idx in zip(shuffled_mixed, expected_order, strict=True):
+        exp_row, exp_label = unshuffled_mixed[idx]
+        assert row.dtype == exp_row.dtype
+        pd.testing.assert_series_equal(pd.Series(row), pd.Series(exp_row))
+        assert label == exp_label

@@ -21,53 +21,9 @@ Run it without options to score the built-in synthetic stream with LODA in the t
 
    $ pysad-live
 
-The command groups options into data source, detector, calibrator, display, web dashboard, and output.
+Pass extra detector or calibrator constructor arguments as JSON strings with ``--detector-kwargs`` and ``--calibrator-kwargs``. Use ``--detector-seed`` to set the random seed (default is 42).
 
-Data source
-~~~~~~~~~~~
-
-.. code-block:: console
-
-   # Built-in streams
-   $ pysad-live --source nyc_taxi --max-points 2000
-   $ pysad-live --source creditcard --max-points 5000
-
-   # Your own CSV file
-   $ pysad-live --source data.csv --csv-delimiter ";" --no-csv-header --detector rs_hash
-
-``--source`` takes ``synthetic``, ``nyc_taxi``, ``arrhythmia``, ``creditcard``, or a path to a CSV file. The default is ``synthetic``. Each row of a CSV file becomes one stream point. Use ``--csv-delimiter`` for another single-character delimiter. Use ``--no-csv-header`` when the file has no header row to skip.
-
-Detector and calibrator
-~~~~~~~~~~~~~~~~~~~~~~~
-
-.. code-block:: console
-
-   $ pysad-live --source synthetic --detector xstream --calibrator conformal --threshold 0.99
-
-``--detector`` picks the detector. The default is ``loda``. ``--calibrator`` turns each raw score into a calibrated value between 0 and 1. The default is ``conformal``. Use ``--threshold`` to set the alert threshold for the calibrated score. The default is 0.95.
-
-Pass extra constructor arguments as JSON strings with ``--detector-kwargs`` and ``--calibrator-kwargs``. Use ``--detector-seed`` to set the random seed. The default seed is 42.
-
-Display
-~~~~~~~
-
-Use ``--width``, ``--height``, ``--max-features``, ``--history``, and ``--refresh-rate`` to control the terminal dashboard. Use ``--no-labels`` to hide ground truth labels. Use ``--no-ribbon`` to hide the conformal ribbon.
-
-Web dashboard
-~~~~~~~~~~~~~
-
-Add ``--web`` to open the web dashboard in your browser. Use ``--port`` and ``--host`` to choose where the server listens. The defaults are port 8080 and host 127.0.0.1.
-
-.. code-block:: console
-
-   $ pysad-live --source synthetic --web --host 0.0.0.0 --port 9090
-
-Output
-~~~~~~
-
-Add ``--json-output`` to print one JSON line per point instead of the terminal UI. Use ``--log-file`` to log alerts to a file in JSON lines format. Use ``--max-points`` to stop after a fixed number of points.
-
-See :doc:`/guides/live_dashboard` for the full usage and :doc:`/api/live` for the command reference.
+See :doc:`/guides/live_dashboard` for the full option list (data source, detector and calibrator, display, web dashboard, and output) and :doc:`/api/live` for the command reference.
 
 pysad.mcp
 ---------

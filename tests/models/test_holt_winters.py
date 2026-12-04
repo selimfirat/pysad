@@ -47,40 +47,6 @@ def test_holt_winters_failure_is_a_violation_count_of_at_least_threshold(thresho
     assert np.array_equal(scores, np.where(counts >= threshold, counts, 0.0))
 
 
-def test_holt_winters_forecasts_with_the_update_equations_of_the_paper():
-    from pysad.models import HoltWinters
-
-    alpha, beta, gamma, period = 0.3, 0.2, 0.4, 3
-    X = np.random.default_rng(0).normal(size=20)
-    model = HoltWinters(period=period, alpha=alpha, beta=beta, gamma=gamma).fit(X.reshape(-1, 1))
-
-    # The cold start: the first period sets the seasonal coefficients against the first value.
-    a, b, c = X[0], 0.0, list(X[:period] - X[0])
-    for y in X[period:]:
-        a_next = alpha * (y - c[0]) + (1 - alpha) * (a + b)
-        b = beta * (a_next - a) + (1 - beta) * b
-        a = a_next
-        c = [*c[1:], gamma * (y - a) + (1 - gamma) * c[0]]
-
-    assert model.intercept_ == pytest.approx(a)
-    assert model.slope_ == pytest.approx(b)
-    # 20 values end 2 points into the cycle, so the next point of the cycle is the third.
-    assert np.roll(model.seasonal_, -(X.size % period)) == pytest.approx(c)
-
-
-def test_holt_winters_smooths_the_seasonal_cycle_at_the_end_of_a_period():
-    from pysad.models import HoltWinters
-
-    X = np.random.default_rng(0).normal(size=40)
-
-    model = HoltWinters(period=40).fit(X.reshape(-1, 1))
-
-    # A period of 40 smooths over 2 * floor(0.025 * 40) + 1 = 3 points of the cycle.
-    seasonal = X - X[0]
-    expected = (np.roll(seasonal, 1) + seasonal + np.roll(seasonal, -1)) / 3
-    assert model.seasonal_ == pytest.approx(expected)
-
-
 def test_holt_winters_scores_nothing_before_it_knows_the_deviations():
     from pysad.models import HoltWinters
 

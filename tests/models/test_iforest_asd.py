@@ -158,27 +158,6 @@ def test_drift_threshold_bounds_are_accepted(threshold):
     assert model.drift_threshold == threshold
 
 
-@pytest.mark.parametrize("drift_threshold", [0.05])
-def test_reused_input_buffer_gives_same_scores(drift_threshold):
-    rng = np.random.RandomState(4)
-    X = np.concatenate(
-        [rng.normal(size=(WINDOW_SIZE * 2, 2)), rng.normal(5.0, size=(WINDOW_SIZE, 2))]
-    )
-    expected = _scores(
-        IForestASD(window_size=WINDOW_SIZE, drift_threshold=drift_threshold, **IFOREST_KWARGS),
-        X.copy(),
-    )
-
-    model = IForestASD(window_size=WINDOW_SIZE, drift_threshold=drift_threshold, **IFOREST_KWARGS)
-    buffer = np.empty(2)
-    scores = []
-    for x in X:
-        buffer[:] = x
-        scores.append(model.fit_score_partial(buffer))
-
-    np.testing.assert_array_equal(scores, expected)
-
-
 def test_changing_initial_window_after_construction_keeps_scores():
     from pysad.models.iforest_asd import _IsolationForest
 

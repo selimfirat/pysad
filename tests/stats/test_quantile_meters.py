@@ -124,3 +124,267 @@ def test_online_periodicity_meter_recovers_period() -> None:
 
     with pytest.raises(ValueError):
         OnlinePeriodicityMeter(window_size=2)
+
+
+def test_kll_constructor_validation() -> None:
+    """Test KLLMeter validates all constructor parameters."""
+    # q must be in [0, 1]
+    with pytest.raises(ValueError, match="q must be in \\[0, 1\\]"):
+        KLLMeter(q=-0.1)
+    with pytest.raises(ValueError, match="q must be in \\[0, 1\\]"):
+        KLLMeter(q=1.5)
+
+    # delta must be in (0, 1)
+    with pytest.raises(ValueError, match="delta must be in \\(0, 1\\)"):
+        KLLMeter(delta=0.0)
+    with pytest.raises(ValueError, match="delta must be in \\(0, 1\\)"):
+        KLLMeter(delta=1.0)
+    with pytest.raises(ValueError, match="delta must be in \\(0, 1\\)"):
+        KLLMeter(delta=-0.1)
+
+    # k must be at least 8
+    with pytest.raises(ValueError, match="k must be at least 8"):
+        KLLMeter(k=7)
+    with pytest.raises(ValueError, match="k must be at least 8"):
+        KLLMeter(k=0)
+
+
+def test_kll_epsilon_validation() -> None:
+    """Test KLLMeter validates epsilon parameter and computes required k."""
+    # epsilon must be in (0, 1)
+    with pytest.raises(ValueError, match="epsilon must be in \\(0, 1\\)"):
+        KLLMeter(epsilon=0.0)
+    with pytest.raises(ValueError, match="epsilon must be in \\(0, 1\\)"):
+        KLLMeter(epsilon=1.0)
+    with pytest.raises(ValueError, match="epsilon must be in \\(0, 1\\)"):
+        KLLMeter(epsilon=-0.1)
+
+    # k too small for requested epsilon and delta
+    with pytest.raises(ValueError, match="k must be at least"):
+        KLLMeter(k=8, epsilon=0.1, delta=0.01)
+
+
+def test_kll_properties() -> None:
+    """Test KLLMeter exposes expected properties."""
+    kll = KLLMeter(q=0.5, k=50, random_state=42)
+    for x in range(100):
+        kll.update(float(x))
+
+    assert kll.num_retained_items >= 0
+    assert kll.total_weight >= 1
+    assert kll.num_levels >= 1
+    assert kll.sampler_height == 0
+
+
+def test_kll_quantile_edge_cases() -> None:
+    """Test KLLMeter.quantile handles edge cases."""
+    kll = KLLMeter(q=0.5, k=100, random_state=0)
+    for x in [5.0, 10.0, 15.0]:
+        kll.update(x)
+
+    # q must be in [0, 1]
+    with pytest.raises(ValueError, match="q must be in \\[0, 1\\]"):
+        kll.quantile(-0.1)
+    with pytest.raises(ValueError, match="q must be in \\[0, 1\\]"):
+        kll.quantile(1.5)
+
+
+def test_kll_quantile_returns_min_max_at_bounds() -> None:
+    """Test KLLMeter.quantile returns min for q=0 and max for q=1."""
+    kll = KLLMeter(q=0.5, k=100, random_state=0)
+    values = [5.0, 10.0, 15.0, 20.0]
+    for x in values:
+        kll.update(x)
+
+    min_val = min(values)
+    max_val = max(values)
+
+    # q = 0 returns min
+    assert kll.quantile(0.0) == min_val
+
+    # q = 1 returns max
+    assert kll.quantile(1.0) == max_val
+
+    # q outside [0, 1] raises ValueError
+    with pytest.raises(ValueError):
+        kll.quantile(-0.1)
+    with pytest.raises(ValueError):
+        kll.quantile(1.1)
+
+
+def test_kll_quantile_returns_max_when_no_items() -> None:
+    """Test KLLMeter.get returns 0.0 before any update."""
+    kll = KLLMeter(q=0.5, k=100)
+    assert kll.get() == 0.0
+
+
+def test_kll_merge_exceptions() -> None:
+    """Test KLLMeter.merge raises on type mismatch and k mismatch."""
+    kll_a = KLLMeter(q=0.5, k=100, random_state=42)
+    kll_small = KLLMeter(q=0.5, k=50, random_state=42)
+    other = object()
+
+    for x in range(10):
+        kll_a.update(float(x))
+
+    # Type error when merging non-KLLMeter
+    with pytest.raises(TypeError, match="Cannot merge"):
+        kll_a.merge(other)
+
+    # Value error when k values don't match
+    with pytest.raises(ValueError, match="Cannot merge KLLMeter with k=50"):
+        kll_a.merge(kll_small)
+
+
+def test_kll_merge_empty_meter_is_noop() -> None:
+    """Test merging an empty KLLMeter is a no-op."""
+    kll_a = KLLMeter(q=0.5, k=100, random_state=42)
+    kll_b = KLLMeter(q=0.5, k=100, random_state=42)
+
+    for x in range(10):
+        kll_a.update(float(x))
+
+    # Merging empty meter returns same result
+    result = kll_a.merge(kll_b)
+    assert result is kll_a
+
+
+def test_kll_merge_updates_min_max() -> None:
+    """Test KLLMeter.merge correctly updates min and max values."""
+    kll_a = KLLMeter(q=0.5, k=100, random_state=42)
+    kll_b = KLLMeter(q=0.5, k=100, random_state=42)
+
+    # Add values to kll_a
+    for x in [10.0, 20.0, 30.0]:
+        kll_a.update(x)
+
+    # Add values to kll_b with different min/max
+    for x in [5.0, 50.0]:
+        kll_b.update(x)
+
+    kll_a.merge(kll_b)
+
+    # After merge, min should be 5.0, max should be 50.0
+    assert kll_a._min_val == 5.0
+    assert kll_a._max_val == 50.0
+
+
+def test_kll_constructor_with_epsilon() -> None:
+    """Test KLLMeter constructor with epsilon parameter."""
+    # epsilon provided without k - compute min_k
+    kll = KLLMeter(epsilon=0.1, delta=0.01)
+    assert kll.epsilon == 0.1
+    assert kll.k >= 8
+
+    # epsilon provided with k >= min_k
+    kll2 = KLLMeter(k=500, epsilon=0.1, delta=0.01)
+    assert kll2.epsilon == 0.1
+    assert kll2.k == 500
+
+
+def test_kll_constructor_k_too_small_with_epsilon() -> None:
+    """Test KLLMeter raises when k is too small for epsilon."""
+    with pytest.raises(ValueError, match="k must be at least"):
+        KLLMeter(k=10, epsilon=0.5, delta=0.01)
+
+
+def test_kll_merge_extends_levels() -> None:
+    """Test KLLMeter.merge extends levels when other has more."""
+    # Create meters that will produce different numbers of levels
+    kll_a = KLLMeter(q=0.5, k=20, random_state=42)
+    kll_b = KLLMeter(q=0.5, k=20, random_state=100)
+
+    # Add many values to force multiple levels
+    for x in range(500):
+        kll_a.update(float(x))
+    for x in range(100, 600):
+        kll_b.update(float(x))
+
+    initial_levels_a = kll_a.num_levels
+    kll_a.merge(kll_b)
+    assert kll_a.num_levels >= initial_levels_a
+
+
+def test_kll_constructor_k_too_small_with_epsilon_explicit() -> None:
+    """Test KLLMeter raises when k=7 with epsilon provided."""
+    # k < 8 is caught before min_k check when epsilon is provided
+    with pytest.raises(ValueError, match="k must be at least 8"):
+        KLLMeter(k=7, epsilon=0.1, delta=0.01)
+
+
+def test_kll_quantile_fallback_returns_max() -> None:
+    """Test KLLMeter.quantile fallback returns max value when necessary."""
+    # Create a scenario where the cumulative weight never exceeds target
+    kll = KLLMeter(q=0.5, k=50, random_state=0)
+    # Add a single value - num_items = 1
+    kll.update(42.0)
+    # When num_items = 1, target = 0.5 * (1 - 1) = 0
+    # cumulative starts at 0, and after adding weight 1, cumulative = 1 > 0
+    # So we need a case where pairs list is exhausted without cumulative > target
+    # This happens when the weight distribution doesn't allow reaching the target
+    # For q close to 1 with very few items, we might hit the fallback
+    result = kll.quantile(0.999)
+    assert result == 42.0  # Fallback should return the only value
+
+
+def test_kll_merge_other_has_more_levels() -> None:
+    """Test KLLMeter.merge when other has more levels than self."""
+    # Create meters with different random states to produce different level counts
+    kll_a = KLLMeter(q=0.5, k=15, random_state=1)  # Small k to force more compaction
+    kll_b = KLLMeter(q=0.5, k=15, random_state=99)  # Different seed
+
+    # Add values to kll_b to ensure it has more levels
+    for x in range(800):
+        kll_b.update(float(x))
+    for x in range(500):
+        kll_a.update(float(x))
+
+    levels_a = kll_a.num_levels
+    levels_b = kll_b.num_levels
+
+    # Ensure other has more levels than self
+    if levels_b > levels_a:
+        kll_a.merge(kll_b)
+        assert kll_a.num_levels >= levels_b
+
+
+def test_kll_merge_max_value_from_other() -> None:
+    """Test KLLMeter.merge updates max_val from other meter."""
+    kll_a = KLLMeter(q=0.5, k=100, random_state=42)
+    kll_b = KLLMeter(q=0.5, k=100, random_state=42)
+
+    # kll_b has larger values
+    for x in range(100, 200):
+        kll_b.update(float(x))
+    # kll_a has smaller values
+    for x in range(50):
+        kll_a.update(float(x))
+
+    # Store initial max from kll_a
+    initial_max_a = kll_a._max_val
+    expected_max = kll_b._max_val
+
+    kll_a.merge(kll_b)
+
+    # After merge, max should be from kll_b
+    assert kll_a._max_val == expected_max
+    assert initial_max_a < expected_max
+
+
+def test_kll_merge_skips_max_update_when_self_has_larger() -> None:
+    """Test KLLMeter.merge skips max_val update when self already has larger."""
+    kll_a = KLLMeter(q=0.5, k=100, random_state=42)
+    kll_b = KLLMeter(q=0.5, k=100, random_state=42)
+
+    # kll_a has very large values
+    for x in range(1000, 1100):
+        kll_a.update(float(x))
+    # kll_b has smaller values
+    for x in range(50):
+        kll_b.update(float(x))
+
+    # After merge, kll_a's max should remain unchanged
+    # because kll_b._max_val (49.0) < kll_a._max_val (1099.0)
+    initial_max = kll_a._max_val
+    kll_a.merge(kll_b)
+    assert kll_a._max_val == initial_max

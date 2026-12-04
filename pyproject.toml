@@ -242,6 +242,10 @@ ignore = [
 "tests/**" = ["NPY002"]
 # pysad.utils.fix_seed intentionally seeds the global random state for random_state=None components.
 "pysad/utils/__init__.py" = ["NPY002"]
+# Both space engines insert `spaces/` on sys.path before importing the sibling
+# `spaces.shared.engine` core; the import intentionally follows that setup.
+"spaces/pysad_space/engine.py" = ["E402"]
+"spaces/studio/engine.py" = ["E402"]
 
 [tool.mypy]
 python_version = "3.11"

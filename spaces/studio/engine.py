@@ -1,14 +1,18 @@
-"""Zero-maintenance evaluation, explainability, and drift engine for PySAD Studio."""
+"""Zero-maintenance evaluation, explainability, and drift engine for PySAD Studio.
+
+The shared core (stream schemas, dataset loaders, CSV parsing, metrics, detector
+input formatting, anomaly injection, and generic detector construction) lives in
+spaces/shared/engine.py. This module adds Studio-specific discovery, ranking,
+pipeline-code generation, explainability, and drift experiments.
+"""
 
 from __future__ import annotations
 
 import csv
 import inspect
-import io
+import sys
 import time
 from dataclasses import dataclass
-from datetime import UTC, datetime
-from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -20,12 +24,29 @@ import pysad.statistics
 import pysad.transform.probability_calibration as prob_cal
 from pysad.core.base_model import BaseModel
 from pysad.core.base_postprocessor import BasePostprocessor
-from pysad.evaluation import AUPRMetric, AUROCMetric, PrecisionMetric, RecallMetric
+from pysad.evaluation import AUROCMetric
 from pysad.models import DriftAdaptiveDetector
-from pysad.utils import Data, get_minmax_array
+from pysad.utils import get_minmax_array
 
 SPACE_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SPACE_DIR.parents[1] if len(SPACE_DIR.parents) > 1 else SPACE_DIR
+if str(SPACE_DIR.parent) not in sys.path:
+    sys.path.insert(0, str(SPACE_DIR.parent))
+
+from shared.engine import (
+    DetectorTrace,
+    StreamData,
+    _apply_generic_detector_overrides,
+    _build_detector_defaults,
+    _compute_metrics,
+    _format_input,
+    _load_full_arrhythmia,
+    _load_full_creditcard,
+    _load_full_nyc_taxi,
+    apply_injected_anomalies,
+    make_synthetic_drift_stream,
+    parse_csv_stream,
+)
 
 STREAM_SYNTHETIC = "Synthetic Drift + Spikes (4 sensors)"
 STREAM_NYC_TAXI = "NYC Taxi Demand (NAB, univariate)"
@@ -42,7 +63,6 @@ STREAM_CHOICES = [
     STREAM_CSV,
 ]
 DEFAULT_DETECTORS = ["LocalOutlierProbability", "RSHash", "LODA"]
-_LABEL_COLUMN_NAMES = {"label", "labels", "anomaly", "is_anomaly", "class", "target", "y"}
 
 
 def _benchmark_rank_map() -> dict[str, int]:
@@ -113,46 +133,6 @@ EXPLAINABLE_DETECTORS = discover_explainable_detectors()
 
 
 @dataclass(frozen=True)
-class StreamData:
-    """Loaded streaming dataset ready for evaluation."""
-
-    name: str
-    description: str
-    X: np.ndarray
-    y: np.ndarray | None
-    feature_names: list[str]
-    timestamps: list[str] | None
-    seasonal_period: int
-
-    @property
-    def num_points(self) -> int:
-        return int(self.X.shape[0])
-
-    @property
-    def num_features(self) -> int:
-        return int(self.X.shape[1])
-
-
-@dataclass(frozen=True)
-class DetectorTrace:
-    """Prequential evaluation metrics and score trace for one detector."""
-
-    name: str
-    display_name: str
-    raw_scores: np.ndarray
-    calibrated_scores: np.ndarray
-    alerts: np.ndarray
-    us_per_point: float
-    points_per_second: float
-    auroc: float | None
-    aupr: float | None
-    precision: float | None
-    recall: float | None
-    injected_caught: int
-    injected_total: int
-
-
-@dataclass(frozen=True)
 class StudioResult:
     """Complete comparison result returned to Gradio UI."""
 
@@ -166,48 +146,25 @@ class StudioResult:
     status_note: str
 
 
-def _find_local_data_dir(rel_path: str) -> str | None:
-    for candidate in (SPACE_DIR / "data", REPO_ROOT / "examples" / "data"):
-        if (candidate / rel_path).is_file():
-            return str(candidate)
-    return None
-
-
-def make_synthetic_drift_stream(num_points: int = 1200, seed: int = 42) -> StreamData:
-    """Generate a 4-sensor synthetic stream with concept drift and labeled anomalies."""
-    n = int(max(300, num_points))
-    rng = np.random.default_rng(seed)
-    t = np.arange(n, dtype=np.float64)
-    cycle = np.sin(2.0 * np.pi * t / 48.0)
-    drift_start = int(0.52 * n)
-    ramp = np.clip((t - drift_start) / max(30.0, 0.08 * n), 0.0, 1.0)
-
-    s1 = 1.0 + 0.65 * cycle + 1.1 * ramp + rng.normal(0.0, 0.22, n)
-    s2 = 0.50 * np.cos(2.0 * np.pi * t / 48.0) - 0.8 * ramp + rng.normal(0.0, 0.22, n)
-    s3 = -0.5 + 0.45 * np.sin(2.0 * np.pi * t / 24.0 + 0.7) + 0.9 * ramp + rng.normal(0.0, 0.20, n)
-    s4 = 0.4 + 0.35 * np.sin(2.0 * np.pi * t / 72.0) + rng.normal(0.0, 0.22, n)
-    X = np.column_stack([s1, s2, s3, s4])
-    y = np.zeros(n, dtype=int)
-
-    for idx, feat, delta in (
-        (int(0.24 * n), 0, 4.8),
-        (int(0.69 * n), 2, -4.6),
-    ):
-        X[idx, feat] += delta
-        y[idx] = 1
-    p_start = int(0.39 * n)
-    X[p_start : min(n, p_start + 5), 1] += 3.6
-    y[p_start : min(n, p_start + 5)] = 1
-
-    return StreamData(
-        name=STREAM_SYNTHETIC,
-        description=f"4 synthetic sensors, {n} steps, drift near step {drift_start}, {int(y.sum())} anomalies.",
-        X=X,
-        y=y,
-        feature_names=["sensor_1", "sensor_2", "sensor_3", "sensor_4"],
-        timestamps=None,
-        seasonal_period=48,
-    )
+def load_stream(
+    stream_name: str, max_points: int = 1200, csv_data: bytes | str | None = None
+) -> StreamData:
+    """Load the requested preset stream or uploaded CSV."""
+    loaders = {
+        STREAM_SYNTHETIC: lambda: make_synthetic_drift_stream(num_points=max_points),
+        STREAM_GRAPH_EDGES: lambda: make_synthetic_edge_stream(num_points=max_points),
+        STREAM_NYC_TAXI: lambda: _load_nyc_taxi_stream(max_points),
+        STREAM_ARRHYTHMIA: lambda: _load_arrhythmia_stream(max_points),
+        STREAM_CREDITCARD: lambda: _load_creditcard_stream(max_points),
+    }
+    loader = loaders.get(stream_name)
+    if loader is not None:
+        return loader()
+    if stream_name == STREAM_CSV:
+        if csv_data is None:
+            raise ValueError("Upload a CSV file to run in 'Upload CSV' mode.")
+        return parse_csv_stream(csv_data, max_points=max_points)
+    raise ValueError(f"Unknown stream choice: {stream_name!r}")
 
 
 def make_synthetic_edge_stream(num_points: int = 1000, seed: int = 42) -> StreamData:
@@ -228,121 +185,6 @@ def make_synthetic_edge_stream(num_points: int = 1000, seed: int = 42) -> Stream
         X=X,
         y=y,
         feature_names=["src_node", "dst_node"],
-        timestamps=None,
-        seasonal_period=24,
-    )
-
-
-@lru_cache(maxsize=1)
-def _load_full_nyc_taxi() -> tuple[np.ndarray, np.ndarray, list[str]]:
-    local_dir = _find_local_data_dir("nab/realKnownCause/nyc_taxi.csv")
-    loader = Data(local_dir) if local_dir is not None else Data()
-    raw, y = loader.get_data(
-        "nab/realKnownCause/nyc_taxi.csv", download=(local_dir is None), timestamps=True
-    )
-    ts = [datetime.fromtimestamp(float(v), tz=UTC).strftime("%Y-%m-%d %H:%M") for v in raw[:, 0]]
-    return raw[:, 1:2].astype(np.float64), y.astype(int), ts
-
-
-@lru_cache(maxsize=1)
-def _load_full_arrhythmia() -> tuple[np.ndarray, np.ndarray]:
-    local_dir = _find_local_data_dir("arrhythmia.mat")
-    loader = Data(local_dir) if local_dir is not None else Data()
-    X, y = loader.get_data("arrhythmia.mat", download=(local_dir is None))
-    return X.astype(np.float64), y.astype(int)
-
-
-@lru_cache(maxsize=1)
-def _load_full_creditcard() -> tuple[np.ndarray, np.ndarray]:
-    X, y = Data().get_data("creditcard/creditcard.arff", download=True)
-    return X.astype(np.float64), y.astype(int)
-
-
-def _is_float(value: str) -> bool:
-    try:
-        float(value)
-        return True
-    except ValueError:
-        return False
-
-
-def _parse_csv_rows(csv_input: str | bytes, max_points: int) -> tuple[list[str], list[list[str]]]:
-    raw_text = (
-        csv_input.decode("utf-8", errors="replace") if isinstance(csv_input, bytes) else csv_input
-    )
-    rows = [row for row in csv.reader(io.StringIO(raw_text)) if any(cell.strip() for cell in row)]
-    if len(rows) < 10:
-        raise ValueError("Uploaded CSV must contain at least 10 non-empty data rows.")
-    first = [c.strip() for c in rows[0]]
-    has_header = any(c != "" and not _is_float(c) for c in first)
-    headers = (
-        [c or f"feature_{i}" for i, c in enumerate(first)]
-        if has_header
-        else [f"feature_{i}" for i in range(len(first))]
-    )
-    data_rows = (rows[1:] if has_header else rows)[: int(max(10, max_points))]
-    return headers, data_rows
-
-
-def _detect_csv_columns(
-    headers: list[str], data_rows: list[list[str]]
-) -> tuple[list[int], int | None]:
-    numeric_cols: list[int] = []
-    label_col: int | None = None
-    for idx, name in enumerate(headers):
-        vals = [r[idx].strip() if idx < len(r) else "" for r in data_rows]
-        if sum(1 for v in vals if v != "" and _is_float(v)) < max(1, len(data_rows) // 2):
-            continue
-        if name.lower() in _LABEL_COLUMN_NAMES and label_col is None:
-            parsed = [float(v) for v in vals if v != "" and _is_float(v)]
-            if set(parsed) <= {0.0, 1.0}:
-                label_col = idx
-                continue
-        numeric_cols.append(idx)
-    if not numeric_cols:
-        raise ValueError("Uploaded CSV has no numeric feature columns.")
-    return numeric_cols, label_col
-
-
-def _extract_csv_arrays(
-    data_rows: list[list[str]],
-    numeric_cols: list[int],
-    label_col: int | None,
-) -> tuple[np.ndarray, np.ndarray | None]:
-    X = np.empty((len(data_rows), len(numeric_cols)), dtype=np.float64)
-    for out_j, col_idx in enumerate(numeric_cols):
-        last_val = 0.0
-        for row_i, row in enumerate(data_rows):
-            cell = row[col_idx].strip() if col_idx < len(row) else ""
-            val = float(cell) if cell != "" and _is_float(cell) else last_val
-            last_val = val
-            X[row_i, out_j] = val
-
-    y = None
-    if label_col is not None:
-        y = np.array(
-            [
-                int(float(r[label_col].strip()))
-                if label_col < len(r) and _is_float(r[label_col].strip())
-                else 0
-                for r in data_rows
-            ],
-            dtype=int,
-        )
-    return X, y
-
-
-def parse_csv_stream(csv_input: str | bytes, max_points: int = 2500) -> StreamData:
-    """Parse uploaded CSV bytes into numeric features and optional label column."""
-    headers, data_rows = _parse_csv_rows(csv_input, max_points)
-    numeric_cols, label_col = _detect_csv_columns(headers, data_rows)
-    X, y = _extract_csv_arrays(data_rows, numeric_cols, label_col)
-    return StreamData(
-        name="Uploaded CSV",
-        description=f"Uploaded CSV stream: {len(X)} rows, {len(numeric_cols)} features.",
-        X=X,
-        y=y,
-        feature_names=[headers[i] for i in numeric_cols],
         timestamps=None,
         seasonal_period=24,
     )
@@ -398,27 +240,6 @@ def _load_creditcard_stream(max_points: int) -> StreamData:
     )
 
 
-def load_stream(
-    stream_name: str, max_points: int = 1200, csv_data: bytes | str | None = None
-) -> StreamData:
-    """Load the requested preset stream or uploaded CSV."""
-    loaders = {
-        STREAM_SYNTHETIC: lambda: make_synthetic_drift_stream(num_points=max_points),
-        STREAM_GRAPH_EDGES: lambda: make_synthetic_edge_stream(num_points=max_points),
-        STREAM_NYC_TAXI: lambda: _load_nyc_taxi_stream(max_points),
-        STREAM_ARRHYTHMIA: lambda: _load_arrhythmia_stream(max_points),
-        STREAM_CREDITCARD: lambda: _load_creditcard_stream(max_points),
-    }
-    loader = loaders.get(stream_name)
-    if loader is not None:
-        return loader()
-    if stream_name == STREAM_CSV:
-        if csv_data is None:
-            raise ValueError("Upload a CSV file to run in 'Upload CSV' mode.")
-        return parse_csv_stream(csv_data, max_points=max_points)
-    raise ValueError(f"Unknown stream choice: {stream_name!r}")
-
-
 def _build_detector_kwargs(
     name: str,
     cls: Any,
@@ -431,31 +252,8 @@ def _build_detector_kwargs(
 ) -> dict[str, Any]:
     req = set(cls._required_init_params()) if hasattr(cls, "_required_init_params") else set()
     sig = inspect.signature(cls.__init__)
-    defaults: dict[str, Any] = {
-        "feature_mins": mins_pad,
-        "feature_maxes": maxes_pad,
-        "min_val": float(mins_pad.min()),
-        "max_val": float(maxes_pad.max()),
-        "initial_X": X[: min(len(X), max(15, min(60, warmup)))],
-        "input_shape": int(X.shape[1]) if feat_idx is None else 1,
-        "probationary_period": max(50, min(warmup, len(X) // 3)),
-        "window_length": min(24, max(8, len(X) // 12)),
-        "subsequence_length": 10,
-    }
-    kwargs: dict[str, Any] = {k: v for k, v in defaults.items() if k in req}
-    if "period" in req or "period" in sig.parameters:
-        kwargs["period"] = max(4, min(seasonal_period, max(4, len(X) // 6)))
-    if "window_size" in sig.parameters and name in ("SeasonalESD", "SeasonalHybridESD"):
-        p = kwargs["period"]
-        kwargs["window_size"] = min(len(X) - 1, max(2 * p + 2, 4 * p))
-    elif "window_size" in req:
-        kwargs["window_size"] = min(200, max(50, warmup))
-    if name == "SAND" and "batch_size" in sig.parameters:
-        kwargs["batch_size"] = min(256, max(32, warmup))
-    if name == "MStream" and "log_transform" in sig.parameters and float(X.min()) <= -1.0:
-        kwargs["log_transform"] = False
-    if "random_state" in sig.parameters:
-        kwargs["random_state"] = 0
+    kwargs = _build_detector_defaults(cls, req, X, warmup, feat_idx, mins_pad, maxes_pad)
+    _apply_generic_detector_overrides(name, sig, req, X, warmup, seasonal_period, kwargs)
     return kwargs
 
 
@@ -504,16 +302,6 @@ def _build_calibrator(
     if "window_size" in sig.parameters:
         kw["window_size"] = int(max(20, calibrator_window))
     return cls(**kw)
-
-
-def _format_input(cls_kind: str, x: np.ndarray, step: int, feat_idx: int | None) -> np.ndarray:
-    if cls_kind == "edge":
-        return x[:2]
-    if feat_idx is None:
-        return x
-    if cls_kind == "timestamped":
-        return np.array([float(step * 1800), float(x[feat_idx])], dtype=np.float64)
-    return x[feat_idx : feat_idx + 1]
 
 
 def _detector_init_args(cls: type, warmup: int) -> list[str]:
@@ -581,37 +369,6 @@ def generate_pipeline_code(
     )
 
 
-def _inject_anomalies(
-    base: StreamData, injected: list[dict[str, Any]] | None
-) -> tuple[StreamData, np.ndarray]:
-    X = base.X.copy()
-    y = base.y.copy() if base.y is not None else np.zeros(len(X), dtype=int)
-    has_labels = base.y is not None
-    injected_mask = np.zeros(len(X), dtype=bool)
-    scales = np.where(np.std(X, axis=0) > 1e-8, np.std(X, axis=0), 1.0)
-    for item in injected or []:
-        idx, fidx, sigma = (
-            int(item["index"]),
-            int(item["feature_idx"]),
-            float(item["magnitude_sigma"]),
-        )
-        if 0 <= idx < len(X) and 0 <= fidx < X.shape[1]:
-            X[idx, fidx] += sigma * float(scales[fidx])
-            y[idx] = 1
-            injected_mask[idx] = True
-            has_labels = True
-    stream = StreamData(
-        name=base.name,
-        description=base.description,
-        X=X,
-        y=y if has_labels else None,
-        feature_names=base.feature_names,
-        timestamps=base.timestamps,
-        seasonal_period=base.seasonal_period,
-    )
-    return stream, injected_mask
-
-
 def _run_studio_detector(
     det_name: str,
     stream: StreamData,
@@ -643,18 +400,13 @@ def _run_studio_detector(
         cal_scores[t] = float(calibrator.fit_transform_partial(raw))
 
     alerts = (np.arange(n) >= warmup) & (cal_scores >= threshold)
-    inj_idx = np.flatnonzero(injected_mask)
-    inj_total = int(len(inj_idx))
-    inj_caught = int(alerts[inj_idx].sum()) if inj_total else 0
-
-    auroc = aupr = prec = rec = None
-    if stream.y is not None and warmup < n and len(np.unique(stream.y[warmup:])) >= 2:
-        m1, m2, m3, m4 = AUROCMetric(), AUPRMetric(), PrecisionMetric(), RecallMetric()
-        m1.update_batch(stream.y[warmup:], raw_scores[warmup:])
-        m2.update_batch(stream.y[warmup:], raw_scores[warmup:])
-        m3.update_batch(stream.y[warmup:], alerts[warmup:])
-        m4.update_batch(stream.y[warmup:], alerts[warmup:])
-        auroc, aupr, prec, rec = m1.get(), m2.get(), m3.get(), m4.get()
+    auroc, aupr, prec, rec, inj_caught, inj_total = _compute_metrics(
+        stream.y,
+        raw_scores,
+        alerts,
+        warmup=warmup,
+        injected_mask=injected_mask,
+    )
 
     return DetectorTrace(
         name=det_name,
@@ -687,7 +439,7 @@ def run_comparison(
     """Run 1 to 3 PySAD detectors side by side on the selected stream."""
     selected = [d for d in detectors if d in ALL_DETECTORS][:3] or ["LocalOutlierProbability"]
     base = load_stream(stream_name, max_points=max_points, csv_data=csv_data)
-    stream, injected_mask = _inject_anomalies(base, injected)
+    stream, injected_mask = apply_injected_anomalies(base, injected or [])
 
     n = stream.num_points
     warmup = min(max(60, n // 6), max(60, n - 40))

@@ -114,6 +114,9 @@ def stage_space(stage_dir: Path, wheel_path: Path, *, skip_jupyterlite: bool = F
     src = REPO_ROOT / "spaces" / "pysad_space"
     for filename in (_INDEX_HTML, "worker.js", "engine.py", "sw.js", _README_MD):
         shutil.copy2(src / filename, out / filename)
+    shared_dest = out / "shared"
+    shared_dest.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(REPO_ROOT / "spaces" / "shared" / "engine.py", shared_dest / "engine.py")
     _copy_shared_data(out / "data")
     shutil.copy2(wheel_path, out / wheel_path.name)
 
@@ -170,6 +173,9 @@ def stage_studio(stage_dir: Path, wheel_path: Path) -> Path:
     src = REPO_ROOT / "spaces" / "studio"
     for filename in ("Dockerfile", "server.py", "app.py", "engine.py", "live.html", _README_MD):
         shutil.copy2(src / filename, out / filename)
+    shared_dest = out / "shared"
+    shared_dest.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(REPO_ROOT / "spaces" / "shared" / "engine.py", shared_dest / "engine.py")
     _copy_shared_data(out / "data")
     shutil.copy2(REPO_ROOT / "benchmarks" / "results" / "summary.csv", out / "data" / "summary.csv")
     wheels_dir = out / "wheels"

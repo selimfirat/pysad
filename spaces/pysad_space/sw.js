@@ -14,6 +14,7 @@ const PRECACHE_URLs = [
   "./benchmark_data.json",
   "./worker.js",
   "./engine.py",
+  "./shared/engine.py",
   "./manifest.json",
   "./initial_snapshot.json",
   "./data/nab/realKnownCause/nyc_taxi.csv",

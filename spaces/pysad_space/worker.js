@@ -3,13 +3,17 @@ importScripts("https://cdn.jsdelivr.net/pyodide/v0.27.5/full/pyodide.js");
 let pyodide;
 const loadedDatasets = new Set();
 async function initialize() {
-  const [py, engineCode, manifest] = await Promise.all([
+  const [py, engineCode, sharedEngineCode, manifest] = await Promise.all([
     loadPyodide({
       indexURL: "https://cdn.jsdelivr.net/pyodide/v0.27.5/full/",
       packages: ["numpy", "scipy", "scikit-learn"],
     }),
     fetch("./engine.py").then(r => {
       if (!r.ok) throw new Error(`Failed to fetch engine.py (${r.status})`);
+      return r.text();
+    }),
+    fetch("./shared/engine.py").then(r => {
+      if (!r.ok) throw new Error(`Failed to fetch shared/engine.py (${r.status})`);
       return r.text();
     }),
     fetch("./manifest.json").then(r => r.ok ? r.json() : null),
@@ -24,6 +28,8 @@ async function initialize() {
     await py.runPythonAsync("import micropip; await micropip.install('pysad')");
   }
   py.FS.writeFile("/home/pyodide/engine.py", engineCode);
+  py.FS.mkdirTree("/home/pyodide/shared");
+  py.FS.writeFile("/home/pyodide/shared/engine.py", sharedEngineCode);
   py.runPython(`
 import sys
 sys.path.insert(0, "/home/pyodide")

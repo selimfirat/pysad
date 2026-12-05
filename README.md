@@ -283,7 +283,7 @@ PySAD also provides `PySADToRiverAdapter` and `PredictiveAnomalyDetector` for [R
 
 PySAD benchmarks its detectors prequentially (scoring each point before learning from it via `fit_score_partial`, with default parameters and seed 0):
 
-- **Multivariate streams**: 17 datasets from [ODDS](http://odds.cs.stonybrook.edu/) and 8 real streams with drift (`KDD http`, `INSECTS`, `SMD`), plus dimensionality scaling up to 1,000 features and 1M-point memory-stability checks.
+- **Multivariate streams**: 17 datasets from [ODDS](http://odds.cs.stonybrook.edu/) and 18 real streams with drift (`KDD http`, `INSECTS`, `SMD`, `SMAP`, `MSL`), plus dimensionality scaling up to 1,000 features and 1M-point memory-stability checks.
 - **Univariate streams**: All 58 series of the Numenta Anomaly Benchmark (NAB) using official NAB scoring (where `HTM` reaches `64.2`, `RelativeEntropy` reaches `58.9`, and `KNNCAD` reproduces the official `58.0` scoreboard result) and the UCR Time Series Anomaly Archive.
 
 Before streaming begins, each benchmark scales every feature to `[0, 1]` using the minimum and maximum of the evaluated points (see [evaluation methodology](https://pysad.readthedocs.io/en/stable/benchmarks/methodology.html)). A live stream does not know its future range in advance. Scaling causally from an initial prefix can shift AUROC and detector rankings on some streams, especially for bounded-grid detectors such as `HalfSpaceTrees` and `RSHash`. For live streams, take bounds from historical data or known physical limits.
@@ -309,7 +309,7 @@ Comparing implementations of the same streaming algorithm under the exact same p
 
 <sub>PySAD, River 0.26.1, CapyMOA 0.15.1, and PyOD 3.6.7 (via `ReferenceWindowModel`) ran on the same computer; StreamAD 0.3.1 requires Python `&lt;3.12` and NumPy 1 (tabled for `LODA` only because StreamAD's `HSTreeDetector`, `RShashDetector`, and `xStreamDetector` invert score orientation). All libraries receive the same `[0, 1]` whole-stream min-max scaled inputs; see the [evaluation methodology](https://pysad.readthedocs.io/en/stable/benchmarks/methodology.html) for causal-scaling caveats. See the full [benchmark results](https://pysad.readthedocs.io/en/stable/benchmark.html) and detailed [library comparisons](https://pysad.readthedocs.io/en/stable/comparisons/index.html) (River, CapyMOA, StreamAD, PyOD, Alibi Detect, and Darts).</sub>
 
-To compare PySAD detectors with River's streaming detectors, run `benchmarks/compare_river_adapter.py`. It scores each PySAD detector through `PySADToRiverAdapter` against River on the same shuffled, scaled ODDS points and writes `docs/benchmark/comparison_river_adapter.csv` with AUROC, AUPR and milliseconds per point for each detector and dataset. River is optional. Without it, the script prints a message and writes nothing.
+To compare PySAD detectors with River's streaming detectors, run `benchmarks/compare_river_adapter.py`. It scores each PySAD detector through `PySADToRiverAdapter` against River on the same shuffled, scaled ODDS points and writes `benchmarks/results/comparison_river_adapter.csv` with AUROC, AUPR and milliseconds per point for each detector and dataset. River is optional. Without it, the script prints a message and writes nothing.
 
 ## Detectors
 

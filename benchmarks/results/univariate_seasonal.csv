@@ -45,6 +45,7 @@ Detector,Standard,AUROC
 ":class:`~pysad.models.Inqmad`, shingles",24.5,0.540
 :class:`~pysad.models.LocalOutlierProbability`,24.3,0.568
 :class:`~pysad.models.CostSensitiveStreamModel`,23.5,0.475
+":class:`~pysad.models.StreamingRHF`, shingles",23.4,0.478
 ":class:`~pysad.models.LocalOutlierProbability`, shingles",23.0,0.566
 :class:`~pysad.models.LODA`,23.0,0.596
 :class:`~pysad.models.SeasonalESD`,23.0,0.534
@@ -71,14 +72,15 @@ Detector,Standard,AUROC
 :class:`~pysad.models.DAMP`,16.8,0.490
 ":class:`~pysad.models.PCBIsolationForest`, shingles",16.8,0.544
 :class:`~pysad.models.ZeroShotEmbeddingDetector`,16.4,0.499
+:class:`~pysad.models.IForestASD`,15.6,0.594
 ":class:`~pysad.models.ADeMS`, shingles",15.5,0.482
 :class:`~pysad.models.Inqmad`,14.3,0.520
-":class:`~pysad.models.IForestASD`, shingles",13.7,0.595
 ":class:`~pysad.models.DILOF`, shingles",13.5,0.519
 ":class:`~pysad.models.CostSensitiveStreamModel`, shingles",13.4,0.435
-:class:`~pysad.models.IForestASD`,12.8,0.604
+:class:`~pysad.models.StreamingRHF`,12.7,0.495
 ":class:`~pysad.models.MiLOF`, shingles",12.4,0.509
 :class:`~pysad.models.PCBIsolationForest`,12.2,0.542
+":class:`~pysad.models.IForestASD`, shingles",10.1,0.596
 :class:`~pysad.models.MedianAbsoluteDeviation`,8.2,0.521
 ":class:`~pysad.models.FRAHST`, shingles",7.6,0.499
 :class:`~pysad.models.SeasonalHybridESD`,7.2,0.547

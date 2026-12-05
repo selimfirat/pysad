@@ -21,6 +21,16 @@ records the run date, source commit, runtime versions, dataset checksums, and au
 The snapshot commit stores the results. It differs from the source commit used for the audit, ``bbcb660``.
 Tables can retain rows from earlier runs. Use each row's commit when tracing a detector result.
 
+Full-suite refresh, 4 December 2026
+-----------------------------------
+
+A full benchmark refresh at source commit ``c90e420`` updated all ODDS, drift, NAB, and UCR tables across 8,604 total runs (7,972 computed runs and 632 pair-cache hits).
+
+- :class:`~pysad.models.StreamingRHF` was added to the benchmark tables: ``0.789`` mean AUROC at ``9.79`` ms/point on ODDS, ``0.513`` mean AUROC at ``6.88`` ms/point across the 18 drift streams, and ``10.0`` Standard NAB score (``25.1`` with shingles).
+- :class:`~pysad.models.IForestASD` moved from ``0.835`` to ``0.824`` mean AUROC on ODDS (and from ``18.2`` to ``22.4`` Standard NAB score) following the deterministic seeding fix in PR #1310.
+- The median ODDS throughput badge updated from ``4.7k points/s`` to ``5.3k points/s``.
+- The run used macOS arm64 (``macOS-27.0.1-arm64-arm-64bit-Mach-O``), Python 3.13.2, NumPy 2.2.6, SciPy 1.18.1, and scikit-learn 1.7.2.
+
 Full-suite audit, 26 November 2026
 ----------------------------------
 

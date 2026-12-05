@@ -67,7 +67,8 @@ def test_batch_methods_agree_with_partial_methods(name, points):
 
     generator = _make(name)
     for point in points:
-        generator.fit_partial(point)
+        assert generator.fit_partial(point) is generator
+        assert generator.is_anomaly is False
     streamed = [generator.transform_partial(point) for point in points]
     np.testing.assert_array_equal(_make(name).fit(points).transform(points), streamed)
 

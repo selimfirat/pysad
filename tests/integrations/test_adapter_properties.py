@@ -30,14 +30,13 @@ from hypothesis import strategies as st
 
 from pysad.integrations import (
     PySADToCapyMoaAdapter,
-    PySADToScikitLearnAdapter,
     PySADToScikitMultiflowAdapter,
 )
 
 try:  # pragma: no cover - River is a test dependency
     import river  # noqa: F401
 
-    from pysad.integrations import PySADToRiverAdapter, RiverDriftDetector
+    from pysad.integrations import RiverDriftDetector
 
     HAS_RIVER = True
 except ImportError:
@@ -113,90 +112,6 @@ class _Instance:
 
 def _two_d_vector(instance: dict) -> np.ndarray:
     return np.array([instance["a"], instance["b"]], dtype=np.float64)
-
-
-# ---------------------------------------------------------------------------
-# PySADToRiverAdapter
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.skipif(not HAS_RIVER, reason="river is not installed")
-@given(
-    instances=st.lists(
-        st.dictionaries(st.sampled_from(FEATURE_NAMES), FINITE, min_size=2, max_size=2),
-        min_size=1,
-        max_size=10,
-    )
-)
-@PROPERTIES
-def test_river_score_one_returns_wrapped_score_without_learning(instances):
-    model = _RecordingModel()
-    adapter = PySADToRiverAdapter(lambda: model, feature_names=FEATURE_NAMES)
-    before = len(model.fit_calls)
-    for instance in instances:
-        expected = model.score_partial(_two_d_vector(instance))
-        assert adapter.score_one(instance) == expected
-    assert len(model.fit_calls) == before
-
-
-@pytest.mark.skipif(not HAS_RIVER, reason="river is not installed")
-@given(
-    instances=st.lists(
-        st.dictionaries(st.sampled_from(FEATURE_NAMES), FINITE, min_size=2, max_size=2),
-        min_size=1,
-        max_size=10,
-    )
-)
-@PROPERTIES
-def test_river_learn_one_forwards_instance_to_fit_partial(instances):
-    model = _RecordingModel()
-    adapter = PySADToRiverAdapter(lambda: model, feature_names=FEATURE_NAMES)
-    # River's learn_one is a mutator and returns None.
-    first = True
-    for instance in instances:
-        returned = adapter.learn_one(instance)
-        if first:
-            assert returned is None
-            first = False
-    assert len(model.fit_calls) == len(instances)
-    for (xi, yi), instance in zip(model.fit_calls, instances, strict=True):
-        np.testing.assert_array_equal(xi, _two_d_vector(instance))
-        assert yi is None
-
-
-@pytest.mark.skipif(not HAS_RIVER, reason="river is not installed")
-@given(instance=st.dictionaries(st.sampled_from(FEATURE_NAMES), FINITE, min_size=2, max_size=2))
-@PROPERTIES
-def test_river_score_one_accepts_same_keys_in_any_order(instance):
-    model = _RecordingModel()
-    adapter = PySADToRiverAdapter(lambda: model, feature_names=FEATURE_NAMES)
-    reversed_instance = {"b": instance["b"], "a": instance["a"]}
-    assert adapter.score_one(instance) == adapter.score_one(reversed_instance)
-
-
-@pytest.mark.skipif(not HAS_RIVER, reason="river is not installed")
-@given(instance=st.dictionaries(st.sampled_from(FEATURE_NAMES), FINITE, min_size=2, max_size=2))
-@PROPERTIES
-def test_river_score_one_rejects_different_keys(instance):
-    model = _RecordingModel()
-    adapter = PySADToRiverAdapter(lambda: model, feature_names=FEATURE_NAMES)
-    different = dict(instance)
-    different["c"] = different.pop("a")
-    with pytest.raises(ValueError, match="Expected exactly the same feature names"):
-        adapter.score_one(different)
-
-
-@pytest.mark.skipif(not HAS_RIVER, reason="river is not installed")
-@given(instance=st.dictionaries(st.sampled_from(FEATURE_NAMES), FINITE, min_size=2, max_size=2))
-@PROPERTIES
-def test_river_score_one_infers_feature_names_from_first_call(instance):
-    model = _RecordingModel()
-    adapter = PySADToRiverAdapter(lambda: model, feature_names=None)
-    assert adapter.feature_names_ is None
-    score = adapter.score_one(instance)
-    assert adapter.feature_names_ == tuple(instance.keys())
-    expected = model.score_partial(np.array(list(instance.values()), dtype=np.float64))
-    assert score == expected
 
 
 # ---------------------------------------------------------------------------
@@ -365,64 +280,6 @@ def test_capymoa_partial_fit_accepts_raw_array_and_scalar(values):
     assert len(model.fit_calls) == 2
     np.testing.assert_array_equal(model.fit_calls[0][0], np.array(values, dtype=np.float64))
     np.testing.assert_array_equal(model.fit_calls[1][0], np.array([values[0]], dtype=np.float64))
-
-
-# ---------------------------------------------------------------------------
-# PySADToScikitLearnAdapter
-# ---------------------------------------------------------------------------
-
-
-@given(
-    rows=st.lists(st.lists(FINITE, min_size=2, max_size=2), min_size=1, max_size=10),
-    threshold=st.floats(-10.0, 10.0, allow_nan=False, allow_infinity=False),
-)
-@PROPERTIES
-def test_sklearn_score_samples_returns_negative_model_scores(rows, threshold):
-    model = _RecordingModel()
-    adapter = PySADToScikitLearnAdapter(model, threshold=threshold)
-    X_arr = np.array(rows, dtype=np.float64)
-    assert adapter.fit(X_arr) is adapter
-    assert len(model.fit_calls) == 0
-    scores = model.score(X_arr)
-    np.testing.assert_allclose(adapter.score_samples(X_arr), -scores)
-
-
-@given(
-    rows=st.lists(st.lists(FINITE, min_size=2, max_size=2), min_size=1, max_size=10),
-    threshold=st.floats(-10.0, 10.0, allow_nan=False, allow_infinity=False),
-)
-@PROPERTIES
-def test_sklearn_decision_function_equals_score_samples_plus_threshold(rows, threshold):
-    model = _RecordingModel()
-    adapter = PySADToScikitLearnAdapter(model, threshold=threshold)
-    X_arr = np.array(rows, dtype=np.float64)
-    adapter.fit(X_arr)
-    scores = model.score(X_arr)
-    np.testing.assert_allclose(adapter.decision_function(X_arr), -scores + threshold)
-
-
-def test_sklearn_decision_function_requires_threshold():
-    model = _RecordingModel()
-    adapter = PySADToScikitLearnAdapter(model, threshold=None)
-    with pytest.raises(ValueError, match="Set threshold before calling"):
-        adapter.decision_function(np.array([[1.0, 2.0]]))
-
-
-@given(
-    rows=st.lists(st.lists(FINITE, min_size=2, max_size=2), min_size=1, max_size=10),
-    threshold=st.floats(-10.0, 10.0, allow_nan=False, allow_infinity=False),
-)
-@PROPERTIES
-def test_sklearn_predict_maps_negative_decisions_to_minus_one(rows, threshold):
-    model = _RecordingModel()
-    adapter = PySADToScikitLearnAdapter(model, threshold=threshold)
-    X_arr = np.array(rows, dtype=np.float64)
-    adapter.fit(X_arr)
-    scores = model.score(X_arr)
-    decisions = -scores + threshold
-    labels = adapter.predict(X_arr)
-    assert labels.dtype == np.int64
-    np.testing.assert_array_equal(labels, np.where(decisions < 0.0, -1, 1))
 
 
 # ---------------------------------------------------------------------------

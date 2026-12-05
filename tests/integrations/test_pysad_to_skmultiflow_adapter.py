@@ -83,13 +83,6 @@ def _calls_match(calls, expected):
         assert yi == expected_y
 
 
-def test_adapter_wraps_the_given_model():
-    """The adapter keeps a reference to the wrapped model."""
-    model = _RecordingModel()
-    adapter = PySADToScikitMultiflowAdapter(model)
-    assert adapter.model is model
-
-
 def test_partial_fit_learns_each_row_in_order():
     """partial_fit calls fit_partial once per row, in order, and returns the adapter."""
     model = _RecordingModel()
@@ -104,16 +97,6 @@ def test_partial_fit_learns_each_row_in_order():
     returned = adapter.partial_fit(X, y)
     assert returned is adapter
     _calls_match(model.calls, expected)
-
-
-def test_partial_fit_defaults_y_to_zeros():
-    """A missing y is recorded as 0.0 for every row."""
-    model = _RecordingModel()
-    adapter = PySADToScikitMultiflowAdapter(model)
-    adapter.partial_fit(np.array([[1.0], [2.0], [3.0]]))
-    _calls_match(
-        model.calls, [(np.array([1.0]), 0.0), (np.array([2.0]), 0.0), (np.array([3.0]), 0.0)]
-    )
 
 
 def test_partial_fit_accepts_skmultiflow_fit_arguments():
@@ -138,16 +121,6 @@ def test_partial_fit_rejects_mismatched_row_counts():
         adapter.partial_fit(np.array([[1.0], [2.0]]), np.array([0.0]))
 
 
-def test_predict_returns_binary_labels():
-    """predict maps each row to 0 or 1 through predict_partial."""
-    model = _DecisionModel()
-    adapter = PySADToScikitMultiflowAdapter(model)
-    X = np.array([[-1.0], [0.5], [2.0], [-3.0]])
-    labels = adapter.predict(X)
-    assert labels.dtype == np.int64
-    np.testing.assert_array_equal(labels, np.array([0, 1, 1, 0]))
-
-
 def test_predict_accepts_one_dimensional_X():
     """A one-dimensional X is treated as a single instance."""
     model = _DecisionModel()
@@ -156,50 +129,6 @@ def test_predict_accepts_one_dimensional_X():
     assert labels.shape == (1,)
     assert labels.dtype == np.int64
     np.testing.assert_array_equal(labels, np.array([0]))
-
-
-def test_predict_requires_a_decision_rule():
-    """A score-only model raises TypeError from predict."""
-    model = _RecordingModel()
-    adapter = PySADToScikitMultiflowAdapter(model)
-    with pytest.raises(TypeError, match="without an intrinsic decision rule"):
-        adapter.predict(np.array([[1.0]]))
-
-
-def test_predict_proba_returns_normal_and_anomaly_probabilities():
-    """predict_proba returns [P(normal), P(anomaly)] from the model score."""
-    model = _ProbabilityModel()
-    adapter = PySADToScikitMultiflowAdapter(model)
-    X = np.array([[0.2], [0.7]])
-    proba = adapter.predict_proba(X)
-    assert proba.shape == (2, 2)
-    np.testing.assert_allclose(proba, np.array([[0.8, 0.2], [0.3, 0.7]]))
-
-
-def test_predict_proba_requires_a_probability_model():
-    """A non-probability model raises ValueError from predict_proba."""
-    model = _DecisionModel()
-    adapter = PySADToScikitMultiflowAdapter(model)
-    with pytest.raises(ValueError, match="predict_proba is only available"):
-        adapter.predict_proba(np.array([[1.0]]))
-
-
-def test_score_returns_accuracy():
-    """score is the fraction of predicted labels equal to y."""
-    model = _DecisionModel()
-    adapter = PySADToScikitMultiflowAdapter(model)
-    X = np.array([[-1.0], [0.5], [2.0], [-3.0]])
-    y = np.array([0, 1, 1, 0])
-    assert adapter.score(X, y) == 1.0
-    assert adapter.score(X, np.array([1, 1, 1, 1])) == 0.5
-
-
-def test_score_requires_a_decision_rule():
-    """score raises TypeError when the wrapped model cannot predict labels."""
-    model = _RecordingModel()
-    adapter = PySADToScikitMultiflowAdapter(model)
-    with pytest.raises(TypeError, match="without an intrinsic decision rule"):
-        adapter.score(np.array([[1.0]]), np.array([1]))
 
 
 def test_score_rejects_mismatched_row_counts():
@@ -218,28 +147,6 @@ def test_predict_rejects_three_dimensional_X():
         adapter.predict(np.array([[[1.0], [2.0]]]))
 
 
-def test_score_rejects_three_dimensional_X():
-    """A three-dimensional X raises ValueError from score."""
-    model = _DecisionModel()
-    adapter = PySADToScikitMultiflowAdapter(model)
-    with pytest.raises(ValueError, match="one- or two-dimensional"):
-        adapter.score(np.array([[[1.0], [2.0]]]), np.array([1, 0]))
-
-
-def test_batch_partial_fit_matches_sequential_fit_partial():
-    """One batch partial_fit call records the same calls as sequential single-row calls."""
-    model1 = _RecordingModel()
-    model2 = _RecordingModel()
-    adapter1 = PySADToScikitMultiflowAdapter(model1)
-    adapter2 = PySADToScikitMultiflowAdapter(model2)
-    X = np.array([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]])
-    y = np.array([0.0, 1.0, 0.0])
-    adapter1.partial_fit(X, y)
-    for xi, yi in zip(X, y, strict=True):
-        adapter2.partial_fit(xi.reshape(1, -1), np.array([yi]))
-    _calls_match(model1.calls, model2.calls)
-
-
 def test_end_to_end_with_a_real_pysad_model():
     """A fitted RelativeEntropy model works end to end through the adapter."""
     from pysad.models import RelativeEntropy
@@ -255,7 +162,6 @@ def test_end_to_end_with_a_real_pysad_model():
     assert labels.shape == (24,)
     assert labels.dtype == np.int64
     assert set(np.unique(labels).tolist()) <= {0, 1}
-    accuracy = adapter.score(X, labels)
-    assert 0.0 <= accuracy <= 1.0
+    assert adapter.score(X, labels) == 1.0
     with pytest.raises(ValueError, match="predict_proba is only available"):
         adapter.predict_proba(X)

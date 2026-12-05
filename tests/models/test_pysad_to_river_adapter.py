@@ -43,17 +43,6 @@ def test_dictionary_order_does_not_change_feature_positions(first_method, featur
         direct.fit_partial(np.array([b, a]))
 
 
-def test_explicit_order_matches_model_columns():
-    from pysad.integrations import PySADToRiverAdapter
-    from pysad.models import LODA
-
-    model = LODA(random_state=42).fit(np.array([[2.0, 10.0], [4.0, 11.0], [1.0, 13.0]]))
-    detector = PySADToRiverAdapter(partial(LODA, random_state=42), feature_names=("b", "a"))
-    for b, a in [(2.0, 10.0), (4.0, 11.0), (1.0, 13.0)]:
-        detector.learn_one({"a": a, "b": b})
-    assert detector.score_one({"a": 20.0, "b": 10.0}) == model.score_partial(np.array([10.0, 20.0]))
-
-
 @pytest.mark.parametrize("method", ["score_one", "learn_one"])
 @pytest.mark.parametrize("x", [{"a": 2.0}, {"a": 2.0, "c": 1.0}, {"a": 2.0, "b": 1.0, "c": 3.0}])
 def test_changed_feature_sets_are_rejected(method, x):
@@ -105,30 +94,6 @@ def test_river_pipeline_scores_before_learning_and_survives_pickling():
 
 
 @pytest.mark.parametrize("pipeline", [False, True])
-def test_default_clone_is_untrained(pipeline):
-    from river import preprocessing
-
-    from pysad.integrations import PySADToRiverAdapter
-    from pysad.models import StandardAbsoluteDeviation
-
-    detector = PySADToRiverAdapter(StandardAbsoluteDeviation)
-    fresh = PySADToRiverAdapter(StandardAbsoluteDeviation)
-    if pipeline:
-        detector = preprocessing.StandardScaler() | detector
-        fresh = preprocessing.StandardScaler() | fresh
-    for value in [1.0, 3.0, 2.0]:
-        detector.learn_one({"value": value})
-
-    cloned = detector.clone()
-    assert detector.score_one({"value": 10.0}) != 0.0
-    for value in [10.0, -5.0, 4.0]:
-        x = {"renamed": value}
-        assert cloned.score_one(x) == fresh.score_one(x)
-        cloned.learn_one(x)
-        fresh.learn_one(x)
-
-
-@pytest.mark.parametrize("pipeline", [False, True])
 @pytest.mark.parametrize("feature_names", [None, ("b", "a")])
 def test_default_clone_resets_loda_with_configured_parameters(pipeline, feature_names):
     from river import preprocessing
@@ -146,12 +111,15 @@ def test_default_clone_resets_loda_with_configured_parameters(pipeline, feature_
         detector.learn_one({"b": b, "a": a})
 
     cloned = detector.clone()
+    keys = ("b", "a") if feature_names is not None else ("renamed_b", "renamed_a")
     for b, a in [(10.0, 20.0), (-5.0, 3.0), (0.0, 50.0)]:
-        x = {"a": a, "b": b}
+        x = {keys[1]: a, keys[0]: b}
         assert cloned.score_one(x) == fresh.score_one(x)
         cloned.learn_one(x)
         fresh.learn_one(x)
-    assert cloned.score_one({"b": 7.0, "a": 25.0}) == fresh.score_one({"b": 7.0, "a": 25.0})
+    assert cloned.score_one({keys[0]: 7.0, keys[1]: 25.0}) == fresh.score_one(
+        {keys[0]: 7.0, keys[1]: 25.0}
+    )
 
 
 @pytest.mark.parametrize("pipeline", [False, True])

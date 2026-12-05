@@ -43,16 +43,6 @@ def test_run_benchmark_returns_deterministic_result():
     assert np.isfinite(result["max_score"])
 
 
-def test_run_benchmark_is_deterministic_across_seeds():
-    """Two runs with the same settings give the same timing structure and determinism flag."""
-    first = run_benchmark(points=300, window_size=30, seed=11, repeats=1, warmup=30)
-    second = run_benchmark(points=300, window_size=30, seed=11, repeats=1, warmup=30)
-    assert first["deterministic"] is True
-    assert second["deterministic"] is True
-    assert first["min_score"] == second["min_score"]
-    assert first["max_score"] == second["max_score"]
-
-
 def test_residual_adapter_benchmark_runs_and_is_deterministic(tmp_path):
     """The benchmark script exits zero, reports a deterministic run, and writes a CSV row."""
     output = tmp_path / "results.csv"

@@ -17,15 +17,6 @@ def test_build_parser_defaults() -> None:
     assert args.host == "127.0.0.1"
 
 
-def test_build_parser_web_and_json_flags() -> None:
-    parser = build_parser()
-    args = parser.parse_args(["--web", "--json-output", "--port", "9090", "--host", "0.0.0.0"])
-    assert args.web is True
-    assert args.json_output is True
-    assert args.port == 9090
-    assert args.host == "0.0.0.0"
-
-
 def test_main_json_output_emits_one_valid_line_per_point(tmp_path, capsys) -> None:
     path = tmp_path / "stream.csv"
     path.write_text("f1,f2\n1.0,2.0\n3.0,4.0\n5.0,6.0\n", encoding="utf-8")
@@ -137,7 +128,9 @@ def test_main_web_dispatches_to_run_server(monkeypatch):
 
     called = {}
     monkeypatch.setattr(
-        server, "run_server", lambda args: called.setdefault("port", args.port) and 0
+        server,
+        "run_server",
+        lambda args: called.update({"port": args.port, "host": args.host}) or 0,
     )
-    assert main(["--web", "--port", "9191"]) == 0
-    assert called["port"] == 9191
+    assert main(["--web", "--port", "9191", "--host", "0.0.0.0"]) == 0
+    assert called == {"port": 9191, "host": "0.0.0.0"}

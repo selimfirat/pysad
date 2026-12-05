@@ -19,6 +19,7 @@ import pysad.transform.postprocessing
 import pysad.transform.preprocessing
 import pysad.transform.probability_calibration
 import pysad.transform.projection
+import pysad.transform.stream_generators
 import pysad.utils
 from pysad.evaluation import AUROCMetric
 from pysad.statistics import AverageMeter
@@ -43,6 +44,7 @@ CALIBRATOR_CLASSES = _concrete_exports(pysad.transform.probability_calibration)
 ENSEMBLER_CLASSES = _concrete_exports(pysad.transform.ensemble)
 STATISTIC_CLASSES = _concrete_exports(pysad.statistics)
 METRIC_CLASSES = _concrete_exports(pysad.evaluation)
+STREAM_GENERATOR_CLASSES = _concrete_exports(pysad.transform.stream_generators)
 
 UNIVARIATE_PREPROCESSORS = frozenset(
     {"ModifiedSTLResidualTransformer", "OneShotSTL", "SeasonalTrendDecomposer"}
@@ -91,6 +93,10 @@ STATISTIC_PARAMS: dict[str, dict[str, Any]] = {
 METRIC_PARAMS: dict[str, dict[str, Any]] = {
     "RollingMetric": {"metric_cls": AUROCMetric, "window_size": 8},
     "WindowedMetric": {"metric_cls": AUROCMetric, "window_size": 8},
+}
+STREAM_GENERATOR_PARAMS: dict[str, dict[str, Any]] = {
+    "SlowPoisonStream": {"poison_rate": 0.5, "warmup": 0, "magnitude": 3.0},
+    "StealthBurstStream": {"burst_every": 10, "burst_length": 3, "magnitude": 3.0},
 }
 
 
@@ -302,11 +308,31 @@ def test_metrics_update_batch_matches_sequential_and_pickles(name: str, cls: typ
     np.testing.assert_allclose(restored.get(), seq_m.get(), atol=1e-12)
 
 
+@pytest.mark.parametrize(
+    ("name", "cls"),
+    STREAM_GENERATOR_CLASSES,
+    ids=[n for n, _ in STREAM_GENERATOR_CLASSES],
+)
+def test_stream_generators_pickle_round_trip(name: str, cls: type) -> None:
+    X = np.random.default_rng(23).normal(size=(24, 3))
+    gen = cls(random_state=11, **STREAM_GENERATOR_PARAMS[name])
+    for row in X[:12]:
+        gen.fit_transform_partial(row)
+
+    restored = pickle.loads(pickle.dumps(gen))
+    for row in X[12:]:
+        np.testing.assert_array_equal(
+            restored.fit_transform_partial(row), gen.fit_transform_partial(row)
+        )
+        assert restored.is_anomaly == gen.is_anomaly
+
+
 def _discover_non_model_random_state_components() -> list[tuple[str, Any]]:
     discovered: list[tuple[str, Any]] = []
     for mod in (
         pysad.transform.projection,
         pysad.transform.ensemble,
+        pysad.transform.stream_generators,
         pysad.statistics,
         pysad.utils,
     ):
@@ -321,6 +347,9 @@ RANDOM_STATE_COMPONENTS = _discover_non_model_random_state_components()
 
 def _run_stochastic_component(name: str, cls: type, seed: int) -> np.ndarray:
     X = np.arange(80, dtype=np.float64).reshape(20, 4) + 0.25
+    if name in STREAM_GENERATOR_PARAMS:
+        gen = cls(**STREAM_GENERATOR_PARAMS[name], random_state=seed)
+        return gen.fit_transform(X)
     if issubclass(
         cls, pysad.transform.projection.GaussianRandomProjector.__bases__[0].__bases__[0]
     ):

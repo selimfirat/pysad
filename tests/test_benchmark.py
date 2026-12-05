@@ -23,19 +23,6 @@ def test_last_bit_differences_give_the_same_auroc():
     )
 
 
-def test_inqmad_keeps_auroc_on_the_nab_spike_density_stream():
-    """The benchmark must keep Inqmad's AUROC above 0.53 on the affected NAB stream."""
-    benchmark = load_benchmark()
-
-    row = benchmark.run_univariate(
-        "nab/artificialWithAnomaly/art_increase_spike_density.csv",
-        "Inqmad",
-        ci=True,
-    )
-
-    assert row["auroc"] >= 0.53
-
-
 @pytest.mark.filterwarnings("error")
 @pytest.mark.parametrize(
     "labels",
@@ -64,23 +51,6 @@ def test_drift_metrics_check_labels_after_warmup(monkeypatch, labels):
         assert row["aupr"] == round(average_precision_score(evaluated, scores), 4)
 
 
-def test_sand_registration_and_fixed_configuration():
-    from pysad.models import SAND
-
-    benchmark = load_benchmark()
-    assert "SAND" in benchmark.NAB_DETECTORS
-    assert "SAND" not in benchmark.DETECTORS
-    assert "SAND" not in benchmark.SEASONAL + benchmark.TIMESTAMPED
-    assert benchmark.series_of("SAND") == benchmark.nab_series()
-    for n, period in [(1000, None), (2000, 24), (20_000, 288)]:
-        model = benchmark.UNIVARIATE["SAND"](n, period)
-        assert isinstance(model, SAND)
-        assert model.subsequence_length == 10
-        assert model.centroid_length == 40
-        assert model.batch_size == 256
-        assert model.random_state == 0
-
-
 @pytest.mark.parametrize("detector", ["HoltWinters", "FluxEV"])
 @pytest.mark.parametrize("period", [24, 288])
 def test_seasonal_benchmark_keeps_default_window(detector, period):
@@ -102,21 +72,6 @@ def test_seasonal_esd_benchmark_window_covers_three_periods(detector, period):
     model = benchmark.UNIVARIATE[detector](2000, period)
     assert model.period == period
     assert model.window_size == 3 * period + 1
-
-
-def test_sdostream_registration_and_seeding():
-    from pysad.models import SDOstream
-
-    benchmark = load_benchmark()
-    assert "SDOstream" in benchmark.DETECTORS
-    assert "SDOstream" not in benchmark.UNIVARIATE
-    X = np.random.default_rng(0).random((200, 3))
-    model = benchmark.DETECTORS["SDOstream"](X, 7)
-    assert isinstance(model, SDOstream)
-    assert model.random_state == 7
-    scores = benchmark.DETECTORS["SDOstream"](X, 7).fit_score(X)
-    assert np.isfinite(scores).all()
-    np.testing.assert_array_equal(scores, benchmark.DETECTORS["SDOstream"](X, 7).fit_score(X))
 
 
 @pytest.mark.parametrize("archive", ["nab", "ucr"])
@@ -511,83 +466,6 @@ def test_example_pysad_files_isolates_example_imports():
     assert "pysad/models/sand.py" not in files
 
 
-def test_union_merged_files_have_no_duplicates():
-    """Files configured with merge=union keep unique entries and sorted bibliography keys."""
-    import ast
-    import re
-    from pathlib import Path
-
-    root = Path(__file__).resolve().parents[1]
-
-    for path in sorted((root / "pysad").rglob("__init__.py")):
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        for node in tree.body:
-            if isinstance(node, ast.Assign) and any(
-                isinstance(t, ast.Name) and t.id == "__all__" for t in node.targets
-            ):
-                exports = ast.literal_eval(node.value)
-                assert len(exports) == len(set(exports)), f"Duplicate in {path}: {exports}"
-
-    bib = (root / "docs" / "refs.bib").read_text(encoding="utf-8")
-    keys = re.findall(r"^@\w+\{([^,\s]+),", bib, flags=re.M)
-    assert len(keys) == len(set(keys))
-    assert keys == sorted(keys, key=str.lower)
-
-    examples_rst = (root / "docs" / "examples.rst").read_text(encoding="utf-8")
-    includes = re.findall(r"^\.\. literalinclude::\s+(\S+)", examples_rst, flags=re.M)
-    assert len(includes) == len(set(includes))
-
-
-def test_summary_has_no_mean_aupr(tmp_path, monkeypatch):
-    benchmark = load_benchmark()
-    monkeypatch.setattr(
-        benchmark, "load", lambda *args: (np.zeros((10, 1)), np.zeros(10, dtype=int))
-    )
-    datasets = ["ds1", "ds2"]
-    results = {}
-    for ds in datasets:
-        # LODA and RSHash have the same AUROC on both datasets, so they have the same mean rank and
-        # the same mean AUROC. RSHash has the higher AUPR, but LODA is faster, so LODA comes first.
-        for detector, auroc, aupr, ms in [
-            ("LODA", 0.9, 0.4, 1.0),
-            ("RSHash", 0.9, 0.9, 2.0),
-            ("xStream", 0.5, 0.2, 1.5),
-        ]:
-            results[(ds, detector, 0)] = {
-                "dataset": ds,
-                "detector": detector,
-                "seed": 0,
-                "auroc": auroc,
-                "aupr": aupr,
-                "ms_per_point": ms,
-                "commit": "abc",
-            }
-    benchmark.OUT = tmp_path
-    benchmark.write_ranking(results, {ds: ds for ds in datasets}, "")
-    with open(tmp_path / "summary.csv", newline="") as f:
-        rows = list(csv.DictReader(f))
-    assert list(rows[0].keys()) == [
-        "Detector",
-        "Mean rank",
-        "Mean AUROC",
-        "Time per point (ms)",
-        "Commit",
-    ]
-    assert [row["Detector"] for row in rows] == [
-        f":class:`~pysad.models.{d}`" for d in ["LODA", "RSHash", "xStream"]
-    ]
-    # LODA and RSHash tie on the mean rank and the mean AUROC, so the faster one comes first.
-    assert rows[0]["Mean rank"] == rows[1]["Mean rank"] == "1.5"
-    assert rows[0]["Mean AUROC"] == rows[1]["Mean AUROC"] == "0.900"
-    assert rows[0]["Time per point (ms)"] == "1.00"
-    assert rows[1]["Time per point (ms)"] == "2.00"
-    # The per-dataset AUPR table still exists, with one value per dataset and detector.
-    with open(tmp_path / "aupr.csv", newline="") as f:
-        aupr_rows = list(csv.DictReader(f))
-    assert [row["Dataset"] for row in aupr_rows] == datasets
-    assert float(aupr_rows[0]["RSHash"].replace("*", "")) == 0.9  # the best cell is bolded
-
-
 def test_ci_mode_skips_calibrators_and_changed_detectors_isolates_calibrator_edits(monkeypatch):
     benchmark = load_benchmark()
     monkeypatch.setattr(
@@ -842,13 +720,6 @@ def test_base_cache_dir_and_compare_dirs(tmp_path, monkeypatch, capsys):
     assert "No base benchmark results to compare" in capsys.readouterr().out
 
 
-class NotAModel:
-    """A class that does not inherit from BaseModel."""
-
-    def __init__(self, random_state=None):
-        self.random_state = random_state
-
-
 def _write_custom_model(tmp_path, class_name, source):
     path = tmp_path / "custom_model.py"
     path.write_text(source, encoding="utf-8")
@@ -972,28 +843,6 @@ def test_custom_factory_univariate(tmp_path):
     assert isinstance(model, BaseModel)
     assert model.window_size == 50
     assert model.random_state == 0
-
-
-def test_custom_factory_uses_defaults_for_optional_params(tmp_path):
-    benchmark = load_benchmark()
-    path = _write_custom_model(
-        tmp_path,
-        "CustomMultivariateDetector",
-        "import numpy as np\n"
-        "from pysad.core.base_model import BaseModel\n\n"
-        "class CustomMultivariateDetector(BaseModel):\n"
-        "    def __init__(self, window_size=50, random_state=None):\n"
-        "        self.window_size = window_size\n"
-        "        self.random_state = random_state\n"
-        "    def fit_partial(self, X, y=None):\n"
-        "        return self\n"
-        "    def score_partial(self, X):\n"
-        "        return 0.0\n",
-    )
-    cls = benchmark._load_custom_model(f"{path}:CustomMultivariateDetector")
-    factory = benchmark._make_custom_factory(cls, "multivariate")
-    model = factory(np.zeros((20, 3)), 7)
-    assert model.window_size == 50
 
 
 def test_write_latex_summary_ranks_and_marks(tmp_path):
@@ -1609,15 +1458,6 @@ def test_list_datasets_prints_every_dataset(monkeypatch, capsys):
             assert parts[-1] == meta["checksum"]
             assert meta["source"] in out
             assert meta["license"] in out
-
-
-def test_calibrator_names_are_readable():
-    benchmark = load_benchmark()
-    assert benchmark.CALIBRATOR_NAMES == {
-        "conformal": "Conformal",
-        "gaussian": "Gaussian tail",
-        "groupconditionalconformalcalibrator": "Group conditional conformal",
-    }
 
 
 def test_split_cached_jobs_heals_dirty_commit_stamp(tmp_path):

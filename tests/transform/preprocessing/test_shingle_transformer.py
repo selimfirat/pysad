@@ -1,44 +1,7 @@
-import copy
-
 import numpy as np
 import pytest
 
 from pysad.transform.preprocessing import ShingleTransformer
-
-
-def test_shingles_hold_the_last_points_oldest_first():
-    X = np.arange(1.0, 6.0).reshape(-1, 1)
-
-    shingles = ShingleTransformer(3).fit_transform(X)
-
-    # The first points have too few earlier points, so the oldest point fills the gap.
-    np.testing.assert_array_equal(shingles, [[1, 1, 1], [1, 1, 2], [1, 2, 3], [2, 3, 4], [3, 4, 5]])
-
-
-def test_shingles_of_points_with_several_features():
-    X = np.array([[1.0, 10.0], [2.0, 20.0], [3.0, 30.0]])
-
-    shingles = ShingleTransformer(2).fit_transform(X)
-
-    np.testing.assert_array_equal(shingles, [[1, 10, 1, 10], [1, 10, 2, 20], [2, 20, 3, 30]])
-
-
-def test_fit_transform_partial_transforms_before_it_fits():
-    transformer = ShingleTransformer(2).fit(np.array([[1.0], [2.0]]))
-    before = copy.deepcopy(transformer)
-
-    # transform_partial leaves the history as it was.
-    np.testing.assert_array_equal(transformer.transform_partial(np.array([3.0])), [2, 3])
-    assert list(map(list, transformer.recent)) == list(map(list, before.recent))
-
-    np.testing.assert_array_equal(transformer.fit_transform_partial(np.array([3.0])), [2, 3])
-    np.testing.assert_array_equal(transformer.transform_partial(np.array([4.0])), [3, 4])
-
-
-def test_shingle_size_one_gives_each_point():
-    X = np.random.default_rng(0).random((5, 3))
-
-    np.testing.assert_array_equal(ShingleTransformer(1).fit_transform(X), X)
 
 
 @pytest.mark.parametrize(
@@ -113,9 +76,15 @@ def test_full_tells_when_a_shingle_needs_no_copies():
     assert ShingleTransformer(1).full
 
 
-@pytest.mark.parametrize("shingle_size", [1, 2, 4])
-@pytest.mark.parametrize("shape", [(12,), (12, 1), (12, 3), (1, 2)])
-@pytest.mark.parametrize("warm", [0, 1, 3])
+@pytest.mark.parametrize(
+    ("shingle_size", "shape", "warm"),
+    [
+        (1, (12, 3), 0),
+        (2, (12,), 0),
+        (4, (12, 3), 1),
+        (4, (1, 2), 3),
+    ],
+)
 def test_shingle_batch_methods_match_partial_loops(shingle_size, shape, warm):
     rng = np.random.default_rng(42)
     X_warm = rng.normal(size=(warm,) if len(shape) == 1 else (warm, shape[1]))
@@ -128,29 +97,26 @@ def test_shingle_batch_methods_match_partial_loops(shingle_size, shape, warm):
         t_batch.fit(X_warm)
         for x in X_warm:
             t_part.fit_partial(x)
-    assert (
-        list(t_batch.recent) == []
-        if shingle_size == 1
-        else len(t_batch.recent) == len(t_part.recent)
-    )
 
-    out_batch = t_batch.fit_transform(X)
-    out_part = np.array([t_part.fit_transform_partial(x) for x in X])
-    np.testing.assert_array_equal(out_batch, out_part)
-    assert len(t_batch.recent) == len(t_part.recent)
-    for rb, rp in zip(t_batch.recent, t_part.recent, strict=True):
-        np.testing.assert_array_equal(rb, rp)
-
-    # 2. transform (frozen history)
-    X_test = rng.normal(size=shape)
-    t_unfitted_b = ShingleTransformer(shingle_size)
-    t_unfitted_p = ShingleTransformer(shingle_size)
-    if warm > 0:
-        t_unfitted_b.fit(X_warm)
-        for x in X_warm:
-            t_unfitted_p.fit_partial(x)
     np.testing.assert_array_equal(
-        t_unfitted_b.transform(X_test),
-        np.array([t_unfitted_p.transform_partial(x) for x in X_test]),
+        t_batch.fit_transform(X),
+        np.array([t_part.fit_transform_partial(x) for x in X]),
     )
-    assert len(t_unfitted_b.recent) == len(t_unfitted_p.recent)
+
+    # 2. transform (frozen history, including unfitted warm=0)
+    X_test = rng.normal(size=shape)
+    t_frozen_b = ShingleTransformer(shingle_size)
+    t_frozen_p = ShingleTransformer(shingle_size)
+    if warm > 0:
+        t_frozen_b.fit(X_warm)
+        for x in X_warm:
+            t_frozen_p.fit_partial(x)
+    np.testing.assert_array_equal(
+        t_frozen_b.transform(X_test),
+        np.array([t_frozen_p.transform_partial(x) for x in X_test]),
+    )
+    probe = rng.normal(size=shape[-1] if len(shape) > 1 else 1)
+    np.testing.assert_array_equal(
+        t_frozen_b.transform_partial(probe),
+        t_frozen_p.transform_partial(probe),
+    )

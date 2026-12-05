@@ -4,104 +4,26 @@ import numpy as np
 import pytest
 
 
-def test_seasonal_esd_detects_latest_window_anomaly(monkeypatch):
-    import numpy as np
-
+def test_seasonal_esd_scores_before_fitting_and_at_full_window():
     from pysad.models import SeasonalESD
 
-    monkeypatch.setattr(
-        "pysad.models.seasonal_esd.ModifiedSTLResidualTransformer.transform_window",
-        lambda self, values: np.asarray(values, dtype=float),
-    )
+    t = np.arange(48)
+    baseline = (10 + 3 * np.sin(2 * np.pi * t / 12)).reshape(-1, 1)
+    spike = np.array([25.0])
 
-    X = np.array([[0.0], [0.1], [-0.1], [0.0], [8.0]])
-    model = SeasonalESD(period=2, window_size=5)
-    scores = model.fit_score(X)
+    # Before enough points fill window_size together with the candidate, score_partial returns 0.0.
+    window_size = 49
+    m_early = SeasonalESD(period=12, window_size=window_size).fit(baseline[:47])
+    assert m_early.score_partial(spike) == 0.0
 
-    assert scores[-1] > 0.0
+    # At window_size - 1 fitted points, score_partial and fit_score_partial form a full window.
+    m_score = SeasonalESD(period=12, window_size=window_size).fit(baseline)
+    m_fit_score = SeasonalESD(period=12, window_size=window_size).fit(baseline)
 
-
-def test_seasonal_hybrid_esd_detects_latest_window_anomaly(monkeypatch):
-    import numpy as np
-
-    from pysad.models import SeasonalHybridESD
-
-    monkeypatch.setattr(
-        "pysad.models.seasonal_esd.ModifiedSTLResidualTransformer.transform_window",
-        lambda self, values: np.asarray(values, dtype=float),
-    )
-
-    X = np.array([[0.0], [0.1], [-0.1], [0.0], [8.0]])
-    model = SeasonalHybridESD(period=2, window_size=5)
-    scores = model.fit_score(X)
-
-    assert scores[-1] > 0.0
-
-
-def test_seasonal_esd_uses_window_for_latest_candidate(monkeypatch):
-    import numpy as np
-
-    from pysad.models import SeasonalESD
-
-    seen_window_sizes = []
-
-    def fake_transform(self, values):
-        seen_window_sizes.append(len(values))
-        return np.asarray(values, dtype=float)
-
-    monkeypatch.setattr(
-        "pysad.models.seasonal_esd.ModifiedSTLResidualTransformer.transform_window", fake_transform
-    )
-
-    model = SeasonalESD(period=2, window_size=5)
-    model.fit(np.array([[0.0], [0.1], [-0.1], [0.0]]))
-    model.score_partial(np.array([8.0]))
-
-    assert seen_window_sizes == [5]
-
-
-def test_seasonal_esd_scores_repeated_latest_candidate(monkeypatch):
-    import numpy as np
-
-    from pysad.models import SeasonalESD
-
-    seen_windows = []
-
-    def fake_transform(self, values):
-        seen_windows.append(np.asarray(values, dtype=float).copy())
-        return np.asarray(values, dtype=float)
-
-    monkeypatch.setattr(
-        "pysad.models.seasonal_esd.ModifiedSTLResidualTransformer.transform_window", fake_transform
-    )
-
-    model = SeasonalESD(period=2, window_size=5)
-    model.fit(np.array([[0.0], [1.0], [2.0], [3.0]]))
-    model.score_partial(np.array([3.0]))
-
-    assert np.array_equal(seen_windows[0], np.array([0.0, 1.0, 2.0, 3.0, 3.0]))
-
-
-def test_seasonal_esd_fit_score_does_not_double_append(monkeypatch):
-    import numpy as np
-
-    from pysad.models import SeasonalESD
-
-    seen_windows = []
-
-    def fake_transform(self, values):
-        seen_windows.append(np.asarray(values, dtype=float).copy())
-        return np.asarray(values, dtype=float)
-
-    monkeypatch.setattr(
-        "pysad.models.seasonal_esd.ModifiedSTLResidualTransformer.transform_window", fake_transform
-    )
-
-    model = SeasonalESD(period=2, window_size=5)
-    model.fit(np.array([[0.0], [1.0], [2.0], [3.0]]))
-    model.fit_score_partial(np.array([3.0]))
-
-    assert np.array_equal(seen_windows[0], np.array([0.0, 1.0, 2.0, 3.0, 3.0]))
+    s_partial = m_score.score_partial(spike)
+    assert s_partial == m_fit_score.fit_score_partial(spike) > 0.0
+    # Repeated score_partial does not mutate the window.
+    assert m_score.score_partial(spike) == s_partial
 
 
 def test_seasonal_esd_validates_configuration():
@@ -188,14 +110,17 @@ def test_seasonal_esd_flags_do_not_depend_on_units(model_name, scale, offset):
     assert flags == expected
 
 
-def test_seasonal_esd_auto_period_estimates_period():
-    from pysad.models import SeasonalESD
+@pytest.mark.parametrize("model_name", ["SeasonalESD", "SeasonalHybridESD"])
+def test_seasonal_esd_auto_period_estimates_period(model_name):
+    import pysad.models
+
+    model_cls = getattr(pysad.models, model_name)
 
     # Signal with period 24
     t = np.arange(300)
     values = np.sin(2 * np.pi * t / 24) + 0.1 * np.random.default_rng(42).normal(size=t.size)
 
-    model = SeasonalESD(window_size=100, auto_period=True, min_period=4, max_period=50)
+    model = model_cls(window_size=100, auto_period=True, min_period=4, max_period=50)
     assert model.auto_period is True
     assert model.period == 4  # Initial period is min_period
 
@@ -204,23 +129,6 @@ def test_seasonal_esd_auto_period_estimates_period():
         model.fit_partial(np.array([v]))
 
     # Period should be updated to something close to 24 (25 due to frequency resolution)
-    assert model.period in (24, 25)
-    assert model.residual_transformer.period == model.period
-
-
-def test_seasonal_hybrid_esd_auto_period_estimates_period():
-    from pysad.models import SeasonalHybridESD
-
-    t = np.arange(300)
-    values = np.sin(2 * np.pi * t / 24) + 0.1 * np.random.default_rng(42).normal(size=t.size)
-
-    model = SeasonalHybridESD(window_size=100, auto_period=True, min_period=4, max_period=50)
-    assert model.auto_period is True
-    assert model.period == 4
-
-    for v in values[:100]:
-        model.fit_partial(np.array([v]))
-
     assert model.period in (24, 25)
     assert model.residual_transformer.period == model.period
 
@@ -298,8 +206,6 @@ def test_seasonal_esd_auto_period_with_custom_period_window_size():
     for v in values[:60]:
         model.fit_partial(np.array([v]))
 
-    # Period meter should have initialized with window_size=60
-    assert model._period_meter.window_size == 60
     # With window_size=60, the frequency resolution gives periods of 60/k
     # For period 24, closest bins are k=2 (period=30) and k=3 (period=20)
     # The signal has period 24, so power at bin 2 (freq=2/60=1/30) and bin 3 (freq=3/60=1/20)

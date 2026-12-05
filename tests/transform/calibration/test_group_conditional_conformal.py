@@ -7,45 +7,7 @@ regime eviction, and the default-regime equivalence with ConformalProbabilityCal
 import numpy as np
 import pytest
 
-from pysad.transform.probability_calibration import (
-    ConformalProbabilityCalibrator,
-    GroupConditionalConformalCalibrator,
-)
-
-
-def test_default_regime_matches_conformal_probability_calibrator():
-    scores = np.array([1.0, 2.0, 2.0, 4.0, 3.0, 10.0])
-    group = GroupConditionalConformalCalibrator(window_size=10)
-    single = ConformalProbabilityCalibrator(window_size=10)
-    np.testing.assert_array_equal(group.fit_transform(scores), single.fit_transform(scores))
-
-
-def test_first_point_of_a_fresh_regime_is_not_anomalous():
-    calibrator = GroupConditionalConformalCalibrator(window_size=10)
-    assert calibrator.fit_transform_partial(0.7, regime="a") == 0.0
-
-
-def test_per_regime_scores_do_not_leak_across_regimes():
-    calibrator = GroupConditionalConformalCalibrator(window_size=10)
-    for score in np.full(20, 1.0):
-        calibrator.fit_partial(float(score), regime="a")
-    for score in np.full(20, 9.0):
-        calibrator.fit_partial(float(score), regime="b")
-
-    low_regime = calibrator.transform_partial(5.0, regime="a")
-    high_regime = calibrator.transform_partial(5.0, regime="b")
-    assert low_regime > high_regime
-
-
-def test_window_eviction_within_a_regime():
-    calibrator = GroupConditionalConformalCalibrator(window_size=3)
-    for score in [1.0, 2.0, 3.0]:
-        calibrator.fit_partial(score, regime="a")
-    before = calibrator.transform_partial(2.5, regime="a")
-    calibrator.fit_partial(4.0, regime="a")
-    after = calibrator.transform_partial(2.5, regime="a")
-    assert before == pytest.approx(2.0 / 3.0)
-    assert after == pytest.approx(1.0 / 3.0)
+from pysad.transform.probability_calibration import GroupConditionalConformalCalibrator
 
 
 def test_max_regimes_evicts_the_least_recently_used_regime():

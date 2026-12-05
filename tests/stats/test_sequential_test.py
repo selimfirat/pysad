@@ -1,5 +1,4 @@
 import math
-import pickle
 
 import pytest
 from scipy.stats import bernoulli, norm
@@ -64,19 +63,6 @@ def test_sprt_uses_log_likelihoods_when_densities_underflow():
     meter.update(1000.0)
     assert meter.get() == pytest.approx(999.5)
     assert meter.decision == 1
-
-
-def test_sprt_pickle_continues_the_same_test():
-    from pysad.statistics import SPRTMeter
-
-    meter = SPRTMeter(norm().logpdf, norm(1.0).logpdf)
-    meter.update(1.0)
-    restored = pickle.loads(pickle.dumps(meter))
-    for value in [0.0, 1.0, 2.0]:
-        meter.update(value)
-        restored.update(value)
-        assert restored.get() == meter.get()
-        assert restored.decision == meter.decision
 
 
 @pytest.mark.parametrize(

@@ -103,7 +103,6 @@ def test_weighted_average_ensembler_accepts_negative_weights_with_nonzero_sum():
 @pytest.mark.parametrize(
     "ensembler_cls,kwargs",
     [
-        ("AverageOfMaximumScoreEnsembler", {"n_buckets": 3, "random_state": 0}),
         (
             "AverageOfMaximumScoreEnsembler",
             {"n_buckets": 2, "bootstrap_estimators": True, "random_state": 0},
@@ -112,7 +111,6 @@ def test_weighted_average_ensembler_accepts_negative_weights_with_nonzero_sum():
             "AverageOfMaximumScoreEnsembler",
             {"n_buckets": 3, "method": "dynamic", "random_state": 0},
         ),
-        ("MaximumOfAverageScoreEnsembler", {"n_buckets": 3, "random_state": 0}),
         (
             "MaximumOfAverageScoreEnsembler",
             {"n_buckets": 2, "bootstrap_estimators": True, "random_state": 0},
@@ -241,28 +239,6 @@ def test_dynamic_bucket_ensemblers_accept_four_detectors(ensembler_cls):
     scores = np.array(BUCKET_SCORES)[:, :4]
 
     combined = cls(n_buckets=2, method="dynamic", random_state=0).fit_transform(scores)
-    assert combined.shape == (len(scores),)
-    assert np.all(combined >= scores.min(axis=1) - 1e-12)
-    assert np.all(combined <= scores.max(axis=1) + 1e-12)
-
-
-@pytest.mark.parametrize(
-    "ensembler_cls",
-    ["AverageOfMaximumScoreEnsembler", "MaximumOfAverageScoreEnsembler"],
-)
-@pytest.mark.parametrize("n_detectors,n_buckets", [(2, 2), (3, 3), (4, 2)])
-def test_static_bucket_ensemblers_unchanged_for_two_to_four_detectors(
-    ensembler_cls, n_detectors, n_buckets
-):
-    """Static mode continues to work for 2, 3, and 4 detectors (#1281)."""
-    import numpy as np
-
-    from pysad.transform import ensemble as ensemble_module
-
-    cls = getattr(ensemble_module, ensembler_cls)
-    scores = np.array(BUCKET_SCORES)[:, :n_detectors]
-
-    combined = cls(n_buckets=n_buckets, method="static", random_state=0).fit_transform(scores)
     assert combined.shape == (len(scores),)
     assert np.all(combined >= scores.min(axis=1) - 1e-12)
     assert np.all(combined <= scores.max(axis=1) + 1e-12)

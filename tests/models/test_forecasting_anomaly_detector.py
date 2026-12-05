@@ -149,3 +149,12 @@ def test_rejects_invalid_forecaster():
         ForecastingAnomalyDetector(forecaster=42)
     with pytest.raises(TypeError, match="forecaster"):
         ForecastingAnomalyDetector(forecaster="not a forecaster")
+
+
+def test_relative_error_with_zero_forecast_raises_zero_division_error():
+    """relative=True with a forecast of exactly 0 raises ZeroDivisionError."""
+    from pysad.integrations import ForecastingAnomalyDetector
+
+    model = ForecastingAnomalyDetector(forecaster=lambda history, horizon=1: 0.0, relative=True)
+    with pytest.raises(ZeroDivisionError):
+        model.score_partial(np.array([1.0]))

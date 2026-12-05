@@ -239,19 +239,15 @@ def test_threshold_filter_labels_scores_at_or_above_the_threshold():
     np.testing.assert_array_equal(out, [0, 0, 1, 0, 1, 1, 0, 1, 1, 0])
 
 
-def test_postprocessors_batch_transform_matches_partial():
+def test_unfitted_and_cumulative_fit_postprocessors_match_partial():
     import numpy as np
 
     train = np.array(SCORES, dtype=float)
     test = np.array([0.5, 2.5, 4.0, 7.5, 12.0])
     for cls, kwargs in [
-        (AveragePostprocessor, {}),
         (AveragePostprocessor, {"window_size": WINDOW_SIZE}),
-        (MaxPostprocessor, {}),
         (MaxPostprocessor, {"window_size": WINDOW_SIZE}),
-        (MedianPostprocessor, {}),
         (MedianPostprocessor, {"window_size": WINDOW_SIZE}),
-        (ZScorePostprocessor, {}),
         (ZScorePostprocessor, {"window_size": WINDOW_SIZE}),
         (NonparametricDynamicThresholdPostprocessor, {"window_size": 5, "span": 1}),
         (QuantileFilter, {"q": 0.5}),
@@ -262,7 +258,15 @@ def test_postprocessors_batch_transform_matches_partial():
             unfitted.transform(test),
             [unfitted.transform_partial(float(s)) for s in test],
         )
-        fitted = cls(**kwargs).fit(train)
+
+    # Cumulative (window_size=None) fit + transform is not covered by shared defaults.
+    for cls in (AveragePostprocessor, MaxPostprocessor, MedianPostprocessor, ZScorePostprocessor):
+        unfitted = cls()
+        np.testing.assert_allclose(
+            unfitted.transform(test),
+            [unfitted.transform_partial(float(s)) for s in test],
+        )
+        fitted = cls().fit(train)
         np.testing.assert_allclose(
             fitted.transform(test),
             [fitted.transform_partial(float(s)) for s in test],

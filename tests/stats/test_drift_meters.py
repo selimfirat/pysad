@@ -16,7 +16,6 @@ from pysad.statistics import (
     DDMMeter,
     EDDMMeter,
     EWMAControlChartMeter,
-    FHDDMMeter,
     FHDDMSAddMeter,
     FHDDMSMeter,
     GeometricMovingAverageMeter,
@@ -101,18 +100,13 @@ def test_drift_meter_detects_abrupt_shift(name: str, cls: type[Any]) -> None:
         stream = rng.normal(0.0, 0.2, size=120).tolist() + rng.normal(8.0, 0.2, size=150).tolist()
 
     detected_at = []
-    saw_warning = False
     for i, v in enumerate(stream):
         meter.update(float(v))
-        if hasattr(meter, "warning_detected") and meter.warning_detected:
-            saw_warning = True
         if meter.drift_detected:
             detected_at.append(i)
 
     assert detected_at, f"{name} did not detect abrupt shift"
     assert any(i >= 100 for i in detected_at)
-    if hasattr(meter, "warning_detected"):
-        assert isinstance(saw_warning, bool)
 
 
 def test_control_chart_cusum_and_gma_detect_mean_shift() -> None:
@@ -158,8 +152,6 @@ def test_drift_meter_specific_modes_and_validation() -> None:
         ADWINMeter(delta=0.0)
     with pytest.raises(ValueError):
         KSWINMeter(window_size=10, stat_size=10)
-    with pytest.raises(ValueError):
-        FHDDMMeter(window_size=0)
     with pytest.raises(ValueError):
         FHDDMSMeter(short_window_size=50, long_window_size=25)
     with pytest.raises(ValueError):

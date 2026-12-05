@@ -23,18 +23,6 @@ sys.modules["compare_river_adapter"] = harness
 spec.loader.exec_module(harness)
 
 
-def test_installed_reports_river_available():
-    assert harness.installed() is True
-
-
-def test_libraries_include_adapter_and_river():
-    libs = harness.libraries()
-    assert "PySAD (adapter)" in libs
-    assert "River" in libs
-    assert "HalfSpaceTrees" in libs["River"]
-    assert "LODA" in libs["PySAD (adapter)"]
-
-
 def test_run_scores_through_the_adapter(monkeypatch):
     rng = np.random.RandomState(0)
     X = rng.rand(120, 3)

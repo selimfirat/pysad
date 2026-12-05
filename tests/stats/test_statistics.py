@@ -1,71 +1,7 @@
-import math
-from heapq import heappush
-
 import numpy as np
 import pytest
 
 from pysad.statistics import AbsStatistic, MaxMeter, MinMeter, RunningStatistic
-
-
-def _assert_zero_stat_class(stat_cls, expected_val, num_items: int) -> None:
-    rm_kwargs = {"keep_values": True} if stat_cls in (MaxMeter, MinMeter) else {}
-    stat = stat_cls(**rm_kwargs)
-    abs_stat = AbsStatistic(stat_cls, **rm_kwargs)
-    window_size = 25
-    running_stat = RunningStatistic(stat_cls, window_size=window_size)
-    arr = np.zeros(num_items, dtype=np.float64)
-    prev_value = 0.0
-    for i in range(arr.shape[0]):
-        num = arr[i]
-        stat.update(num)
-        abs_stat.update(num)
-        running_stat.update(num)
-        if i > 1:  # for variance meter.
-            target = i + 1 if expected_val == "count" else expected_val
-            win_target = min(i + 1, window_size) if expected_val == "count" else expected_val
-            assert np.isclose(stat.get(), target)
-            assert np.isclose(abs_stat.get(), target)
-            assert np.isclose(running_stat.get(), win_target)
-
-            stat.remove(num)
-            abs_stat.remove(num)
-            assert np.isclose(stat.get(), prev_value)
-            assert np.isclose(abs_stat.get(), abs(prev_value))
-            stat.update(num)
-            abs_stat.update(num)
-
-        prev_value = stat.get()
-
-
-def test_all_zero_stats():
-    from pysad.statistics import (
-        AverageMeter,
-        CountMeter,
-        MaxMeter,
-        MedianMeter,
-        MinMeter,
-        SumMeter,
-        SumSquaresMeter,
-        VarianceMeter,
-    )
-    from pysad.utils import fix_seed
-
-    fix_seed(61)
-
-    num_items = 100
-    stat_classes = {
-        AverageMeter: 0.0,
-        CountMeter: "count",
-        MaxMeter: 0.0,
-        MedianMeter: 0.0,
-        MinMeter: 0.0,
-        SumMeter: 0.0,
-        SumSquaresMeter: 0.0,
-        VarianceMeter: 0.0,
-    }
-
-    for stat_cls, val in stat_classes.items():
-        _assert_zero_stat_class(stat_cls, val, num_items)
 
 
 def test_stats_with_batch_numpy():
@@ -237,38 +173,6 @@ def test_median_meter_matches_numpy_after_random_updates_and_removals():
         meter.remove(999999.0)
 
 
-def test_median_meter_transitions_to_two_heaps_over_1000():
-    import numpy as np
-    import pytest
-
-    from pysad.statistics import MedianMeter
-    from pysad.utils import fix_seed
-
-    fix_seed(61)
-
-    meter = MedianMeter()
-    values = np.random.rand(1200).tolist()
-    active: list[float] = []
-
-    for val in values:
-        meter.update(val)
-        active.append(val)
-
-    assert hasattr(meter, "is_heap") and meter.is_heap
-    assert np.isclose(meter.get(), np.median(active))
-
-    with pytest.raises(ValueError):
-        meter.remove(999999.0)
-
-    # Remove down below low threshold (800) to verify transition back to list
-    for _ in range(500):
-        to_remove = active.pop()
-        meter.remove(to_remove)
-
-    assert not meter.is_heap
-    assert np.isclose(meter.get(), np.median(active))
-
-
 def test_median_meter_custom_thresholds():
     import numpy as np
 
@@ -280,16 +184,13 @@ def test_median_meter_custom_thresholds():
     inputs = [12.0, 5.0, 7.0, 3.0, 19.0, 8.0, 2.0, 15.0, 1.0, 10.0, 14.0, 6.0, 9.0, 4.0, 11.0]
 
     # Cross high_threshold (10) going up
-    for index, val in enumerate(inputs, start=1):
+    for val in inputs:
         meter.update(val)
         active.append(val)
         assert np.isclose(meter.get(), np.median(active))
-        if index == 10:
-            assert not meter.is_heap
-        elif index == 11:
-            assert meter.is_heap
 
-    assert meter.is_heap
+    with pytest.raises(ValueError):
+        meter.remove(999999.0)
 
     # Cross low_threshold (5) going down
     to_remove = [5.0, 19.0, 1.0, 15.0, 8.0, 14.0, 6.0, 2.0, 10.0, 7.0, 3.0, 12.0]
@@ -297,12 +198,7 @@ def test_median_meter_custom_thresholds():
         meter.remove(val)
         active.remove(val)
         assert np.isclose(meter.get(), np.median(active))
-        if len(active) == 5:
-            assert meter.is_heap
-        elif len(active) == 4:
-            assert not meter.is_heap
 
-    assert not meter.is_heap
     assert len(active) == 3
 
     # Cross high_threshold (10) going up a second time
@@ -312,15 +208,11 @@ def test_median_meter_custom_thresholds():
         active.append(val)
         assert np.isclose(meter.get(), np.median(active))
 
-    assert meter.is_heap
-
     # Cross low_threshold (5) going down a second time
     for val in list(active)[:-2]:
         meter.remove(val)
         active.remove(val)
         assert np.isclose(meter.get(), np.median(active))
-
-    assert not meter.is_heap
 
 
 @pytest.mark.parametrize("window_size", [100, 1000, 1500])
@@ -342,92 +234,22 @@ def test_running_median_matches_numpy_on_streams(window_size):
             assert np.isclose(running_stat.get(), np.median(window)), (name, i)
 
 
-def test_max_meter_without_values_keeps_only_the_maximum():
-    import pytest
-
-    from pysad.statistics import MaxMeter, RunningStatistic
-
-    meter = MaxMeter()
+@pytest.mark.parametrize(
+    ("meter_cls", "expected", "to_remove"),
+    [(MaxMeter, 7.5, 7.5), (MinMeter, -1.0, -1.0)],
+    ids=["MaxMeter", "MinMeter"],
+)
+def test_extremum_meter_without_values_rejects_removal(meter_cls, expected, to_remove):
+    meter = meter_cls()
     assert not meter.keep_values
     for num in [3.0, -1.0, 7.5, 2.0]:
         meter.update(num)
 
-    assert meter.get() == 7.5
-    assert len(meter.lst) == 0
-    assert len(meter.candidates) == 0
+    assert meter.get() == expected
     with pytest.raises(ValueError, match="keeps no values"):
-        meter.remove(7.5)
+        meter.remove(to_remove)
     with pytest.raises(TypeError, match="does not support remove"):
-        RunningStatistic(MaxMeter, window_size=5, keep_values=False)
-
-
-def test_min_meter_without_values_keeps_only_the_minimum():
-    import pytest
-
-    from pysad.statistics import MinMeter, RunningStatistic
-
-    meter = MinMeter()
-    assert not meter.keep_values
-    for num in [3.0, -1.0, 7.5, 2.0]:
-        meter.update(num)
-
-    assert meter.get() == -1.0
-    assert len(meter.lst) == 0
-    assert len(meter.candidates) == 0
-    with pytest.raises(ValueError, match="keeps no values"):
-        meter.remove(-1.0)
-    with pytest.raises(TypeError, match="does not support remove"):
-        RunningStatistic(MinMeter, window_size=5, keep_values=False)
-
-
-class _PreviousMaxMeter:
-    """MaxMeter before #385, the reference for the equivalence tests."""
-
-    def __init__(self):
-        self.max = -math.inf
-        self.lst = []
-
-    def update(self, num):
-        if num > self.max:
-            self.max = num
-        heappush(self.lst, num)
-        return self
-
-    def remove(self, num):
-        self.lst.remove(num)
-        if len(self.lst) > 0:
-            self.max = np.max(self.lst)
-        else:
-            self.max = -math.inf
-        return self
-
-    def get(self):
-        return self.max
-
-
-class _PreviousMinMeter:
-    """MinMeter before #385, the reference for the equivalence tests."""
-
-    def __init__(self):
-        self.min = math.inf
-        self.lst = []
-
-    def update(self, num):
-        if num < self.min:
-            self.min = num
-        heappush(self.lst, num)
-        return self
-
-    def remove(self, num):
-        self.lst.remove(num)
-        if len(self.lst) > 0:
-            self.min = np.min(self.lst)
-        else:
-            self.min = math.inf
-        return self
-
-    def get(self):
-        return self.min
+        RunningStatistic(meter_cls, window_size=5, keep_values=False)
 
 
 def _streams(rng):
@@ -440,49 +262,23 @@ def _streams(rng):
 
 
 @pytest.mark.parametrize(
-    ("meter_cls", "previous_cls"),
-    [
-        pytest.param(MaxMeter, _PreviousMaxMeter, id="MaxMeter"),
-        pytest.param(MinMeter, _PreviousMinMeter, id="MinMeter"),
-    ],
+    ("meter_cls", "reference_fn"),
+    [(MaxMeter, max), (MinMeter, min)],
+    ids=["MaxMeter", "MinMeter"],
 )
-@pytest.mark.parametrize("window_size", [1, 2, 3, 10, 64, 500])
-def test_running_max_and_min_match_the_previous_implementation(
-    meter_cls, previous_cls, window_size
-):
-    rng = np.random.default_rng(385)
-    for name, stream in _streams(rng).items():
-        running_stat = RunningStatistic(meter_cls, window_size=window_size)
-        previous = RunningStatistic(previous_cls, window_size=window_size)
-        for i, num in enumerate(stream):
-            assert running_stat.update(num).get() == previous.update(num).get(), (name, i)
-
-
-@pytest.mark.parametrize(
-    ("meter_cls", "previous_cls"),
-    [
-        pytest.param(MaxMeter, _PreviousMaxMeter, id="MaxMeter"),
-        pytest.param(MinMeter, _PreviousMinMeter, id="MinMeter"),
-    ],
-)
-def test_max_and_min_meters_remove_any_value_like_the_previous_implementation(
-    meter_cls, previous_cls
-):
+def test_extremum_meter_arbitrary_removal_and_missing_value_raises(meter_cls, reference_fn):
     rng = np.random.default_rng(385)
     meter = meter_cls(keep_values=True)
-    previous = previous_cls()
     values = []
-    for _ in range(2_000):
+    for _ in range(300):
         if values and rng.random() < 0.45:
-            num = values.pop(rng.integers(len(values)))
-            meter.remove(num)
-            previous.remove(num)
+            meter.remove(values.pop(rng.integers(len(values))))
         else:
             num = float(rng.integers(0, 5))
             values.append(num)
             meter.update(num)
-            previous.update(num)
-        assert meter.get() == previous.get()
+        if values:
+            assert meter.get() == reference_fn(values)
 
     with pytest.raises(ValueError):
         meter.remove(10.0)

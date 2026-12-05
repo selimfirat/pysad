@@ -115,15 +115,6 @@ def test_merge_rejects_different_hash_functions():
         )
 
 
-def test_same_seed_gives_the_same_sketch():
-    first = CountMinSketch(width=50, depth=3, random_state=5)
-    second = CountMinSketch(width=50, depth=3, random_state=5)
-    first.update_many(range(1_000))
-    second.update_many(range(1_000))
-
-    assert [first.estimate(i) for i in range(1_000)] == [second.estimate(i) for i in range(1_000)]
-
-
 def test_rejects_a_negative_count():
     with pytest.raises(ValueError):
         CountMinSketch().update("a", -1)

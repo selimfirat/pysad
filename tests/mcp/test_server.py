@@ -16,7 +16,6 @@ except ImportError:  # pragma: no cover - mcp is an optional dependency
 
 try:
     from pysad.mcp.server import (
-        SessionState,
         create_mcp_server,
         get_status,
         initialize_calibrator,
@@ -30,7 +29,6 @@ try:
         score_point,
     )
 except ImportError:  # pragma: no cover - mcp is an optional dependency
-    SessionState: Any = None
     create_mcp_server: Any = None
     get_status: Any = None
     initialize_calibrator: Any = None
@@ -57,10 +55,8 @@ def anyio_backend() -> str:
 
 @pytest.fixture
 def mock_context() -> Context:
-    """Create a mock context with session state."""
-    ctx = Context()
-    ctx._pysad_state = SessionState()
-    return ctx
+    """Create a fresh MCP context."""
+    return Context()
 
 
 async def test_server_registers_all_tools() -> None:
@@ -167,10 +163,10 @@ async def test_initialize_calibrator_reports_invalid_configuration(mock_context)
 
 async def test_initialize_synthetic_stream(mock_context) -> None:
     """Synthetic stream initialization returns its size and feature count."""
-    result = await initialize_stream(source="synthetic", max_points=300, ctx=mock_context)
+    result = await initialize_stream(source="synthetic", ctx=mock_context)
 
     assert result["success"] is True
-    assert result["num_points"] == 300
+    assert result["num_points"] == 1000
     assert result["num_features"] == 2
     assert result["has_labels"] is True
 
@@ -184,20 +180,22 @@ async def test_initialize_synthetic_stream_keeps_minimum_size(mock_context) -> N
 
 
 async def test_initialize_csv_stream(mock_context, tmp_path) -> None:
-    """CSV stream initialization reads selected feature columns."""
+    """CSV stream initialization reads selected feature and label columns."""
     path = tmp_path / "stream.csv"
-    path.write_text("a,b\n1,2\n3,4\n", encoding="utf-8")
+    path.write_text("a,b,y\n1,2,0\n3,4,1\n", encoding="utf-8")
 
     result = await initialize_stream(
         source=str(path),
         max_points=1,
         feature_columns="0,1",
+        label_column="2",
         ctx=mock_context,
     )
 
     assert result["success"] is True
     assert result["num_points"] == 1
     assert result["num_features"] == 2
+    assert result["has_labels"] is True
 
 
 async def test_initialize_stream_rejects_unknown_source(mock_context) -> None:
@@ -299,19 +297,6 @@ async def test_score_batch_returns_one_result_per_point(mock_context) -> None:
     assert [item["step"] for item in result["results"]] == [0, 1]
 
 
-async def test_score_batch_applies_calibration(mock_context) -> None:
-    """Batch scoring returns calibrated scores and alert decisions."""
-    await initialize_detector(ctx=mock_context)
-    await initialize_calibrator(ctx=mock_context)
-
-    result = await score_batch(features_list=[[1.0, 2.0]], threshold=0.5, ctx=mock_context)
-
-    assert result["success"] is True
-    assert isinstance(result["results"][0]["calibrated_score"], float)
-    assert isinstance(result["results"][0]["alert"], bool)
-    assert result["threshold"] == 0.5
-
-
 async def test_batch_matches_point_scores_and_session_position() -> None:
     """Batch and point calls produce the same calibrated scores and session position."""
     point_context = Context()
@@ -398,9 +383,7 @@ async def test_list_data_sources_returns_names_and_descriptions(mock_context) ->
 async def test_session_state_isolation() -> None:
     """Different contexts have independent session state."""
     ctx1 = Context()
-    setattr(ctx1, "_pysad_state", SessionState())  # noqa: B010
     ctx2 = Context()
-    setattr(ctx2, "_pysad_state", SessionState())  # noqa: B010
 
     await initialize_detector(detector_name="loda", ctx=ctx1)
     await initialize_detector(

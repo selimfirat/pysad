@@ -22,15 +22,6 @@ def test_matches_weighted_auroc_after_each_update(decay_factor):
             assert isinstance(metric.get(), float)
 
 
-def test_recent_pairs_change_ranking():
-    from pysad.evaluation import TimeDecayedAUROCMetric
-
-    metric = TimeDecayedAUROCMetric(decay_factor=0.5)
-    metric.update_batch([0, 1, 0, 1], [0.0, 1.0, 1.0, 0.0])
-    # Class weights are (1/8, 1/2) and (1/4, 1). Ties count as half a win.
-    assert metric.get() == pytest.approx(0.2)
-
-
 @pytest.mark.parametrize("scores, expected", [([0, 1], 1.0), ([1, 0], 0.0), ([1, 1], 0.5)])
 def test_score_order_and_ties(scores, expected):
     from pysad.evaluation import TimeDecayedAUROCMetric

@@ -4,7 +4,7 @@
 PySAD vs PyOD
 =============
 
-`PyOD <https://github.com/yzhao062/pyod>`_ does anomaly detection on batch data. A PyOD detector trains on a whole dataset, then scores new points with what it learned. It does not learn from one point at a time. This page compares PySAD with PyOD 3.6.7.
+`PyOD <https://github.com/yzhao062/pyod>`_ does anomaly detection on batch data. A PyOD detector trains on a whole dataset, then scores new points with what it learned. It does not learn from one point at a time. This page compares PySAD with PyOD 3.6.9.
 
 PySAD does not compete with PyOD. It runs PyOD detectors on streams: :class:`~pysad.integrations.ReferenceWindowModel` trains a PyOD detector on a sliding window of recent points, and :class:`~pysad.integrations.OneFitModel` trains it once on the first points. :doc:`../guides/pyod` shows how.
 

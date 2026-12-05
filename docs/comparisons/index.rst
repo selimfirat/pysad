@@ -28,7 +28,7 @@ PySAD does anomaly detection on streams. Other Python libraries cover part of th
 
       Same-hardware prequential benchmark across |num_datasets| ODDS datasets (default parameters, seed 0). PySAD detectors span the upper-right speed/accuracy frontier.
 
-Table 1 of the :ref:`PySAD paper <citing-pysad>` compares PySAD with other libraries by their main functions. The table below gives the same comparison for the current versions: PySAD, River 0.26.1, CapyMOA 0.15.1, StreamAD 0.3.1, PyOD 3.6.7, Alibi Detect 0.13.0, Darts 0.48.1, ADTK 0.14.1 and StatsForecast 1.7.0. River includes creme and scikit-multiflow, two of the libraries in the paper.
+Table 1 of the :ref:`PySAD paper <citing-pysad>` compares PySAD with other libraries by their main functions. The table below gives the same comparison for the current versions: PySAD, River 0.27.0, CapyMOA 0.15.1, StreamAD 0.3.1, PyOD 3.6.9, Alibi Detect 0.13.0, Darts 0.48.1, ADTK 0.14.1 and StatsForecast 1.7.0. River includes creme and scikit-multiflow, two of the libraries in the paper.
 
 .. list-table::
    :header-rows: 1

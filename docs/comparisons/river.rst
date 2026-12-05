@@ -4,7 +4,7 @@
 PySAD vs River
 ==============
 
-`River <https://riverml.xyz/>`_ does machine learning on streams: classification, regression, clustering, forecasting, drift detection and anomaly detection. Like PySAD, it learns from one point at a time. This page compares PySAD with River 0.26.1.
+`River <https://riverml.xyz/>`_ does machine learning on streams: classification, regression, clustering, forecasting, drift detection and anomaly detection. Like PySAD, it learns from one point at a time. This page compares PySAD with River 0.27.0.
 
 Functions
 ---------

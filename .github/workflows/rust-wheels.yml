@@ -15,17 +15,6 @@ on:
         required: false
         default: true
   workflow_dispatch:
-    inputs:
-      ref:
-        description: "Git ref or commit SHA to build"
-        type: string
-        required: false
-        default: ""
-      build_wheels:
-        description: "Build and upload release wheels and sdist"
-        type: boolean
-        required: false
-        default: true
   pull_request:
     paths:
       - "rust/**"
@@ -43,7 +32,7 @@ permissions:
 
 concurrency:
   group: rust-wheels-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' && inputs.ref == '' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && inputs.build_wheels != true }}
 
 jobs:
   test-kernels:

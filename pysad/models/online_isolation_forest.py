@@ -306,12 +306,8 @@ class _OnlineIsolationTree:
         node = self.root
         if node is None:
             return 0.0
-        binary = self.branching_factor == 2
         while (children := node.children) is not None:
-            if binary:
-                node = children[1 if X[node.dim] >= node.split_val else 0]
-            else:
-                node = children[self._searchsorted_child(node, X)]
+            node = children[self._searchsorted_child(node, X)]
         return node.depth + _path_length(
             num_samples=node.data_size,
             max_leaf_samples=self.max_leaf_samples,

@@ -2379,7 +2379,7 @@
       window.history.replaceState(null, "", url.toString());
     }
 
-    function activateTopTab(tabName, updateHistory = true, subtabOverride = null) {
+    function activateTopTab(tabName, updateHistory = true, subtabOverride = null, bootActive = true) {
       const target = TOP_TABS.includes(tabName) ? tabName : "benchmarks";
       currentTopTab = target;
       document.querySelectorAll(".nav-tab").forEach((btn) => {
@@ -2407,14 +2407,14 @@
         renderTray();
         if (DATA) renderSelector(false);
       } else if (target === "playground") {
-        ensurePlaygroundBooted();
+        if (bootActive) ensurePlaygroundBooted();
         drawLive(0);
         if (state.lastPayload && typeof Plotly !== "undefined") {
           renderStreamPlot(state.lastPayload);
           renderExplanationPlot(state.lastPayload.explanation);
         }
       } else if (target === "notebooks") {
-        loadNotebookFrame(activeNotebookPath);
+        if (bootActive) loadNotebookFrame(activeNotebookPath);
       }
     }
 
@@ -4784,10 +4784,16 @@
       const nbPathParam = new URLSearchParams(window.location.search).get("path");
       if (nbPathParam) activeNotebookPath = nbPathParam;
 
+      const route = resolveInitialRoute();
+      activateTopTab(route.topTab, false, route.subtab, false);
+
       await ensureLatestServiceWorker();
 
-      const route = resolveInitialRoute();
-      activateTopTab(route.topTab, false, route.subtab);
+      if (currentTopTab === "playground") {
+        ensurePlaygroundBooted();
+      } else if (currentTopTab === "notebooks") {
+        loadNotebookFrame(activeNotebookPath);
+      }
 
       try {
         const res = await fetch("./benchmark_data.json");

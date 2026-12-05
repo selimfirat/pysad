@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import csv
-import json
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from importlib.util import module_from_spec, spec_from_file_location
@@ -44,7 +43,9 @@ def compare_env(tmp_path, monkeypatch):
     monkeypatch.setattr(benchmark, "DATASETS", ["arrhythmia"])
     monkeypatch.setattr(benchmark, "commit", lambda: "clean123")
     monkeypatch.setattr(benchmark, "_runtime_info", lambda: dict(runtime))
-    monkeypatch.setattr(benchmark.Data, "get_data", lambda self, name: (np.zeros((10, 2)), np.zeros(10)))
+    monkeypatch.setattr(
+        benchmark.Data, "get_data", lambda self, name: (np.zeros((10, 2)), np.zeros(10))
+    )
     monkeypatch.setattr(
         benchmark.Data,
         "metadata",
@@ -59,8 +60,14 @@ def compare_env(tmp_path, monkeypatch):
             "River": ("river", "river.anomaly", lambda: {"LODA": lambda X, s: None}),
         },
     )
-    monkeypatch.setattr(compare, "version", lambda dist: {"pysad": lib_versions["PySAD"], "river": lib_versions["River"]}[dist])
-    monkeypatch.setattr(compare, "ProcessPoolExecutor", lambda *args, **kwargs: ThreadPoolExecutor(max_workers=1))
+    monkeypatch.setattr(
+        compare,
+        "version",
+        lambda dist: {"pysad": lib_versions["PySAD"], "river": lib_versions["River"]}[dist],
+    )
+    monkeypatch.setattr(
+        compare, "ProcessPoolExecutor", lambda *args, **kwargs: ThreadPoolExecutor(max_workers=1)
+    )
 
     calls: list[tuple[str, str, str]] = []
 
@@ -168,43 +175,42 @@ def test_compare_reuses_benchmark_pair_cache_one_way(compare_env):
     assert rows[":class:`~pysad.models.LODA`"]["Time per point (ms)"] == "0.04"
 
 
-def test_compare_reuses_results_csv_only_when_runtime_and_clean_commit_match(compare_env, monkeypatch):
+def test_compare_reuses_results_csv_directly_across_runtimes_and_commits(compare_env, monkeypatch):
     out_dir = compare_env["out_dir"]
     benchmark.write_csv(
         benchmark._RESULTS_CSV,
         benchmark.RESULT_FIELDS,
-        [["arrhythmia", "LODA", "0", "0.888", "0.611", "0.05", "", "clean123"]],
+        [["arrhythmia", "LODA", "0", "0.888", "0.611", "0.05", "", "c90e420"]],
     )
-    meta_path = out_dir / "benchmark_meta.json"
-    meta_path.write_text(json.dumps({"runtime": dict(compare_env["runtime"])}), encoding="utf-8")
+    compare_env["runtime"]["numpy"] = "1.26.4"
+    monkeypatch.setattr(benchmark, "commit", lambda: "other-dirty")
 
-    # Matching runtime and clean commit -> PySAD reuses results.csv; only River runs.
+    # Different runtime and dirty commit still reuse results.csv for PySAD.
     compare_env["invoke"]()
     assert compare_env["calls"] == [("River", "LODA", "arrhythmia")]
     with (out_dir / "comparison_river.csv").open(newline="", encoding="utf-8") as f:
         rows = {row["Detector"]: row for row in csv.DictReader(f)}
     assert rows[":class:`~pysad.models.LODA`"]["Mean AUROC"] == "0.888"
+    assert rows[":class:`~pysad.models.LODA`"]["Version"] == "0.8.0+c90e420"
 
-    # Different runtime (e.g. NumPy 1 vs NumPy 2) -> must NOT reuse results.csv.
-    compare_env["runtime"]["numpy"] = "1.26.4"
+    # --no-cache still bypasses results.csv and runs both PySAD and River.
     compare_env["calls"].clear()
-    compare_env["invoke"]()
+    compare_env["invoke"]("--no-cache")
     assert sorted(compare_env["calls"]) == [
         ("PySAD", "LODA", "arrhythmia"),
         ("River", "LODA", "arrhythmia"),
     ]
 
-    # Dirty commit -> must NOT reuse results.csv even with matching runtime.
-    compare_env["runtime"]["numpy"] = json.loads(meta_path.read_text(encoding="utf-8"))["runtime"]["numpy"]
-    monkeypatch.setattr(benchmark, "commit", lambda: "clean123-dirty")
-    compare_env["calls"].clear()
-    compare_env["invoke"]()
-    assert ("PySAD", "LODA", "arrhythmia") in compare_env["calls"]
-
 
 def test_benchmark_pair_cache_separates_runtime_and_ignores_compare_cache(tmp_path, monkeypatch):
     job = ("arrhythmia", "LODA", 0, None, False)
-    runtime = {"platform": "TestOS", "python": "3.13.0", "numpy": "2.2.6", "scipy": "1.18.1", "scikit-learn": "1.7.2"}
+    runtime = {
+        "platform": "TestOS",
+        "python": "3.13.0",
+        "numpy": "2.2.6",
+        "scipy": "1.18.1",
+        "scikit-learn": "1.7.2",
+    }
     monkeypatch.setattr(benchmark, "_runtime_info", lambda: dict(runtime))
     path_a = benchmark._result_cache_paths([job], tmp_path)[job]
 

@@ -16,8 +16,10 @@ libraries that are installed. Run it from the repository root, once with each de
     python benchmarks/compare.py
 
 Results are cached per (library, version, detector, dataset, runtime) under
-~/.cache/pysad/compare, and PySAD runs reuse benchmark.py's pair cache and results.csv when the
-runtime and source match (strictly one-way: benchmark.py never reads compare.py's cache).
+~/.cache/pysad/compare. PySAD rows are loaded directly from benchmark.py's
+benchmarks/results/results.csv first, falling back to benchmark.py's pair cache and live runs only
+for missing detectors (strictly one-way: benchmark.py never reads compare.py's cache), while the
+compared libraries run in their own environment (e.g., --group compare / --group compare-numpy1).
 
 The results go to benchmarks/results/comparison_<library>.csv. Each table ranks the PySAD
 detectors with the detectors of one library. With the same library versions, a rerun gives
@@ -349,18 +351,19 @@ def _compare_cache_paths(
 
 def _load_benchmark_pysad_results(
     pysad_jobs: list[tuple[str, str, str]], benchmark_cache_dir: Path | None
-) -> dict[tuple[str, str, str], dict]:
-    """Reuse PySAD ODDS results from benchmark.py's pair cache and results.csv (read-only)."""
+) -> tuple[dict[tuple[str, str, str], dict], set[str]]:
+    """Reuse PySAD ODDS results from results.csv and benchmark.py's pair cache (read-only)."""
     reused: dict[tuple[str, str, str], dict] = {}
+    commits: set[str] = set()
     if not pysad_jobs:
-        return reused
+        return reused, commits
 
-    if benchmark_cache_dir is not None:
-        bench_jobs = [(ds, det, SEED, None, False) for _, det, ds in pysad_jobs]
-        bench_paths = benchmark._result_cache_paths(bench_jobs, benchmark_cache_dir)
-        for job, bench_job in zip(pysad_jobs, bench_jobs, strict=True):
-            path = bench_paths.get(bench_job)
-            row = benchmark._read_cached_result(path) if path is not None else None
+    results_path = benchmark.OUT / benchmark._RESULTS_CSV
+    if results_path.is_file():
+        stored = benchmark.read_results(results_path)
+        for job in pysad_jobs:
+            _, det, ds = job
+            row = stored.get((ds, det, SEED))
             if row is not None and np.isfinite(benchmark.number(row.get("ms_per_point"))):
                 reused[job] = {
                     "key": job,
@@ -368,39 +371,30 @@ def _load_benchmark_pysad_results(
                     "aupr": benchmark.number(row["aupr"]),
                     "ms_per_point": float(row["ms_per_point"]),
                 }
+                row_commit = row.get("commit")
+                if row_commit:
+                    commits.add(str(row_commit))
 
     remaining = [job for job in pysad_jobs if job not in reused]
-    if not remaining:
-        return reused
+    if not remaining or benchmark_cache_dir is None:
+        return reused, commits
 
-    meta_path = benchmark.OUT / "benchmark_meta.json"
-    results_path = benchmark.OUT / benchmark._RESULTS_CSV
-    if not (meta_path.is_file() and results_path.is_file()):
-        return reused
-    try:
-        meta = json.loads(meta_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return reused
-    current_commit = benchmark.commit()
-    if meta.get("runtime") != benchmark._runtime_info() or current_commit.endswith("-dirty"):
-        return reused
-
-    stored = benchmark.read_results(results_path)
-    for job in remaining:
-        _, det, ds = job
-        row = stored.get((ds, det, SEED))
-        if (
-            row is not None
-            and row.get("commit") == current_commit
-            and np.isfinite(benchmark.number(row.get("ms_per_point")))
-        ):
+    bench_jobs = [(ds, det, SEED, None, False) for _, det, ds in remaining]
+    bench_paths = benchmark._result_cache_paths(bench_jobs, benchmark_cache_dir)
+    for job, bench_job in zip(remaining, bench_jobs, strict=True):
+        path = bench_paths.get(bench_job)
+        row = benchmark._read_cached_result(path) if path is not None else None
+        if row is not None and np.isfinite(benchmark.number(row.get("ms_per_point"))):
             reused[job] = {
                 "key": job,
                 "auroc": benchmark.number(row["auroc"]),
                 "aupr": benchmark.number(row["aupr"]),
                 "ms_per_point": float(row["ms_per_point"]),
             }
-    return reused
+            row_commit = row.get("commit")
+            if row_commit:
+                commits.add(str(row_commit))
+    return reused, commits
 
 
 def main():
@@ -435,7 +429,7 @@ def main():
         (lib, d, ds) for lib in libraries for d in LIBRARIES[lib][2]() for ds in benchmark.DATASETS
     ]
     versions = {lib: version(LIBRARIES[lib][0]) for lib in libraries}
-    display_versions = {**versions, "PySAD": f"{versions['PySAD']}+{benchmark.commit()}"}
+    pysad_commit = benchmark.commit()
 
     if args.no_cache:
         results: dict[tuple[str, str, str], dict] = {}
@@ -445,8 +439,12 @@ def main():
         compare_hits = 0
     else:
         pysad_jobs = [job for job in jobs if job[0] == "PySAD"]
-        results = _load_benchmark_pysad_results(pysad_jobs, args.benchmark_cache_dir)
+        results, reused_commits = _load_benchmark_pysad_results(
+            pysad_jobs, args.benchmark_cache_dir
+        )
         bench_hits = len(results)
+        if bench_hits == len(pysad_jobs) and len(reused_commits) == 1:
+            pysad_commit = next(iter(reused_commits))
         remaining = [job for job in jobs if job not in results]
         compare_cache_paths = _compare_cache_paths(remaining, versions, args.cache_dir)
         pending = []
@@ -457,6 +455,8 @@ def main():
             else:
                 results[job] = row
         compare_hits = len(results) - bench_hits
+
+    display_versions = {**versions, "PySAD": f"{versions['PySAD']}+{pysad_commit}"}
 
     print(
         f"Compare cache: {bench_hits} from benchmark.py, {compare_hits} cached, {len(pending)} runs."

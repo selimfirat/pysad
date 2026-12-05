@@ -26,10 +26,13 @@ import ast
 import csv
 import functools
 import hashlib
+import importlib.metadata
 import importlib.util
 import inspect
 import json
 import os
+import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -374,8 +377,15 @@ def ucr_series():
 _EXCLUDED_CALIBRATORS = frozenset(
     {"AnomalyLikelihoodProbabilityCalibrator", "SPOTProbabilityCalibrator"}
 )
+
+
+def _calibrator_display_name(cls_name: str) -> str:
+    """Format a calibrator class name as a short readable table label."""
+    stem = cls_name.removesuffix("ProbabilityCalibrator").removesuffix("Calibrator")
+    return re.sub(r"(?<!^)(?=[A-Z])", " ", stem).capitalize()
+
+
 _CALIBRATOR_KEYS = {"GaussianTailProbabilityCalibrator": "gaussian"}
-_CALIBRATOR_LABELS = {"gaussian": "Gaussian tail"}  # short, to fit the page
 CALIBRATORS = {
     _CALIBRATOR_KEYS.get(name, name.removesuffix("ProbabilityCalibrator").lower()): getattr(
         probability_calibration, name
@@ -387,7 +397,7 @@ CALIBRATORS = {
     )
 }
 CALIBRATOR_NAMES = {
-    key: _CALIBRATOR_LABELS.get(key, key.replace("_", " ").capitalize()) for key in CALIBRATORS
+    key: _calibrator_display_name(calibrator.__name__) for key, calibrator in CALIBRATORS.items()
 }
 # "rate" is 1 minus the anomaly rate of the stream, so the alerts match the number of anomalies.
 # It uses the labels, which a live stream does not have, so it shows the best case of a threshold.
@@ -466,8 +476,19 @@ ENSEMBLE_FIELDS = ["dataset", "ensemble", "seed", "auroc", "aupr", "ms_per_point
 CACHE_DIR = Path.home() / ".cache" / "pysad" / "benchmark"
 
 
+def _runtime_info() -> dict[str, str]:
+    """Return the current OS, Python, and core runtime dependency versions."""
+    return {
+        "platform": platform.platform(),
+        "python": platform.python_version(),
+        "numpy": importlib.metadata.version("numpy"),
+        "scipy": importlib.metadata.version("scipy"),
+        "scikit-learn": importlib.metadata.version("scikit-learn"),
+    }
+
+
 def _result_cache_paths(jobs: list[tuple], cache_dir: Path) -> dict[tuple, Path]:
-    """Build cache paths from source contents and job settings."""
+    """Build cache paths from source contents, runtime environment, and job settings."""
     shared = pysad_files([Data, fix_seed, ShingleTransformer, ConformalProbabilityCalibrator])
     shared |= pysad_files(
         [getattr(probability_calibration, n) for n in probability_calibration.__all__]
@@ -476,6 +497,7 @@ def _result_cache_paths(jobs: list[tuple], cache_dir: Path) -> dict[tuple, Path]
     common = hashlib.sha256()
     for path in [Path(__file__), ROOT / _PYPROJECT_TOML]:
         common.update(path.read_bytes())
+    common.update(json.dumps(_runtime_info(), sort_keys=True).encode())
     fingerprints = {}
     paths = {}
     for job in jobs:
@@ -1102,6 +1124,88 @@ def write_csv(name, header, rows):
         writer.writerows(rows)
 
 
+_COMMIT_LINK_RE = re.compile(r"`([^<\s`]+)\s+<[^>]+>`__")
+
+
+def _strip_ranking_markup(cell: str) -> str:
+    """Remove reStructuredText emphasis markup from a stored metric cell."""
+    cell = cell.strip()
+    if cell.startswith(":strong-emphasis:`") and cell.endswith("`"):
+        return cell[len(":strong-emphasis:`") : -1]
+    if cell.startswith("**") and cell.endswith("**") and len(cell) >= 4:
+        return cell[2:-2]
+    if cell.startswith("*") and cell.endswith("*") and len(cell) >= 2:
+        return cell[1:-1]
+    return cell
+
+
+def _parse_commit_link(cell: str) -> str:
+    """Extract the commit hash from a stored reStructuredText commit link."""
+    match = _COMMIT_LINK_RE.search(cell)
+    return match.group(1) if match else cell.strip()
+
+
+def read_drift_results():
+    """Reconstruct stored drift rows from drift_auroc.csv, drift_aupr.csv, and drift_summary.csv."""
+    auroc_path, aupr_path, summary_path = (
+        OUT / "drift_auroc.csv",
+        OUT / "drift_aupr.csv",
+        OUT / "drift_summary.csv",
+    )
+    if not (auroc_path.is_file() and aupr_path.is_file() and summary_path.is_file()):
+        return {}
+    short_to_full = {short: full for full, short in SHORT_NAMES.items()}
+    drift_by_label = {title: stream for stream, title in DRIFT.items()}
+    meta = {}
+    with open(summary_path, newline="") as f:
+        for row in csv.DictReader(f):
+            match = re.search(r"~pysad\.models\.([A-Za-z_]\w*)", row.get("Detector", ""))
+            if match:
+                meta[match.group(1)] = (
+                    row.get("Time per point (ms)", ""),
+                    _parse_commit_link(row.get("Commit", "")),
+                )
+    with open(auroc_path, newline="") as f:
+        auroc_rows = list(csv.DictReader(f))
+    with open(aupr_path, newline="") as f:
+        aupr_by_ds = {row["Dataset"]: row for row in csv.DictReader(f)}
+    rows = {}
+    for auroc_row in auroc_rows:
+        ds_label = auroc_row["Dataset"]
+        ds = drift_by_label.get(ds_label)
+        aupr_row = aupr_by_ds.get(ds_label, {})
+        if ds is None:
+            continue
+        for col, raw_auroc in auroc_row.items():
+            if col == "Dataset":
+                continue
+            det = short_to_full.get(col, col)
+            if det not in DETECTORS:
+                continue
+            ms_per_point, row_commit = meta.get(det, ("", ""))
+            rows[(ds, det, 0)] = {
+                "dataset": ds,
+                "detector": det,
+                "seed": 0,
+                "auroc": _strip_ranking_markup(raw_auroc),
+                "aupr": _strip_ranking_markup(aupr_row.get(col, "")),
+                "ms_per_point": ms_per_point,
+                "commit": row_commit,
+            }
+    return rows
+
+
+def _read_table_rows(filename: str) -> dict[str, list[str]]:
+    """Read an existing summary CSV keyed by its first column."""
+    path = OUT / filename
+    if not path.is_file():
+        return {}
+    with open(path, newline="") as f:
+        reader = csv.reader(f)
+        next(reader, None)
+        return {row[0]: row for row in reader if row}
+
+
 def write_tables(results, nab=None):
     rows = sorted(
         results.values(),
@@ -1120,7 +1224,9 @@ def write_tables(results, nab=None):
     write_univariate_tables(
         {k: r for k, r in results.items() if k[0].startswith(("nab/", "ucr/"))}, nab or read_nab()
     )
-    write_ranking({k: r for k, r in results.items() if k[0] in DRIFT}, DRIFT, "drift_")
+    new_drift = {k: r for k, r in results.items() if k[0] in DRIFT}
+    if new_drift:
+        write_ranking({**read_drift_results(), **new_drift}, DRIFT, "drift_")
     results = {k: r for k, r in results.items() if k[0] in DATASETS}
     detectors = write_ranking(results, {ds: ds for ds in DATASETS}, "")
 
@@ -1267,12 +1373,27 @@ def write_univariate_tables(results, nab):
         return
 
     def mean_auroc(detector, series):
-        rows = [results.get((s, detector, 0)) for s in series]
-        return np.nanmean([number(r["auroc"]) for r in rows if r])
+        vals = [
+            number(r["auroc"]) for s in series if (r := results.get((s, detector, 0))) is not None
+        ]
+        return float(np.nanmean(vals)) if any(np.isfinite(vals)) else float("nan")
 
     def score(detector, field):
         return number(nab[detector].get(field))
 
+    valid_labels = {label(d) for d in NAB_DETECTORS}
+    merged_uni = {
+        k: row for k, row in _read_table_rows("univariate.csv").items() if k in valid_labels
+    }
+    for d in detectors:
+        merged_uni[label(d)] = [
+            label(d),
+            str(len(series_of(d))),
+            *(f"{score(d, p):.1f}" for p in NAB_PROFILES),
+            f"{mean_auroc(d, series_of(d)):.3f}",
+            f"{np.median([number(r['ms_per_point']) for k, r in results.items() if k[1] == d]):.2f}",
+            commit_links(results, d),
+        ]
     write_csv(
         "univariate.csv",
         [
@@ -1285,53 +1406,55 @@ def write_univariate_tables(results, nab):
             "Time (ms)",
             "Commit",
         ],
-        [
-            [
-                label(d),
-                len(series_of(d)),
-                *(f"{score(d, p):.1f}" for p in NAB_PROFILES),
-                f"{mean_auroc(d, series_of(d)):.3f}",
-                f"{np.median([number(r['ms_per_point']) for k, r in results.items() if k[1] == d]):.2f}",
-                commit_links(results, d),
-            ]
-            for d in sorted(detectors, key=lambda d: -score(d, "standard"))
-        ],
+        sorted(merged_uni.values(), key=lambda row: -float(row[2])),
     )
     ucr = [d for d in detectors if d in UNIVARIATE and d not in SEASONAL + TIMESTAMPED]
-    write_csv(
-        "univariate_ucr.csv",
-        ["Detector", "Series", "Solved (%)", "AUROC"],
-        sorted(
-            (
-                [
-                    f":class:`~pysad.models.{d}`",
-                    len(ucr_series()),
-                    f"{100 * np.nanmean([number(results[s, d, 0]['solved']) for s in ucr_series()]):.1f}",
-                    f"{mean_auroc(d, ucr_series()):.3f}",
-                ]
-                for d in ucr
-                if all((s, d, 0) in results for s in ucr_series())
-            ),
-            key=lambda row: -float(row[2]),
-        ),
-    )
+    new_ucr_rows = {
+        f":class:`~pysad.models.{d}`": [
+            f":class:`~pysad.models.{d}`",
+            str(len(ucr_series())),
+            f"{100 * np.nanmean([number(results[s, d, 0]['solved']) for s in ucr_series()]):.1f}",
+            f"{mean_auroc(d, ucr_series()):.3f}",
+        ]
+        for d in ucr
+        if all((s, d, 0) in results for s in ucr_series())
+    }
+    if new_ucr_rows or not (OUT / "univariate_ucr.csv").is_file():
+        valid_ucr = {f":class:`~pysad.models.{d}`" for d in UNIVARIATE}
+        merged_ucr = {
+            k: row for k, row in _read_table_rows("univariate_ucr.csv").items() if k in valid_ucr
+        }
+        merged_ucr.update(new_ucr_rows)
+        write_csv(
+            "univariate_ucr.csv",
+            ["Detector", "Series", "Solved (%)", "AUROC"],
+            sorted(merged_ucr.values(), key=lambda row: -float(row[2])),
+        )
+    merged_seasonal = {
+        k: row
+        for k, row in _read_table_rows("univariate_seasonal.csv").items()
+        if k in valid_labels
+    }
+    for d in detectors:
+        merged_seasonal[label(d)] = [
+            label(d),
+            f"{score(d, 'seasonal_standard'):.1f}",
+            f"{mean_auroc(d, PERIODS):.3f}",
+        ]
     write_csv(
         "univariate_seasonal.csv",
         ["Detector", "Standard", "AUROC"],
-        [
-            [
-                label(d),
-                f"{score(d, 'seasonal_standard'):.1f}",
-                f"{mean_auroc(d, PERIODS):.3f}",
-            ]
-            for d in sorted(detectors, key=lambda d: -score(d, "seasonal_standard"))
-        ],
+        sorted(merged_seasonal.values(), key=lambda row: -float(row[1])),
     )
 
 
 def number(value):
     """A value of a results row as a float, NaN if it is missing. 0.0 stays 0.0."""
     return np.nan if value is None or value == "" else float(value)
+
+
+def _safe_nanmean(arr: np.ndarray) -> str:
+    return f"{np.nanmean(arr):.3f}" if np.isfinite(arr).any() else ""
 
 
 def alert_rows(results, detectors):
@@ -1347,14 +1470,17 @@ def alert_rows(results, detectors):
             with np.errstate(all="ignore"):
                 f1 = np.where(p + r > 0, 2 * p * r / (p + r), 0.0)
             per_detector = [
-                np.nanmean(
-                    [
-                        number(row.get(f"{name}_{t}_false_alerts"))
-                        for k, row in results.items()
-                        if k[1] == d
-                    ]
-                )
+                float(np.nanmean(d_vals))
                 for d in detectors
+                if any(
+                    np.isfinite(
+                        d_vals := [
+                            number(row.get(f"{name}_{t}_false_alerts"))
+                            for k, row in results.items()
+                            if k[1] == d
+                        ]
+                    )
+                )
             ]
             rows.append(
                 [
@@ -1362,12 +1488,12 @@ def alert_rows(results, detectors):
                     "1 - anomaly rate" if t == "rate" else t,
                     # Gaussian tail likelihood thresholds are not nominal 1 - t false-alert rates.
                     "" if t == "rate" or name == "gaussian" else f"{1 - t:.3f}",
-                    f"{np.nanmean(values['false_alerts']):.3f}",
-                    f"{np.nanmin(per_detector):.3f} to {np.nanmax(per_detector):.3f}",
-                    f"{np.nanmean(p):.3f}" if np.isfinite(p).any() else "",  # no run had alerts
-                    f"{np.nanmean(r):.3f}",
-                    f"{np.nanmean(f1):.3f}",
-                    f"{np.nanmean(values['mcc']):.3f}" if np.isfinite(values["mcc"]).any() else "",
+                    _safe_nanmean(values["false_alerts"]),
+                    f"{min(per_detector):.3f} to {max(per_detector):.3f}" if per_detector else "",
+                    _safe_nanmean(p),  # no run had alerts when empty
+                    _safe_nanmean(r),
+                    _safe_nanmean(f1),
+                    _safe_nanmean(values["mcc"]),
                 ]
             )
     return rows
@@ -2245,13 +2371,17 @@ def _collect_benchmark_jobs(
     return jobs
 
 
-def _split_cached_jobs(jobs, cache_paths, cached_rows):
+def _split_cached_jobs(jobs, cache_paths, cached_rows, run_commit=None):
     pending = []
+    heal_commit = run_commit is not None and not run_commit.endswith("-dirty")
     for job in jobs:
         row = _read_cached_result(cache_paths[job]) if job in cache_paths else None
         if row is None:
             pending.append(job)
         else:
+            if heal_commit and str(row.get("commit", "")).endswith("-dirty"):
+                row["commit"] = run_commit
+                _write_cached_result(cache_paths[job], row)
             cached_rows[key(row)] = row
     print(f"Pair cache: {len(jobs) - len(pending)} hits, {len(pending)} runs.")
     return pending
@@ -2302,9 +2432,9 @@ def _execute_benchmark_jobs(jobs, cached_rows, args, ci_mode):
         if not args.no_cache and args.check is None
         else {}
     )
-    pending = _split_cached_jobs(jobs, cache_paths, cached_rows)
-    _sort_jobs_by_weight(pending)
     run_commit = commit() if not ci_mode else None
+    pending = _split_cached_jobs(jobs, cache_paths, cached_rows, run_commit=run_commit)
+    _sort_jobs_by_weight(pending)
     new = {**cached_rows, **_run_job_pool(pending, cache_paths, args.jobs, run_commit)}
     nab = {} if ci_mode else nab_rows(new)  # the NAB score needs the whole series
     for row in new.values():

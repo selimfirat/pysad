@@ -1609,3 +1609,121 @@ def test_list_datasets_prints_every_dataset(monkeypatch, capsys):
             assert parts[-1] == meta["checksum"]
             assert meta["source"] in out
             assert meta["license"] in out
+
+
+def test_calibrator_names_are_readable():
+    benchmark = load_benchmark()
+    assert benchmark.CALIBRATOR_NAMES == {
+        "conformal": "Conformal",
+        "gaussian": "Gaussian tail",
+        "groupconditionalconformalcalibrator": "Group conditional conformal",
+    }
+
+
+def test_split_cached_jobs_heals_dirty_commit_stamp(tmp_path):
+    benchmark = load_benchmark()
+    job = ("arrhythmia", "LODA", 0, None, False)
+    cache_path = tmp_path / "entry.json"
+    row = {
+        "dataset": "arrhythmia",
+        "detector": "LODA",
+        "seed": 0,
+        "auroc": 0.75,
+        "aupr": 0.4,
+        "ms_per_point": 0.1,
+        "commit": "abc123-dirty",
+    }
+    benchmark._write_cached_result(cache_path, row)
+
+    cached_rows = {}
+    pending = benchmark._split_cached_jobs(
+        [job], {job: cache_path}, cached_rows, run_commit="def456"
+    )
+
+    assert pending == []
+    assert cached_rows[("arrhythmia", "LODA", 0)]["commit"] == "def456"
+    assert benchmark._read_cached_result(cache_path)["commit"] == "def456"
+
+
+def test_partial_write_tables_preserves_existing_drift_and_univariate_rows(tmp_path, monkeypatch):
+    benchmark = load_benchmark()
+    monkeypatch.setattr(benchmark, "OUT", tmp_path)
+    monkeypatch.setattr(benchmark, "DATASETS", ["arrhythmia"])
+    monkeypatch.setattr(benchmark, "DRIFT", {"kddcup99/http.csv": "KDD http"})
+    monkeypatch.setattr(benchmark, "nab_series", lambda: ["nab/s1.csv"])
+    monkeypatch.setattr(benchmark, "PERIODS", {"nab/s1.csv": 288})
+    monkeypatch.setattr(benchmark, "ucr_series", lambda: ["ucr/u1.txt"])
+    monkeypatch.setattr(
+        benchmark,
+        "load",
+        lambda ds, seed=0, points=None: (np.zeros((20, 1)), np.array([0] * 18 + [1, 1])),
+    )
+    monkeypatch.setattr(
+        benchmark.Data,
+        "describe",
+        lambda self, name: {"points": 20, "features": 1, "anomaly_rate": 0.1},
+    )
+
+    def make_results(multi_dets, uni_dets, auroc_val, nab_score):
+        res = {}
+        for d in multi_dets:
+            for ds in ("arrhythmia", "kddcup99/http.csv", "nab/s1.csv"):
+                res[(ds, d, 0)] = {
+                    "dataset": ds,
+                    "detector": d,
+                    "seed": 0,
+                    "auroc": f"{auroc_val:.3f}",
+                    "aupr": "0.500",
+                    "ms_per_point": "0.10",
+                    "solved": "",
+                    "commit": "abc123",
+                }
+        for d in uni_dets:
+            for ds in ("nab/s1.csv", "ucr/u1.txt"):
+                res[(ds, d, 0)] = {
+                    "dataset": ds,
+                    "detector": d,
+                    "seed": 0,
+                    "auroc": f"{auroc_val:.3f}",
+                    "aupr": "0.500",
+                    "ms_per_point": "0.10",
+                    "solved": "1" if ds.startswith("ucr/") else "",
+                    "commit": "abc123",
+                }
+        nab = {
+            d: {
+                "detector": d,
+                "series": "1",
+                "standard": f"{nab_score:.1f}",
+                "reward_low_FP_rate": f"{nab_score:.1f}",
+                "reward_low_FN_rate": f"{nab_score:.1f}",
+                "seasonal_standard": f"{nab_score:.1f}",
+            }
+            for d in [*multi_dets, *uni_dets]
+        }
+        return res, nab
+
+    initial_res, initial_nab = make_results(
+        ["LODA", "RSHash"], ["ChangeFinder", "SpectralResidual"], 0.700, 40.0
+    )
+    benchmark.write_tables(initial_res, initial_nab)
+
+    partial_res, partial_nab = make_results(["RSHash"], ["SpectralResidual"], 0.850, 55.0)
+    benchmark.write_tables(partial_res, partial_nab)
+
+    drift_summary = (tmp_path / "drift_summary.csv").read_text()
+    assert "LODA" in drift_summary
+    assert "RSHash" in drift_summary
+    drift_auroc_header = (tmp_path / "drift_auroc.csv").read_text().splitlines()[0]
+    assert "LODA" in drift_auroc_header and "RSHash" in drift_auroc_header
+    drift_aupr_header = (tmp_path / "drift_aupr.csv").read_text().splitlines()[0]
+    assert "LODA" in drift_aupr_header and "RSHash" in drift_aupr_header
+
+    univariate_text = (tmp_path / "univariate.csv").read_text()
+    for det in ("LODA", "RSHash", "ChangeFinder", "SpectralResidual"):
+        assert det in univariate_text
+    seasonal_text = (tmp_path / "univariate_seasonal.csv").read_text()
+    for det in ("LODA", "RSHash", "ChangeFinder", "SpectralResidual"):
+        assert det in seasonal_text
+    ucr_text = (tmp_path / "univariate_ucr.csv").read_text()
+    assert "ChangeFinder" in ucr_text and "SpectralResidual" in ucr_text

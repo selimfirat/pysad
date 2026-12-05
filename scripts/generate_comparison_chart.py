@@ -49,6 +49,7 @@ class BenchmarkPoint:
     auroc: float
     ms_per_point: float
     throughput: float
+    version: str = ""
 
 
 @dataclass(frozen=True)
@@ -64,16 +65,17 @@ class LabelSpec:
 # Carefully tuned offsets around each highlighted marker to keep all labels
 # legible without overlapping neighboring points or labels.
 HIGHLIGHT_LABELS: dict[tuple[str, str], LabelSpec] = {
+    ("pysad", "SDOstream"): LabelSpec("SDOstream", 10, -10, "start"),
     ("pysad", "LocalOutlierProbability"): LabelSpec("LoOP", -10, -8, "end"),
     ("pysad", "RSHash"): LabelSpec("RSHash", 6, -28, "start"),
     ("pysad", "IForestASD"): LabelSpec("IForestASD", -10, -10, "end"),
-    ("pysad", "ExactStorm"): LabelSpec("ExactStorm", 10, -14, "start"),
-    ("pysad", "HalfSpaceTrees"): LabelSpec("HalfSpaceTrees", 6, -32, "start"),
-    ("pysad", "LODA"): LabelSpec("LODA", 12, -8, "start"),
-    ("pysad", "RobustRandomCutForest"): LabelSpec("RRCF", -10, -9, "end"),
+    ("pysad", "ExactStorm"): LabelSpec("ExactStorm", 14, -22, "start"),
+    ("pysad", "HalfSpaceTrees"): LabelSpec("HalfSpaceTrees", 20, -6, "start"),
+    ("pysad", "LODA"): LabelSpec("LODA", 14, 12, "start"),
+    ("pysad", "RobustRandomCutForest"): LabelSpec("RRCF", -14, 16, "end"),
     ("pysad", "xStream"): LabelSpec("xStream", -10, 16, "end"),
     ("pysad", "TEDA"): LabelSpec("TEDA", -10, -6, "end"),
-    ("river", "river.anomaly.LODA"): LabelSpec("River LODA", -16, -4, "end"),
+    ("river", "river.anomaly.LODA"): LabelSpec("River LODA", -16, -12, "end"),
     ("river", "river.anomaly.HalfSpaceTrees"): LabelSpec("River HST", 10, 14, "start"),
     ("river", "river.anomaly.LocalOutlierFactor"): LabelSpec("River LOF", -10, 4, "end"),
     ("river", "river.anomaly.OneClassSVM"): LabelSpec("River OCSVM", -10, 4, "end"),
@@ -84,16 +86,14 @@ HIGHLIGHT_LABELS: dict[tuple[str, str], LabelSpec] = {
         "CapyMOA SIF", -10, 14, "end"
     ),
     ("capymoa", "capymoa.anomaly.StreamRHF"): LabelSpec("CapyMOA StreamRHF", 10, 4, "start"),
-    ("capymoa", "capymoa.anomaly.AdaptiveIsolationForest"): LabelSpec(
-        "CapyMOA AIF", 10, 10, "start"
-    ),
+    ("capymoa", "capymoa.anomaly.AdaptiveIsolationForest"): LabelSpec("CapyMOA AIF", -12, 8, "end"),
     ("capymoa", "capymoa.anomaly.Loda"): LabelSpec("CapyMOA LODA", -10, 26, "end"),
     ("capymoa", "capymoa.anomaly.RSHash"): LabelSpec("CapyMOA RSHash", 10, 4, "start"),
-    ("capymoa", "capymoa.anomaly.HalfSpaceTrees"): LabelSpec("CapyMOA HST", -10, 4, "end"),
-    ("pyod", "pyod.models.iforest.IForest"): LabelSpec("PyOD IForest", 10, -9, "start"),
-    ("pyod", "pyod.models.knn.KNN"): LabelSpec("PyOD KNN", -14, -18, "end"),
-    ("pyod", "pyod.models.hbos.HBOS"): LabelSpec("PyOD HBOS", 10, 28, "start"),
-    ("pyod", "pyod.models.lof.LOF"): LabelSpec("PyOD LOF", -10, 14, "end"),
+    ("capymoa", "capymoa.anomaly.HalfSpaceTrees"): LabelSpec("CapyMOA HST", -10, -10, "end"),
+    ("pyod", "pyod.models.iforest.IForest"): LabelSpec("PyOD IForest", -10, -10, "end"),
+    ("pyod", "pyod.models.knn.KNN"): LabelSpec("PyOD KNN", -14, -26, "end"),
+    ("pyod", "pyod.models.hbos.HBOS"): LabelSpec("PyOD HBOS", 12, 18, "start"),
+    ("pyod", "pyod.models.lof.LOF"): LabelSpec("PyOD LOF", 20, 6, "start"),
 }
 
 
@@ -176,6 +176,7 @@ def load_comparison_points(bench_dir: Path = BENCH_DIR) -> list[BenchmarkPoint]:
                         auroc=auroc,
                         ms_per_point=ms,
                         throughput=1000.0 / ms,
+                        version=row.get("Version", ""),
                     )
                 )
     return points
@@ -273,13 +274,20 @@ def _marker_svg(point: BenchmarkPoint, highlighted: bool) -> str:
     return f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="4.5" class="m-pyod" opacity="0.9"/>'
 
 
-def _render_legend(parts: list[str]) -> None:
+def _library_versions(points: list[BenchmarkPoint]) -> dict[str, str]:
+    """Extract each plotted library's version string from the loaded CSV rows."""
+    return {p.library: p.version for p in points if p.version}
+
+
+def _render_legend(parts: list[str], points: list[BenchmarkPoint]) -> None:
     legend_y = 44.0
+    pysad_count = sum(1 for p in points if p.library == "pysad")
+    versions = _library_versions(points)
     legend_items = [
-        ("pysad", "PySAD (26 detectors)", MARGIN_LEFT),
-        ("river", "River 0.26.1", MARGIN_LEFT + 178),
-        ("capymoa", "CapyMOA 0.15.1 (JVM)", MARGIN_LEFT + 300),
-        ("pyod", "PyOD 3.6.7 (via ReferenceWindowModel)", MARGIN_LEFT + 482),
+        ("pysad", f"PySAD ({pysad_count} detectors)", MARGIN_LEFT),
+        ("river", f"River {versions['river']}".strip(), MARGIN_LEFT + 178),
+        ("capymoa", f"CapyMOA {versions['capymoa']} (JVM)".strip(), MARGIN_LEFT + 300),
+        ("pyod", f"PyOD {versions['pyod']} (via ReferenceWindowModel)", MARGIN_LEFT + 482),
     ]
     for lib, text, lx in legend_items:
         if lib == "pysad":
@@ -390,14 +398,15 @@ def _render_labels(parts: list[str], points: list[BenchmarkPoint]) -> None:
 
 def render_svg(points: list[BenchmarkPoint], mode: str = "adaptive") -> str:
     """Render the throughput-vs-AUROC comparison SVG for a given color mode."""
+    versions = _library_versions(points)
     parts: list[str] = [
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {WIDTH} {HEIGHT}" '
         f'width="{WIDTH}" height="{HEIGHT}" role="img" aria-labelledby="t d">',
         '<title id="t">PySAD vs River, CapyMOA, and PyOD: throughput and AUROC on 17 ODDS datasets</title>',
         '<desc id="d">Scatter plot comparing streaming multivariate anomaly detectors across PySAD, '
-        "River 0.26.1, CapyMOA 0.15.1, and PyOD 3.6.7 wrapped with ReferenceWindowModel on the same "
-        "hardware across 17 ODDS datasets. X-axis shows log-scale throughput in points per second; "
-        "Y-axis shows mean AUROC.</desc>",
+        f"River {versions['river']}, CapyMOA {versions['capymoa']}, and PyOD {versions['pyod']} "
+        "wrapped with ReferenceWindowModel on the same hardware across 17 ODDS datasets. X-axis shows "
+        "log-scale throughput in points per second; Y-axis shows mean AUROC.</desc>",
         f"<style>{_theme_css(mode)}</style>",
         f'<text x="{MARGIN_LEFT:.0f}" y="22" class="title">'
         "Streaming multivariate anomaly detection across 17 ODDS datasets</text>",
@@ -405,7 +414,7 @@ def render_svg(points: list[BenchmarkPoint], mode: str = "adaptive") -> str:
         "Faster &amp; more accurate &#x2197;</text>",
     ]
 
-    _render_legend(parts)
+    _render_legend(parts, points)
     _render_axes(parts)
 
     frontier = _pysad_pareto_frontier(points)

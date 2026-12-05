@@ -300,14 +300,14 @@ Comparing implementations of the same streaming algorithm under the exact same p
 
 | Algorithm | PySAD (AUROC / ms/pt) | Other library (AUROC / ms/pt) | Comparison |
 |---|---|---|---|
-| `LODA` | **0.790** / **0.04 ms** | River `0.754` / `0.29 ms` · CapyMOA `0.715` / `1.25 ms` · StreamAD `0.649` / `0.35 ms` | +0.036 to +0.141 AUROC, **7×–31× faster** |
-| `HalfSpaceTrees` | **0.796** / `0.08 ms` | River `0.702` / **0.03 ms** · CapyMOA `0.500` / `0.01 ms` | **+0.094 AUROC** over River |
-| `IncrementalLOF` | **0.675** / **0.21 ms** | River `0.675` / `14.33 ms` | Matching AUROC, **68× faster** |
-| `RobustRandomCutForest` | **0.787** / **8.96 ms** | CapyMOA `0.787` / `101.37 ms` | Matching AUROC, **11× faster**, no Java |
-| `RSHash` | **0.817** / **0.27 ms** | CapyMOA `0.621` / `5.64 ms` | **+0.196 AUROC**, **21× faster** |
-| `OnlineOneClassSVM` | **0.702** / `0.04 ms` | River `0.469` / **0.01 ms** | **+0.233 AUROC** |
+| `LODA` | **0.811** / **0.06 ms** | River `0.771` / `0.26 ms` · CapyMOA `0.715` / `1.16 ms` · StreamAD `0.649` / `0.35 ms` | +0.040 to +0.162 AUROC, **4×–19× faster** |
+| `HalfSpaceTrees` | **0.818** / `0.08 ms` | River `0.702` / **0.03 ms** · CapyMOA `0.500` / `0.01 ms` | **+0.116 AUROC** over River |
+| `IncrementalLOF` | **0.693** / **0.20 ms** | River `0.693` / `9.86 ms` | Matching AUROC, **49× faster** |
+| `RobustRandomCutForest` | **0.816** / **3.68 ms** | CapyMOA `0.808` / `74.97 ms` | **+0.008 AUROC**, **20× faster**, no Java |
+| `RSHash` | **0.834** / **0.24 ms** | CapyMOA `0.621` / `2.13 ms` | **+0.213 AUROC**, **9× faster** |
+| `OnlineOneClassSVM` | **0.713** / `0.04 ms` | River `0.477` / **<0.01 ms** | **+0.236 AUROC** |
 
-<sub>PySAD, River 0.26.1, CapyMOA 0.15.1, and PyOD 3.6.7 (via `ReferenceWindowModel`) ran on the same computer; StreamAD 0.3.1 requires Python `&lt;3.12` and NumPy 1 (tabled for `LODA` only because StreamAD's `HSTreeDetector`, `RShashDetector`, and `xStreamDetector` invert score orientation). All libraries receive the same `[0, 1]` whole-stream min-max scaled inputs; see the [evaluation methodology](https://pysad.readthedocs.io/en/stable/benchmarks/methodology.html) for causal-scaling caveats. See the full [benchmark results](https://pysad.readthedocs.io/en/stable/benchmark.html) and detailed [library comparisons](https://pysad.readthedocs.io/en/stable/comparisons/index.html) (River, CapyMOA, StreamAD, PyOD, Alibi Detect, and Darts).</sub>
+<sub>PySAD, River 0.27.0, CapyMOA 0.15.1, and PyOD 3.6.9 (via `ReferenceWindowModel`) ran on the same computer; StreamAD 0.3.1 requires Python `&lt;3.12` and NumPy 1 (tabled for `LODA` only because StreamAD's `HSTreeDetector`, `RShashDetector`, and `xStreamDetector` invert score orientation). All libraries receive the same `[0, 1]` whole-stream min-max scaled inputs; see the [evaluation methodology](https://pysad.readthedocs.io/en/stable/benchmarks/methodology.html) for causal-scaling caveats. See the full [benchmark results](https://pysad.readthedocs.io/en/stable/benchmark.html) and detailed [library comparisons](https://pysad.readthedocs.io/en/stable/comparisons/index.html) (River, CapyMOA, StreamAD, PyOD, Alibi Detect, and Darts).</sub>
 
 To compare PySAD detectors with River's streaming detectors, run `benchmarks/compare_river_adapter.py`. It scores each PySAD detector through `PySADToRiverAdapter` against River on the same shuffled, scaled ODDS points and writes `benchmarks/results/comparison_river_adapter.csv` with AUROC, AUPR and milliseconds per point for each detector and dataset. River is optional. Without it, the script prints a message and writes nothing.
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import math
 import numbers
 from typing import Any
@@ -126,10 +127,8 @@ class KNNCAD(BaseModel):
         if self.record_count < self.probationaryPeriod:
             self.training.append(new_item)
         else:
-            try:
+            with contextlib.suppress(np.linalg.LinAlgError):
                 self.sigma = self._sigma_at(self.record_count)
-            except np.linalg.LinAlgError:
-                print("Singular Matrix at record", self.record_count)
             self.scores = self._calibration_scores(self.sigma)
 
             if new_score is None:

@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import warnings
+
 import numpy as np
 from numpy.typing import NDArray
 from scipy.spatial.distance import cdist
 from sklearn.cluster import KMeans
+from sklearn.exceptions import ConvergenceWarning
 from sklearn.utils import check_random_state
 
 from pysad.models.incremental_lof import IncrementalLOF, _lof
@@ -168,11 +171,13 @@ class MiLOF(IncrementalLOF):
         old = self.X_[:half]  # the oldest half, in arrival order
         new = self.X_[half : self.window_size]  # the newest half, kept intact
 
-        km = KMeans(
-            n_clusters=self.num_summaries,
-            random_state=self._rng,
-            n_init=10,
-        ).fit(old)
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", category=ConvergenceWarning)
+            km = KMeans(
+                n_clusters=self.num_summaries,
+                random_state=self._rng,
+                n_init=10,
+            ).fit(old)
         labels = km.labels_
         centers: NDArray[np.float64] = km.cluster_centers_
         weights: NDArray[np.float64] = np.bincount(labels, minlength=self.num_summaries).astype(

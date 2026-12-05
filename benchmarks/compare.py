@@ -6,13 +6,20 @@ warm-up. River, CapyMOA, StreamAD and Alibi Detect run their streaming detectors
 batch detectors through pysad.integrations.ReferenceWindowModel.
 
 StreamAD and Alibi Detect need NumPy 1, and CapyMOA needs NumPy 2, so no environment holds all the
-libraries. The script runs the libraries that are installed. Run it from the repository root, once
-with each dependency group:
+libraries. The `compare` dependency group includes `runtime` so River, CapyMOA, and PyOD share
+the same Python/NumPy/SciPy/scikit-learn environment as `benchmark.py`. The script runs the
+libraries that are installed. Run it from the repository root, once with each dependency group:
 
     pip install -e . --group compare
     python benchmarks/compare.py
     pip install -e . --group compare-numpy1
     python benchmarks/compare.py
+
+Results are cached per (library, version, detector, dataset, runtime) under
+~/.cache/pysad/compare. PySAD rows are loaded directly from benchmark.py's
+benchmarks/results/results.csv first, falling back to benchmark.py's pair cache and live runs only
+for missing detectors (strictly one-way: benchmark.py never reads compare.py's cache), while the
+compared libraries run in their own environment (e.g., --group compare / --group compare-numpy1).
 
 The results go to benchmarks/results/comparison_<library>.csv. Each table ranks the PySAD
 detectors with the detectors of one library. With the same library versions, a rerun gives
@@ -20,13 +27,18 @@ the same AUROC and AUPR. Only the times per point change.
 """
 
 import argparse
+import contextlib
+import hashlib
+import json
 import multiprocessing
 import os
+import tempfile
 import time
 import warnings
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from importlib.metadata import version
 from importlib.util import find_spec
+from pathlib import Path
 
 import benchmark
 import numpy as np
@@ -59,6 +71,7 @@ SEED = 0
 # Each PyOD detector fits on the warm-up points first, then refits on the last WINDOW points
 # every SLIDE points.
 WINDOW, SLIDE = 1000, 100
+CACHE_DIR = Path.home() / ".cache" / "pysad" / "compare"
 
 
 # Each detector gets its defaults, plus a seed if it takes one. The libraries are imported only
@@ -241,11 +254,171 @@ def _run(library, detector, dataset):
     }
 
 
+def _read_compare_cache(path: Path) -> dict | None:
+    """Read one cached comparison row, or return None if missing or damaged."""
+    try:
+        row = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(row, dict) or not {"key", "auroc", "aupr", "ms_per_point"} <= row.keys():
+            return None
+        raw_key = row["key"]
+        if not isinstance(raw_key, list) or len(raw_key) != 3:
+            return None
+        row["key"] = tuple(raw_key)
+        return row
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+def _write_compare_cache(path: Path, row: dict) -> None:
+    """Save a complete comparison row atomically."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "key": list(row["key"]),
+        "auroc": float(row["auroc"]),
+        "aupr": float(row["aupr"]),
+        "ms_per_point": float(row["ms_per_point"]),
+    }
+    with tempfile.NamedTemporaryFile(
+        mode="w", encoding="utf-8", dir=path.parent, delete=False
+    ) as f:
+        temporary = Path(f.name)
+        try:
+            json.dump(payload, f)
+            f.close()
+            temporary.replace(path)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
+def _dataset_checksum(dataset: str) -> str:
+    with contextlib.suppress(KeyError, ValueError):
+        return str(benchmark.Data.metadata(f"{dataset}.mat").get("checksum", ""))
+    return ""
+
+
+def _compare_cache_paths(
+    jobs: list[tuple[str, str, str]], versions: dict[str, str], cache_dir: Path
+) -> dict[tuple[str, str, str], Path]:
+    """Build cache paths keyed by (library, version, detector, dataset) and runtime."""
+    common = hashlib.sha256()
+    common.update(Path(__file__).read_bytes())
+    common.update(Path(benchmark.__file__).read_bytes())
+    common.update(json.dumps(benchmark._runtime_info(), sort_keys=True).encode())
+    common.update(
+        json.dumps(
+            {
+                "seed": SEED,
+                "window": WINDOW,
+                "slide": SLIDE,
+                "max_points": benchmark.MAX_POINTS,
+                "warmup_points": benchmark.WARMUP_POINTS,
+            },
+            sort_keys=True,
+        ).encode()
+    )
+
+    package_root = Path(benchmark.pysad.__file__).resolve().parents[1]
+    pysad_shared = benchmark.pysad_files([benchmark.Data, benchmark.fix_seed])
+    pysad_fingerprints: dict[str, bytes] = {}
+    checksums: dict[str, str] = {}
+    paths: dict[tuple[str, str, str], Path] = {}
+
+    for job in jobs:
+        library, detector, dataset = job
+        base = common
+        if library == "PySAD":
+            if detector not in pysad_fingerprints:
+                digest = common.copy()
+                files = pysad_shared | benchmark.pysad_files([getattr(benchmark.models, detector)])
+                for name in sorted(files):
+                    digest.update(name.encode())
+                    digest.update((package_root / name).read_bytes())
+                pysad_fingerprints[detector] = digest.digest()
+            digest = hashlib.sha256(pysad_fingerprints[detector])
+        else:
+            digest = base.copy()
+        if dataset not in checksums:
+            checksums[dataset] = _dataset_checksum(dataset)
+        digest.update(
+            json.dumps(
+                [library, versions[library], detector, dataset, checksums[dataset]],
+                sort_keys=True,
+            ).encode()
+        )
+        paths[job] = cache_dir / f"{digest.hexdigest()}.json"
+    return paths
+
+
+def _load_benchmark_pysad_results(
+    pysad_jobs: list[tuple[str, str, str]], benchmark_cache_dir: Path | None
+) -> tuple[dict[tuple[str, str, str], dict], set[str]]:
+    """Reuse PySAD ODDS results from results.csv and benchmark.py's pair cache (read-only)."""
+    reused: dict[tuple[str, str, str], dict] = {}
+    commits: set[str] = set()
+    if not pysad_jobs:
+        return reused, commits
+
+    results_path = benchmark.OUT / benchmark._RESULTS_CSV
+    if results_path.is_file():
+        stored = benchmark.read_results(results_path)
+        for job in pysad_jobs:
+            _, det, ds = job
+            row = stored.get((ds, det, SEED))
+            if row is not None and np.isfinite(benchmark.number(row.get("ms_per_point"))):
+                reused[job] = {
+                    "key": job,
+                    "auroc": benchmark.number(row["auroc"]),
+                    "aupr": benchmark.number(row["aupr"]),
+                    "ms_per_point": float(row["ms_per_point"]),
+                }
+                row_commit = row.get("commit")
+                if row_commit:
+                    commits.add(str(row_commit))
+
+    remaining = [job for job in pysad_jobs if job not in reused]
+    if not remaining or benchmark_cache_dir is None:
+        return reused, commits
+
+    bench_jobs = [(ds, det, SEED, None, False) for _, det, ds in remaining]
+    bench_paths = benchmark._result_cache_paths(bench_jobs, benchmark_cache_dir)
+    for job, bench_job in zip(remaining, bench_jobs, strict=True):
+        path = bench_paths.get(bench_job)
+        row = benchmark._read_cached_result(path) if path is not None else None
+        if row is not None and np.isfinite(benchmark.number(row.get("ms_per_point"))):
+            reused[job] = {
+                "key": job,
+                "auroc": benchmark.number(row["auroc"]),
+                "aupr": benchmark.number(row["aupr"]),
+                "ms_per_point": float(row["ms_per_point"]),
+            }
+            row_commit = row.get("commit")
+            if row_commit:
+                commits.add(str(row_commit))
+    return reused, commits
+
+
 def main():
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument("--jobs", type=int, default=os.cpu_count())
+    parser.add_argument(
+        "--cache-dir",
+        type=Path,
+        default=CACHE_DIR,
+        help="Cache directory for per-(library, version, detector, dataset) results.",
+    )
+    parser.add_argument(
+        "--benchmark-cache-dir",
+        type=Path,
+        default=benchmark.CACHE_DIR,
+        help="Read-only benchmark.py pair cache directory for reusing PySAD results.",
+    )
+    parser.add_argument(
+        "--no-cache",
+        action="store_true",
+        help="Ignore cached comparison results and benchmark.py reuse, and do not write cache entries.",
+    )
     args = parser.parse_args()
 
     for dataset in benchmark.DATASETS:  # download once, before the workers start
@@ -255,13 +428,54 @@ def main():
     jobs = [
         (lib, d, ds) for lib in libraries for d in LIBRARIES[lib][2]() for ds in benchmark.DATASETS
     ]
-    # Spawned workers, because CapyMOA starts a Java VM on import, and a forked copy of it hangs.
-    with ProcessPoolExecutor(args.jobs, mp_context=multiprocessing.get_context("spawn")) as pool:
-        results = {row["key"]: row for row in pool.map(run, jobs)}
     versions = {lib: version(LIBRARIES[lib][0]) for lib in libraries}
-    versions["PySAD"] += f"+{benchmark.commit()}"  # the run uses the code of the checkout
+    pysad_commit = benchmark.commit()
+
+    if args.no_cache:
+        results: dict[tuple[str, str, str], dict] = {}
+        compare_cache_paths: dict[tuple[str, str, str], Path] = {}
+        pending = list(jobs)
+        bench_hits = 0
+        compare_hits = 0
+    else:
+        pysad_jobs = [job for job in jobs if job[0] == "PySAD"]
+        results, reused_commits = _load_benchmark_pysad_results(
+            pysad_jobs, args.benchmark_cache_dir
+        )
+        bench_hits = len(results)
+        if bench_hits == len(pysad_jobs) and len(reused_commits) == 1:
+            pysad_commit = next(iter(reused_commits))
+        remaining = [job for job in jobs if job not in results]
+        compare_cache_paths = _compare_cache_paths(remaining, versions, args.cache_dir)
+        pending = []
+        for job in remaining:
+            row = _read_compare_cache(compare_cache_paths[job])
+            if row is None:
+                pending.append(job)
+            else:
+                results[job] = row
+        compare_hits = len(results) - bench_hits
+
+    display_versions = {**versions, "PySAD": f"{versions['PySAD']}+{pysad_commit}"}
+
+    print(
+        f"Compare cache: {bench_hits} from benchmark.py, {compare_hits} cached, {len(pending)} runs."
+    )
+    if pending:
+        # Spawned workers, because CapyMOA starts a Java VM on import, and a forked copy of it hangs.
+        with ProcessPoolExecutor(
+            args.jobs, mp_context=multiprocessing.get_context("spawn")
+        ) as pool:
+            future_to_job = {pool.submit(run, job): job for job in pending}
+            for future in as_completed(future_to_job):
+                row = future.result()
+                job = future_to_job[future]
+                if job in compare_cache_paths:
+                    _write_compare_cache(compare_cache_paths[job], row)
+                results[row["key"]] = row
+
     for library in libraries[1:]:
-        write_table(results, versions, library)
+        write_table(results, display_versions, library)
 
 
 def write_table(results, versions, library):

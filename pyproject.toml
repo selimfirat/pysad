@@ -140,9 +140,7 @@ lint = [
 # The libraries that benchmarks/compare.py compares PySAD with. CapyMOA needs Java, and
 # scikit-learn 1.8 or newer.
 compare = [
-  "numpy==2.4.6",
-  "scikit-learn==1.9.1",
-  "scipy>=1.15.4",
+  {include-group = "runtime"},
   "pyod>=3.6.2",
   "pillow>=12.3.0",
   "river==0.27.0",
@@ -185,12 +183,10 @@ pysad = ["py.typed"]
 # `uv sync` would otherwise add the dev group to whatever --group asks for; Read the Docs
 # and CI name the groups they need explicitly.
 default-groups = []
-# The two compare groups pin different versions of NumPy and scikit-learn than the other groups.
+# compare-numpy1 pins older NumPy/SciPy versions on Python <3.12 that conflict with the
+# main runtime/dev/test/compare groups.
 conflicts = [
   [{group = "compare"}, {group = "compare-numpy1"}],
-  [{group = "compare"}, {group = "runtime"}],
-  [{group = "compare"}, {group = "dev"}],
-  [{group = "compare"}, {group = "test"}],
   [{group = "compare-numpy1"}, {group = "runtime"}],
   [{group = "compare-numpy1"}, {group = "test"}],
   [{group = "compare-numpy1"}, {group = "dev"}],

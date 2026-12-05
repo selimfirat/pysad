@@ -13,23 +13,53 @@ TO="$2"
 OWNER="${REPO%%/*}"
 NAME="${REPO#*/}"
 
-prs=$(for sha in $(git rev-list "$FROM..$TO"); do
-  gh api "repos/$REPO/commits/$sha/pulls" --jq '.[] | select(.merged_at != null) | .number'
-done | sort -un)
-
-logins=$(for pr in $prs; do
-  gh api graphql -F owner="$OWNER" -F name="$NAME" -F number="$pr" -f query='
-    query($owner: String!, $name: String!, $number: Int!) {
-      repository(owner: $owner, name: $name) {
-        pullRequest(number: $number) {
-          author { login }
-          closingIssuesReferences(first: 20) { nodes { author { login } } }
+fetch_chunk() {
+  local idx=0 fields="" sha
+  for sha in "$@"; do
+    fields="${fields}
+      c${idx}: object(oid: \"${sha}\") {
+        ... on Commit {
+          associatedPullRequests(first: 5) {
+            nodes {
+              merged
+              author { login }
+              closingIssuesReferences(first: 20) { nodes { author { login } } }
+            }
+          }
         }
+      }"
+    idx=$((idx + 1))
+  done
+  [ -n "$fields" ] || return 0
+  gh api graphql -F owner="$OWNER" -F name="$NAME" -f query="
+    query(\$owner: String!, \$name: String!) {
+      repository(owner: \$owner, name: \$name) {
+        ${fields}
       }
-    }' --jq '.data.repository.pullRequest
-             | [.author.login] + [.closingIssuesReferences.nodes[].author.login]
-             | .[] | select(. != null)'
-done | sort -fu)
+    }" --jq '
+      .data.repository[]?
+      | .associatedPullRequests.nodes[]?
+      | select(.merged == true)
+      | [.author.login] + [.closingIssuesReferences.nodes[].author.login]
+      | .[] | select(. != null)'
+}
+
+chunk=()
+logins=$(
+  {
+    while IFS= read -r sha; do
+      [ -n "$sha" ] || continue
+      chunk+=("$sha")
+      if [ "${#chunk[@]}" -ge 50 ]; then
+        fetch_chunk "${chunk[@]}"
+        chunk=()
+      fi
+    done < <(git rev-list "$FROM..$TO")
+    if [ "${#chunk[@]}" -gt 0 ]; then
+      fetch_chunk "${chunk[@]}"
+    fi
+  } | sort -fu
+)
 
 thanked=()
 for login in $logins; do

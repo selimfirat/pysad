@@ -300,7 +300,7 @@ PySAD 采用逐点预评估（使用默认参数与随机种子 0，在学习每
 
 | 算法 | PySAD (AUROC / ms/点) | 其他库 (AUROC / ms/点) | 对比结果 |
 |---|---|---|---|
-| `LODA` | **0.811** / **0.06 ms** | River `0.771` / `0.26 ms` · CapyMOA `0.715` / `1.16 ms` · StreamAD `0.649` / `0.35 ms` | AUROC 高 +0.040 至 +0.162，**速度提升 4×–19×** |
+| `LODA` | **0.811** / **0.06 ms** | River `0.771` / `0.26 ms` · CapyMOA `0.715` / `1.16 ms` · StreamAD `0.673` / `0.36 ms` | AUROC 高 +0.040 至 +0.138，**速度提升 4×–19×** |
 | `HalfSpaceTrees` | **0.818** / `0.08 ms` | River `0.702` / **0.03 ms** · CapyMOA `0.500` / `0.01 ms` | 相比 River **AUROC 提升 +0.116** |
 | `IncrementalLOF` | **0.693** / **0.20 ms** | River `0.693` / `9.86 ms` | 精度持平，**速度提升 49×** |
 | `RobustRandomCutForest` | **0.816** / **3.68 ms** | CapyMOA `0.808` / `74.97 ms` | **AUROC 高 +0.008**，**速度提升 20×**，无需 Java |

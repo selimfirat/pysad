@@ -165,6 +165,12 @@ jobs:
       - name: Set up uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
 
+      # Build the sdist as the runner user before Docker (manylinux2014) creates root-owned rust/dist.
+      - name: Build source distribution
+        if: matrix.name == 'linux-x86_64'
+        shell: bash
+        run: uvx maturin==1.8.0 sdist --manifest-path rust/Cargo.toml --out rust/dist
+
       - name: Build wheel
         uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
         with:
@@ -178,11 +184,6 @@ jobs:
         run: |
           uvx abi3audit==0.0.26 --strict rust/dist/*.whl
           uvx check-wheel-contents==0.6.3 rust/dist/*.whl
-
-      - name: Build source distribution
-        if: matrix.name == 'linux-x86_64'
-        shell: bash
-        run: uvx maturin==1.8.0 sdist --manifest-path rust/Cargo.toml --out rust/dist
 
       - name: Upload wheels
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

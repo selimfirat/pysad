@@ -14,6 +14,12 @@ from pysad.utils.validation import _finite_float, _int_at_least, check_univariat
 KSHAPE_MAX_ITER = 100
 
 
+def _matmul(a: NDArray[np.float64], b: NDArray[np.float64]) -> NDArray[np.float64]:
+    # Apple Accelerate BLAS can raise spurious FP flags on small finite float64 matmuls.
+    with np.errstate(divide="ignore", over="ignore", invalid="ignore"):
+        return np.asarray(a @ b, dtype=np.float64)
+
+
 def _znorm(X: NDArray[Any]) -> NDArray[np.float64]:
     """Returns the rows of X with mean 0 and standard deviation 1, and the constant rows as zeros."""
     mean = X.mean(axis=-1, keepdims=True)
@@ -109,7 +115,7 @@ def _kshape(
             if member.any():
                 members = X[member]
                 aligned = _align(members, _sbd(members, centroids[j], spectrum[member])[1])
-                centroids[j] = _shape(aligned.T @ aligned, aligned)
+                centroids[j] = _shape(_matmul(aligned.T, aligned), aligned)
         distances = np.stack([_sbd(X, c, spectrum)[0] for c in centroids], axis=1)
         new_labels = distances.argmin(axis=1)
         if np.array_equal(new_labels, labels):
@@ -255,7 +261,7 @@ class SAND(BaseModel):
         d = np.zeros(len(Q))
         for weight, P, p_sq in zip(self.weights_, self.windows_, self.window_sq_, strict=True):
             # (n, centroid_length - subsequence_length + 1) squared distances to the windows of a centroid.
-            sq = q_sq + p_sq - 2.0 * (Q @ P.T)
+            sq = q_sq + p_sq - 2.0 * _matmul(Q, P.T)
             d += weight * np.sqrt(np.maximum(sq.min(axis=1), 0.0))
         return d
 
@@ -296,14 +302,14 @@ class SAND(BaseModel):
             match = self._match_cluster(centroids[:num_old], centroid)
             if match is not None:
                 aligned = _align(members, _sbd(members, centroids[match])[1])
-                matrices[match] = matrices[match] + aligned.T @ aligned
+                matrices[match] = matrices[match] + _matmul(aligned.T, aligned)
                 centroids[match] = _shape(matrices[match], aligned)
                 merges.setdefault(match, []).append((len(indices), distance, latest))
                 continue
 
             aligned = _align(members, _sbd(members, centroid)[1])
             centroids.append(centroid)
-            matrices.append(aligned.T @ aligned)
+            matrices.append(_matmul(aligned.T, aligned))
             distances.append(distance)
             sizes.append(float(len(indices)))
             last.append(float(latest))

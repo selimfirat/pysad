@@ -7,7 +7,7 @@ Calibrator,Threshold,Expected,False alerts,Range,Precision,Recall,F1,MCC
 :class:`Gaussian tail <pysad.transform.probability_calibration.GaussianTailProbabilityCalibrator>`,0.99,,0.004,0.000 to 0.106,0.192,0.004,0.003,0.001
 :class:`Gaussian tail <pysad.transform.probability_calibration.GaussianTailProbabilityCalibrator>`,0.995,,0.003,0.000 to 0.106,0.162,0.004,0.002,0.001
 :class:`Gaussian tail <pysad.transform.probability_calibration.GaussianTailProbabilityCalibrator>`,1 - anomaly rate,,0.086,0.019 to 0.296,0.421,0.091,0.087,0.009
-:class:`Groupconditionalconformalcalibrator <pysad.transform.probability_calibration.GroupConditionalConformalCalibrator>`,0.95,0.050,0.032,0.001 to 0.240,0.408,0.221,0.208,0.193
-:class:`Groupconditionalconformalcalibrator <pysad.transform.probability_calibration.GroupConditionalConformalCalibrator>`,0.99,0.010,0.005,0.000 to 0.059,0.484,0.064,0.091,0.109
-:class:`Groupconditionalconformalcalibrator <pysad.transform.probability_calibration.GroupConditionalConformalCalibrator>`,0.995,0.005,0.002,0.000 to 0.023,0.516,0.027,0.044,0.070
-:class:`Groupconditionalconformalcalibrator <pysad.transform.probability_calibration.GroupConditionalConformalCalibrator>`,1 - anomaly rate,,0.107,0.009 to 0.344,0.411,0.334,0.337,0.237
+:class:`Group conditional conformal <pysad.transform.probability_calibration.GroupConditionalConformalCalibrator>`,0.95,0.050,0.032,0.001 to 0.240,0.408,0.221,0.208,0.193
+:class:`Group conditional conformal <pysad.transform.probability_calibration.GroupConditionalConformalCalibrator>`,0.99,0.010,0.005,0.000 to 0.059,0.484,0.064,0.091,0.109
+:class:`Group conditional conformal <pysad.transform.probability_calibration.GroupConditionalConformalCalibrator>`,0.995,0.005,0.002,0.000 to 0.023,0.516,0.027,0.044,0.070
+:class:`Group conditional conformal <pysad.transform.probability_calibration.GroupConditionalConformalCalibrator>`,1 - anomaly rate,,0.107,0.009 to 0.344,0.411,0.334,0.337,0.237

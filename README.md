@@ -300,7 +300,7 @@ Comparing implementations of the same streaming algorithm under the exact same p
 
 | Algorithm | PySAD (AUROC / ms/pt) | Other library (AUROC / ms/pt) | Comparison |
 |---|---|---|---|
-| `LODA` | **0.811** / **0.06 ms** | River `0.771` / `0.26 ms` · CapyMOA `0.715` / `1.16 ms` · StreamAD `0.649` / `0.35 ms` | +0.040 to +0.162 AUROC, **4×–19× faster** |
+| `LODA` | **0.811** / **0.06 ms** | River `0.771` / `0.26 ms` · CapyMOA `0.715` / `1.16 ms` · StreamAD `0.673` / `0.36 ms` | +0.040 to +0.138 AUROC, **4×–19× faster** |
 | `HalfSpaceTrees` | **0.818** / `0.08 ms` | River `0.702` / **0.03 ms** · CapyMOA `0.500` / `0.01 ms` | **+0.116 AUROC** over River |
 | `IncrementalLOF` | **0.693** / **0.20 ms** | River `0.693` / `9.86 ms` | Matching AUROC, **49× faster** |
 | `RobustRandomCutForest` | **0.816** / **3.68 ms** | CapyMOA `0.808` / `74.97 ms` | **+0.008 AUROC**, **20× faster**, no Java |

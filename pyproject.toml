@@ -146,10 +146,12 @@ compare = [
   "river==0.27.0",
   "capymoa==0.15.1",
 ]
-# The compared libraries that need NumPy 1. StreamAD needs statsmodels 0.13.5, which has no wheels
-# for Python 3.12 or newer and fails to import with SciPy 1.16 or newer.
+# The compared libraries that need NumPy 1. StreamAD needs statsmodels 0.13.5 (no Python 3.12+
+# wheels, fails to import with SciPy 1.16+) and rrcf 0.4.4 (imports pkg_resources, removed in
+# setuptools 82).
 compare-numpy1 = [
-  "scipy==1.17.1",
+  "scipy>=1.15.0,<1.16",
+  "setuptools>=80.0.0,<82",
   "streamad==0.3.1",
   "alibi-detect==0.13.0",
 ]

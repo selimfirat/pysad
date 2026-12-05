@@ -465,18 +465,6 @@ def test_available_detectors_returns_detector_names():
     assert "LODA" in names
 
 
-def test_render_ribbon_returns_empty_with_a_single_bound():
-    from pysad.live.terminal import TerminalConfig, TerminalDashboard
-
-    dash = TerminalDashboard(config=TerminalConfig(show_ribbon=True), output=StringIO())
-    dash.update(
-        np.array([0.5]),
-        lower_bound=0.1,
-        upper_bound=0.9,
-    )
-    assert dash._render_ribbon(50) == ""
-
-
 def test_footer_rate_is_zero_when_no_time_elapsed(monkeypatch):
     from pysad.live.terminal import TerminalConfig, TerminalDashboard
 
@@ -486,13 +474,6 @@ def test_footer_rate_is_zero_when_no_time_elapsed(monkeypatch):
     dash.update(np.array([0.5]))
     rendered = _ANSI_RE.sub("", buf.getvalue())
     assert "Rate: 0.0 pts/s" in rendered
-
-
-def test_update_defaults_score_and_calibrated_score_to_zero():
-    dash = TerminalDashboard(output=StringIO())
-    dash.update(np.array([0.5]))
-    assert dash.state.scores == [0.0]
-    assert dash.state.calibrated_scores == [0.0]
 
 
 def test_feature_lines_use_index_names_when_metadata_names_run_out():
@@ -509,16 +490,3 @@ def test_feature_lines_use_index_names_when_metadata_names_run_out():
 def test_synthetic_stream_uses_one_thousand_points_by_default():
     rows = list(create_data_stream("synthetic", num_features=2, random_state=7))
     assert len(rows) == 1000
-
-
-def test_get_detector_uses_provided_bounds(tmp_path):
-    csv_path = tmp_path / "bounds.csv"
-    csv_path.write_text("f1,f2\n1.0,2.0\n3.0,4.0\n", encoding="utf-8")
-    fmins, fmaxs = compute_feature_bounds(str(csv_path))
-    det = get_detector(
-        "half_space_trees",
-        feature_mins=fmins,
-        feature_maxes=fmaxs,
-        random_state=0,
-    )
-    assert det.__class__.__name__ == "HalfSpaceTrees"

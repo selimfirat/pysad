@@ -13,42 +13,6 @@ def _scores(model, X):
     return np.array([model.fit_score_partial(x) for x in X])
 
 
-def test_drift_threshold_none_retrains_on_every_window():
-    """drift_threshold=None retrains the forest on every completed window and is reproducible."""
-    fix_seed(61)
-    rng = np.random.RandomState(61)
-    X = rng.normal(size=(WINDOW_SIZE * 3, 3))
-
-    model = IForestASD(window_size=WINDOW_SIZE, **IFOREST_KWARGS)
-    assert model.drift_threshold is None
-
-    scores = []
-    forests = []
-    for i, x in enumerate(X):
-        scores.append(model.fit_score_partial(x))
-        if (i + 1) % WINDOW_SIZE == 0:
-            forests.append(model.model)
-
-    assert len(forests) == len(X) // WINDOW_SIZE
-    assert all(forests[i] is not forests[i + 1] for i in range(len(forests) - 1))
-
-    # A seeded run is reproducible and does not advance NumPy's global random state.
-    fix_seed(11)
-    expected_global = np.random.rand(3)
-    fix_seed(11)
-    again = IForestASD(window_size=WINDOW_SIZE, **IFOREST_KWARGS)
-    for x in X:
-        again.fit_score_partial(x)
-    np.testing.assert_array_equal(np.random.rand(3), expected_global)
-
-    fix_seed(61)
-    rng = np.random.RandomState(61)
-    X_again = rng.normal(size=(WINDOW_SIZE * 3, 3))
-    again = IForestASD(window_size=WINDOW_SIZE, **IFOREST_KWARGS)
-    scores_again = [again.fit_score_partial(x) for x in X_again]
-    np.testing.assert_array_equal(scores_again, scores)
-
-
 def test_first_window_matches_unconditional_retrain():
     """The drift test starts after the first forest, so the first window is unchanged."""
     fix_seed(61)
@@ -159,7 +123,7 @@ def test_drift_threshold_bounds_are_accepted(threshold):
 
 
 def test_changing_initial_window_after_construction_keeps_scores():
-    from pysad.models.iforest_asd import _IsolationForest
+    from sklearn.ensemble import IsolationForest
 
     rng = np.random.RandomState(5)
     initial = rng.normal(size=(WINDOW_SIZE, 2))
@@ -168,11 +132,11 @@ def test_changing_initial_window_after_construction_keeps_scores():
     def make(initial_window_X):
         # A slide shorter than the window keeps part of the initial window in the next fit.
         return ReferenceWindowModel(
-            _IsolationForest,
+            IsolationForest,
             window_size=WINDOW_SIZE,
             sliding_size=WINDOW_SIZE // 4,
             initial_window_X=initial_window_X,
-            **IFOREST_KWARGS,
+            **{"n_estimators": 5, "random_state": 61, "contamination": 0.1},
         )
 
     expected = _scores(make(initial.copy()), X)

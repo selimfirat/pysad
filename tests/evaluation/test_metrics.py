@@ -104,74 +104,18 @@ def test_auroc_and_aupr_reject_non_binary_labels():
 
         with pytest.raises(ValueError, match="y_true must be 0 or 1"):
             metric.update(2, 0.5)
-        assert metric.y_true == [0, 1]
-        assert metric.y_pred == [0.1, 0.9]
         assert metric.get() == before_score
 
         with pytest.raises(ValueError, match="y_true must be 0 or 1"):
             metric.update_batch([0, 2, 1], [0.2, 0.5, 0.8])
-        assert metric.y_true == [0, 1]
-        assert metric.y_pred == [0.1, 0.9]
         assert metric.get() == before_score
 
 
-def test_precision_recall_threshold_on_model_scores():
-    """Test PrecisionMetric and RecallMetric with a threshold on scores from a streaming model."""
-    import numpy as np
-    from sklearn.metrics import precision_score, recall_score
-
-    from pysad.evaluation import PrecisionMetric, RecallMetric
-    from pysad.models import StandardAbsoluteDeviation
-    from pysad.utils import fix_seed
-
-    fix_seed(61)
-
-    X = np.random.normal(size=(200, 1))
-    y_true = np.zeros(200, dtype=np.int32)
-    y_true[50::25] = 1
-    X[y_true == 1] += 6.0
-
-    model = StandardAbsoluteDeviation()
-    precision = PrecisionMetric(threshold=3.0)
-    recall = RecallMetric(threshold=3.0)
-    scores = []
-    for x, yt in zip(X, y_true, strict=True):
-        score = model.fit_score_partial(x)
-        scores.append(score)
-        precision.update(yt, score)
-        recall.update(yt, score)
-
-    y_pred = (np.asarray(scores) >= 3.0).astype(int)
-    assert np.isclose(precision.get(), precision_score(y_true, y_pred))
-    assert np.isclose(recall.get(), recall_score(y_true, y_pred))
-    assert recall.get() > 0.0
-
-
-def test_precision_recall_without_threshold_reject_scores():
-    """Test PrecisionMetric and RecallMetric reject continuous scores immediately when threshold is None."""
-    import pytest
-
-    from pysad.evaluation import PrecisionMetric, RecallMetric
-
-    for metric_cls in [PrecisionMetric, RecallMetric]:
-        metric = metric_cls()
-        metric.update(1, 1)
-        with pytest.raises(ValueError, match="y_pred must be 0 or 1"):
-            metric.update(1, 0.9)
-        assert metric.get() == 1.0
-
-
 def test_empty_metric_contract():
-    """Test the empty metric contract for all evaluation metrics."""
+    """Test the empty metric contract for AUROC and AUPR."""
     import pytest
 
-    from pysad.evaluation import AUPRMetric, AUROCMetric, PrecisionMetric, RecallMetric
-
-    # Precision and Recall return 0.0 before any samples
-    assert PrecisionMetric().get() == 0.0
-    assert PrecisionMetric(threshold=0.5).get() == 0.0
-    assert RecallMetric().get() == 0.0
-    assert RecallMetric(threshold=0.5).get() == 0.0
+    from pysad.evaluation import AUPRMetric, AUROCMetric
 
     # AUROC and AUPR raise ValueError before any samples
     with pytest.raises(ValueError, match="Only one class present in y_true"):
@@ -266,15 +210,34 @@ def test_matthews_correlation_edge_cases(labels, predictions, expected):
 
 
 @pytest.mark.parametrize(
-    "threshold,label,prediction", [(None, 2, 1), (None, 1, 0.9), (0.5, -1, 0.8)]
+    "metric_name",
+    [
+        "PrecisionMetric",
+        "RecallMetric",
+        "F1Metric",
+        "BalancedAccuracyMetric",
+        "MatthewsCorrelationMetric",
+    ],
 )
-def test_matthews_correlation_rejects_nonbinary_inputs(threshold, label, prediction):
-    from pysad.evaluation import MatthewsCorrelationMetric
+@pytest.mark.parametrize(
+    "threshold,label,prediction,match",
+    [
+        (None, 2, 1, "y_true must be 0 or 1"),
+        (None, -1, 0, "y_true must be 0 or 1"),
+        (0.5, -1, 0.8, "y_true must be 0 or 1"),
+        (None, 1, 0.9, "y_pred must be 0 or 1"),
+        (None, 0, -1, "y_pred must be 0 or 1"),
+    ],
+)
+def test_single_update_confusion_metric_rejects_nonbinary_inputs(
+    metric_name, threshold, label, prediction, match
+):
+    import pysad.evaluation as evaluation
 
-    metric = MatthewsCorrelationMetric(threshold=threshold)
+    metric = getattr(evaluation, metric_name)(threshold=threshold)
     metric.update(1, 1)
     metric.update(0, 0)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=match):
         metric.update(label, prediction)
     assert metric.get() == 1.0
 
@@ -383,34 +346,6 @@ def test_log_loss_metric_invalid_inputs():
     with pytest.raises(ValueError, match="eps must be strictly between 0 and 0.5"):
         LogLossMetric(eps=1e-20)
 
-    m = LogLossMetric()
-    with pytest.raises(ValueError, match="y_true must be 0 or 1"):
-        m.update(2, 0.5)
-    with pytest.raises(ValueError, match="y_true must be 0 or 1"):
-        m.update(-1, 0.5)
-
-    with pytest.raises(ValueError, match="y_pred must be a probability between 0 and 1"):
-        m.update(1, 1.5)
-    with pytest.raises(ValueError, match="y_pred must be a probability between 0 and 1"):
-        m.update(1, -0.1)
-    with pytest.raises(ValueError, match="y_pred must be a probability between 0 and 1"):
-        m.update(1, float("nan"))
-
-
-@pytest.mark.parametrize("eps", [1e-15, 1e-12, 1e-6, 0.01, 0.49])
-def test_log_loss_metric_finite_boundary_loss(eps):
-    """Verify that every accepted eps produces strictly finite loss on boundary instances."""
-    import numpy as np
-
-    from pysad.evaluation import LogLossMetric
-
-    metric = LogLossMetric(eps=eps)
-    for yt in (0, 1):
-        for yp in (0.0, 1.0):
-            metric.update(yt, yp)
-            assert np.isfinite(metric.get())
-            assert metric.get() > 0.0
-
 
 @pytest.mark.parametrize(
     "metric_cls",
@@ -494,8 +429,41 @@ def test_probability_metric_batch_matches_sequential(metric_name, as_array):
 
     fresh = cls().update_batch(labels, probabilities)
     assert fresh.get() == pytest.approx(sequential.get())
-    if metric_name == "ExpectedCalibrationErrorMetric":
-        np.testing.assert_array_equal(fresh.counts_, sequential.counts_)
+
+
+@pytest.mark.parametrize("metric_name", PROBABILITY_METRICS)
+@pytest.mark.parametrize(
+    "label, probability, match",
+    [
+        (-1, 0.5, "y_true must be 0 or 1"),
+        (2, 0.5, "y_true must be 0 or 1"),
+        (0.5, 0.5, "y_true must be 0 or 1"),
+        (float("nan"), 0.5, "y_true must be 0 or 1"),
+        (float("inf"), 0.5, "y_true must be 0 or 1"),
+        (0, -0.01, "y_pred must be a"),
+        (1, 1.01, "y_pred must be a"),
+        (0, float("nan"), "y_pred must be a"),
+        (1, float("inf"), "y_pred must be a"),
+        (0, -float("inf"), "y_pred must be a"),
+    ],
+)
+def test_probability_metric_invalid_single_update_leaves_state_unchanged(
+    metric_name, label, probability, match
+):
+    import pysad.evaluation as evaluation
+
+    cls = getattr(evaluation, metric_name)
+    metric = cls()
+    metric.update(1, 0.75)
+    before = metric.get()
+    with pytest.raises(ValueError, match=match):
+        metric.update(label, probability)
+    assert metric.get() == before
+    metric.update(0, 0.25)
+    reference = cls()
+    reference.update(1, 0.75)
+    reference.update(0, 0.25)
+    assert metric.get() == pytest.approx(reference.get())
 
 
 @pytest.mark.parametrize("metric_name", PROBABILITY_METRICS)

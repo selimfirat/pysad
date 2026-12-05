@@ -80,6 +80,7 @@ def test_get_before_any_update_returns_finite(name: str, cls: type[Any]) -> None
     value = meter.get()
     assert isinstance(value, (int, float)) and not isinstance(value, bool)
     assert math.isfinite(float(value))
+    assert meter.get() == value
 
 
 @pytest.mark.parametrize(("name", "cls"), STATISTIC_CLASSES, ids=STATISTIC_IDS)
@@ -95,20 +96,6 @@ def test_get_after_single_update_returns_finite(name: str, cls: type[Any]) -> No
     value = meter.get()
     assert isinstance(value, (int, float)) and not isinstance(value, bool)
     assert math.isfinite(float(value))
-
-
-@pytest.mark.parametrize(("name", "cls"), STATISTIC_CLASSES, ids=STATISTIC_IDS)
-def test_repeated_get_with_no_updates_is_stable(name: str, cls: type[Any]) -> None:
-    """Repeated ``get`` calls with no updates return the same value.
-
-    Args:
-        name: The exported name of the statistic.
-        cls: The statistic class.
-    """
-    meter = _make_statistic(name, cls)
-    first_value = meter.get()
-    second_value = meter.get()
-    assert first_value == second_value
 
 
 @pytest.mark.parametrize(("name", "cls"), DRIFT_METER_CLASSES, ids=DRIFT_METER_IDS)

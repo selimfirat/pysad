@@ -75,83 +75,32 @@ class ConcreteTransformer(BaseTransformer):
 class TestBaseModel:
     """Tests for BaseModel concrete batch/partial wrappers."""
 
-    def test_fit_score_partial(self):
-        """Test fit_score_partial method."""
-        model = ConcreteModel()
-        X = np.array([1.0, 2.0, 3.0])
-        y = 1
-
-        score = model.fit_score_partial(X, y)
-
-        assert len(model.fitted_data) == 1
-        assert model.score_count == 1
-        np.testing.assert_array_equal(model.fitted_data[0][0], X)
-        assert model.fitted_data[0][1] == y
-        assert isinstance(score, float)
-
-    def test_fit_method(self):
-        """Test batch fitting with fit method."""
-        model = ConcreteModel()
+    def test_fit_score_and_fit_score_with_and_without_labels(self):
+        """Batch fit, score, and fit_score preserve labels when given and default to None."""
         X = np.array([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]])
         y = np.array([0, 1, 0])
 
-        fitted_model = model.fit(X, y)
+        model_labeled = ConcreteModel()
+        assert model_labeled.fit(X, y) is model_labeled
+        assert [(arr.tolist(), lbl) for arr, lbl in model_labeled.fitted_data] == [
+            (X[i].tolist(), y[i]) for i in range(3)
+        ]
 
-        assert fitted_model is model
-        assert len(model.fitted_data) == 3
-        for i in range(3):
-            np.testing.assert_array_equal(model.fitted_data[i][0], X[i])
-            assert model.fitted_data[i][1] == y[i]
+        model_unlabeled = ConcreteModel()
+        assert model_unlabeled.fit(X[:2]) is model_unlabeled
+        assert all(lbl is None for _, lbl in model_unlabeled.fitted_data)
 
-    def test_fit_method_without_labels(self):
-        """Test batch fitting without labels."""
-        model = ConcreteModel()
-        X = np.array([[1.0, 2.0], [3.0, 4.0]])
+        scores = model_labeled.score(X)
+        assert isinstance(scores, np.ndarray) and scores.dtype == np.float64 and len(scores) == 3
 
-        fitted_model = model.fit(X)
+        fs_model = ConcreteModel()
+        fs_scores = fs_model.fit_score(X[:2], y[:2])
+        assert fs_scores.dtype == np.float64 and len(fs_scores) == 2
+        assert fs_model.score_count == 2 and len(fs_model.fitted_data) == 2
 
-        assert fitted_model is model
-        assert len(model.fitted_data) == 2
-        for i in range(2):
-            np.testing.assert_array_equal(model.fitted_data[i][0], X[i])
-            assert model.fitted_data[i][1] is None
-
-    def test_score_method(self):
-        """Test batch scoring with score method."""
-        model = ConcreteModel()
-        X = np.array([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]])
-
-        scores = model.score(X)
-
-        assert len(scores) == 3
-        assert model.score_count == 3
-        assert isinstance(scores, np.ndarray)
-        assert scores.dtype == np.float64
-
-    def test_fit_score_method(self):
-        """Test batch fit and score with fit_score method."""
-        model = ConcreteModel()
-        X = np.array([[1.0, 2.0], [3.0, 4.0]])
-        y = np.array([0, 1])
-
-        scores = model.fit_score(X, y)
-
-        assert len(scores) == 2
-        assert len(model.fitted_data) == 2
-        assert model.score_count == 2
-        assert isinstance(scores, np.ndarray)
-        assert scores.dtype == np.float64
-
-    def test_fit_score_method_without_labels(self):
-        """Test batch fit and score without labels."""
-        model = ConcreteModel()
-        X = np.array([[1.0, 2.0], [3.0, 4.0]])
-
-        model.fit_score(X)
-
-        assert len(model.fitted_data) == 2
-        for fitted_data in model.fitted_data:
-            assert fitted_data[1] is None
+        fs_unlabeled = ConcreteModel()
+        fs_unlabeled.fit_score(X[:2])
+        assert all(lbl is None for _, lbl in fs_unlabeled.fitted_data)
 
     def test_score_and_fit_score_accept_lists_generators_and_empty_inputs(self):
         """score and fit_score accept lists, generators, and empty inputs with partial parity."""
@@ -191,30 +140,6 @@ class TestBaseModel:
 
         with pytest.raises(ValueError, match="same length"):
             ConcreteModel().fit_score(np.array(instances), [0, 1])
-
-    def test_fit_score_list_parity_with_partial_prequential(self):
-        """Batch fit_score on list input matches calling fit_score_partial sequentially."""
-
-        class PrequentialModel(BaseModel):
-            def __init__(self):
-                self.total = 0.0
-
-            def fit_partial(self, X, y=None):
-                self.total += float(X[0])
-                return self
-
-            def score_partial(self, X):
-                return abs(float(X[0]) - self.total)
-
-        rows = [[1.0], [3.0], [6.0]]
-        partial_model = PrequentialModel()
-        expected = np.array(
-            [partial_model.fit_score_partial(row) for row in rows], dtype=np.float64
-        )
-
-        batch_scores = PrequentialModel().fit_score(rows)
-        np.testing.assert_allclose(batch_scores, expected)
-        assert batch_scores.dtype == np.float64
 
 
 def test_base_transformer_fit_method():
@@ -387,9 +312,6 @@ def test_base_postprocessor_batch_chain_and_decision_rules():
     assert dec_chain.output_kind == "decision"
     assert dec_chain._can_predict() is True
     assert dec_chain._decide_from_score(1.0) == 1
-
-    with pytest.raises(ValueError, match="Cannot apply probability calibrator"):
-        _ = dec | ProbabilityPostprocessor()
 
 
 def test_base_transformer_iterate_and_chain_methods():

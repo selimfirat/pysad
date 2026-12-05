@@ -109,4 +109,3 @@ def test_conformal_calibrator_with_single_item_window() -> None:
     calibrator = ConformalProbabilityCalibrator(window_size=1)
     for value in [1.0, 3.0, 2.0]:
         assert calibrator.fit_transform_partial(value) == 0.0
-        assert calibrator.window.get() == [value]

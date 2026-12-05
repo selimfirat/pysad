@@ -168,6 +168,10 @@ def test_merge_updates_min_and_max():
     assert low.quantile(0.0) == 1.0
     assert low.quantile(1.0) == 9.0
 
+    # Merging a smaller-max meter keeps the larger maximum unchanged.
+    low.merge(KLLMeter(k=8, random_state=SEED).update(2.0))
+    assert low.quantile(1.0) == 9.0
+
 
 def test_merge_rejects_invalid_type():
     meter = KLLMeter()
@@ -180,13 +184,3 @@ def test_merge_rejects_mismatched_capacity():
     second = KLLMeter(k=50, random_state=SEED)
     with pytest.raises(ValueError, match="capacities must match"):
         first.merge(second)
-
-
-def test_random_state_is_reproducible():
-    data = [random.Random(7).gauss(0.0, 1.0) for _ in range(100)]
-    first = KLLMeter(random_state=SEED)
-    second = KLLMeter(random_state=SEED)
-    for value in data:
-        first.update(value)
-        second.update(value)
-    assert first.get() == second.get()

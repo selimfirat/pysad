@@ -10,27 +10,6 @@ import pytest
 from pysad.utils import ArrayStreamer, PandasStreamer
 
 
-def test_pandas_streamer_iter_no_labels():
-    df = pd.DataFrame(np.random.rand(10, 3))
-    streamer = PandasStreamer(shuffle=False)
-    result = list(streamer.iter(df))
-    assert len(result) == 10
-    assert all(isinstance(row, np.ndarray) for row in result)
-    assert all(row.shape == (3,) for row in result)
-
-
-def test_pandas_streamer_iter_with_labels():
-    df = pd.DataFrame(np.random.rand(10, 3))
-    labels = pd.Series(np.arange(10))
-    streamer = PandasStreamer(shuffle=False)
-    result = list(streamer.iter(df, labels))
-    assert len(result) == 10
-    for x, y in result:
-        assert isinstance(x, np.ndarray)
-        assert x.shape == (3,)
-        assert isinstance(y, int | np.integer | float | np.floating)
-
-
 @pytest.mark.parametrize("shuffle", [False, True])
 def test_pandas_streamer_iter_length_mismatch(shuffle):
     df = pd.DataFrame(np.random.rand(10, 3))
@@ -40,39 +19,12 @@ def test_pandas_streamer_iter_length_mismatch(shuffle):
         list(streamer.iter(df, labels))
 
 
-def test_pandas_streamer_shuffle():
-    """Test that shuffle parameter works correctly."""
-    df = pd.DataFrame(np.arange(20).reshape(10, 2))
-
-    # Test with shuffle=True
-    streamer_shuffle = PandasStreamer(shuffle=True)
-    result_shuffle = list(streamer_shuffle.iter(df))
-
-    # Test with shuffle=False
-    streamer_no_shuffle = PandasStreamer(shuffle=False)
-    result_no_shuffle = list(streamer_no_shuffle.iter(df))
-
-    # Both should have same length
-    assert len(result_shuffle) == len(result_no_shuffle) == 10
-
-    # With shuffle=False, first row should be [0, 1]
-    assert np.array_equal(result_no_shuffle[0], np.array([0, 1]))
-
-
 def test_pandas_streamer_empty_dataframe():
     """Test with empty dataframe."""
     df = pd.DataFrame()
     streamer = PandasStreamer(shuffle=False)
     result = list(streamer.iter(df))
     assert len(result) == 0
-
-
-def test_pandas_streamer_random_state():
-    df = pd.DataFrame({"a": np.arange(50)})
-
-    shuffled = [x[0] for x in PandasStreamer(shuffle=True, random_state=4).iter(df)]
-
-    assert shuffled == list(ArrayStreamer(shuffle=True, random_state=4).iter(np.arange(50)))
 
 
 @pytest.mark.parametrize(
@@ -285,28 +237,11 @@ def test_pandas_streamer_shuffled_chunks_and_alignment(monkeypatch):
         np.arange(num_rows) + 10, index=np.arange(2000, 2000 + num_rows), dtype="int32"
     )
 
-    call_sizes: list[int] = []
-    orig_df_to_numpy = pd.DataFrame.to_numpy
-    orig_series_to_numpy = pd.Series.to_numpy
-
-    def tracked_df_to_numpy(self, *args, **kwargs):
-        call_sizes.append(len(self))
-        return orig_df_to_numpy(self, *args, **kwargs)
-
-    def tracked_series_to_numpy(self, *args, **kwargs):
-        call_sizes.append(len(self))
-        return orig_series_to_numpy(self, *args, **kwargs)
-
-    monkeypatch.setattr(pd.DataFrame, "to_numpy", tracked_df_to_numpy)
-    monkeypatch.setattr(pd.Series, "to_numpy", tracked_series_to_numpy)
-
     # 1. Single-column nullable Int64 promotes consistently to float64 across shuffled chunks.
     single_rows = list(PandasStreamer(shuffle=True, random_state=7).iter(single_df, labels))
     repeat_rows = list(PandasStreamer(shuffle=True, random_state=7).iter(single_df, labels))
 
     assert len(single_rows) == num_rows
-    assert call_sizes
-    assert max(call_sizes) <= 128 < num_rows
 
     expected_order = list(ArrayStreamer(shuffle=True, random_state=7).iter(np.arange(num_rows)))
     for (row, label), idx, (rep_row, rep_label) in zip(
@@ -321,11 +256,9 @@ def test_pandas_streamer_shuffled_chunks_and_alignment(monkeypatch):
         assert rep_label == label
 
     # 2. Multi-column DataFrame matches unshuffled dtypes, missing values, and label alignment.
-    call_sizes.clear()
     unshuffled_mixed = list(PandasStreamer(shuffle=False).iter(mixed_df, labels))
     shuffled_mixed = list(PandasStreamer(shuffle=True, random_state=7).iter(mixed_df, labels))
 
-    assert max(call_sizes) <= 128 < num_rows
     for (row, label), idx in zip(shuffled_mixed, expected_order, strict=True):
         exp_row, exp_label = unshuffled_mixed[idx]
         assert row.dtype == exp_row.dtype

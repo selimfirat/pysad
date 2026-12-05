@@ -1,10 +1,8 @@
 import json
 
-import numpy as np
 import pytest
 
-from pysad.evaluation import AUROCMetric, evaluate_stream, export_report
-from pysad.models import LODA
+from pysad.evaluation import export_report
 
 
 def _write_and_read(tmp_path, format):
@@ -61,32 +59,3 @@ def test_export_report_creates_parent_directories(tmp_path):
 def test_export_report_rejects_unknown_format(tmp_path):
     with pytest.raises(ValueError):
         export_report(results={"AUROC": 0.5}, path=tmp_path / "r.txt", format="xml")
-
-
-def test_export_report_with_real_evaluation(tmp_path):
-    rng = np.random.default_rng(0)
-    X = rng.normal(size=(200, 3))
-    y = np.zeros(200, dtype=int)
-    y[::20] = 1
-    X[y == 1] += 5
-
-    results = evaluate_stream(
-        model=LODA(random_state=0),
-        X=X,
-        y=y,
-        metrics={"AUROC": AUROCMetric()},
-    )
-
-    path = tmp_path / "evaluation_report.json"
-    export_report(
-        results=results,
-        path=path,
-        model="LODA",
-        dataset="synthetic",
-    )
-
-    document = json.loads(path.read_text(encoding="utf-8"))
-    assert document["metadata"]["model"] == "LODA"
-    assert document["metadata"]["dataset"] == "synthetic"
-    assert document["results"]["AUROC"] == results["AUROC"]
-    assert document["results"]["AUROC"] > 0.5

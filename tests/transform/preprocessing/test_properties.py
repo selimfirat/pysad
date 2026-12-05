@@ -224,6 +224,7 @@ def test_instance_standard_scaler_output_has_zero_mean_and_unit_std(X):
 @PROPERTIES
 @given(X=_point(4))
 @example(X=np.array([3.0, 4.0]))
+@example(X=np.zeros(3))
 def test_instance_unit_norm_scaler_preserves_zero_or_returns_unit_norm(X):
     from pysad.transform.preprocessing import InstanceUnitNormScaler
 
@@ -357,7 +358,13 @@ def test_drain_log_parser_batch_agrees_with_partial(lines):
 
     parser = DrainLogParser(depth=3, st=0.4, max_child=5)
     streamed = [parser.fit_transform_partial(line) for line in lines]
+    lines_arr = np.array(lines, dtype=object)
     np.testing.assert_array_equal(
-        DrainLogParser(depth=3, st=0.4, max_child=5).fit_transform(np.array(lines, dtype=object)),
+        DrainLogParser(depth=3, st=0.4, max_child=5).fit_transform(lines_arr),
         streamed,
+    )
+    fitted = DrainLogParser(depth=3, st=0.4, max_child=5).fit(lines_arr)
+    np.testing.assert_array_equal(
+        fitted.transform(lines_arr),
+        np.array([parser.transform_partial(line) for line in lines]),
     )

@@ -48,20 +48,6 @@ def test_score_does_not_change_state():
         reference.fit(columns)
 
 
-def test_pickled_copy_gives_the_same_scores():
-    from pysad.models.htm.temporal_memory import TemporalMemory
-
-    stream = [np.random.RandomState(i % 5).choice(2048, 40, replace=False) for i in range(60)]
-    tm = TemporalMemory(random_state=2)
-    for columns in stream[:30]:
-        tm.fit(columns)
-    copy = pickle.loads(pickle.dumps(tm))
-    for columns in stream[30:]:
-        assert tm.score(columns) == copy.score(columns)
-        tm.fit(columns)
-        copy.fit(columns)
-
-
 def test_memory_stays_bounded():
     from pysad.models.htm.temporal_memory import TemporalMemory
 

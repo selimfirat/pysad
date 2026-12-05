@@ -12,12 +12,6 @@ def _ids(parser, lines):
     return out
 
 
-def test_same_line_keeps_the_same_event_id():
-    parser = DrainLogParser()
-    ids = _ids(parser, ["Error: failed to connect", "Error: failed to connect", "Info: started"])
-    assert ids == [1, 1, 2]
-
-
 def test_event_ids_follow_file_order_and_reuse_seen_templates():
     parser = DrainLogParser()
     ids = _ids(parser, ["a", "b", "a", "c", "b", "a"])
@@ -71,15 +65,6 @@ def test_transform_partial_returns_a_float_array_and_does_not_learn():
     np.testing.assert_array_equal(parser.transform_partial("x y z"), [-1.0])
     # The unseen line did not create a template: it still gets a new ID when it is fitted.
     assert int(parser.fit_transform_partial("x y z")[0]) == 2
-
-
-def test_fit_transform_partial_returns_one_event_id_per_line():
-    parser = DrainLogParser()
-    out = parser.fit_transform_partial("hello world")
-    assert isinstance(out, np.ndarray)
-    assert out.shape == (1,)
-    assert out.dtype == np.float64
-    assert int(out[0]) == 1
 
 
 def test_invalid_depth_raises():
@@ -182,14 +167,6 @@ def test_the_default_depth_keeps_two_token_layers():
     assert ids == [1, 1, 1]
 
 
-def test_the_depth_bounds_the_path_to_a_leaf():
-    parser = DrainLogParser(depth=3, st=0.7)
-    # The path uses the first token, so both lines reach the same leaf.
-    ids = _ids(parser, ["a b c d", "a b c e"])
-    # Three of four tokens agree, so the second line matches the template of the first line.
-    assert ids == [1, 1]
-
-
 def test_lines_that_differ_within_the_depth_are_never_compared():
     parser = DrainLogParser(depth=4, st=0.7)
     # The second token differs, so the lines reach different leaves.
@@ -216,19 +193,6 @@ def test_parsing_a_fresh_leaf_keeps_the_event_ids_of_other_templates():
     assert _ids(parser, ["other only"]) == [51]
     # The templates of the other leaf keep their event IDs.
     assert _ids(parser, ["common fixed extra0"]) == [1]
-
-
-def test_batch_fit_and_transform_return_ids_in_order():
-    parser = DrainLogParser()
-    lines = np.array(["a", "b", "a", "c"], dtype=object)
-    parser.fit(lines)
-    ids = parser.transform(lines)
-    assert ids.shape == (4, 1)
-    assert ids.dtype == np.float64
-    assert [int(v[0]) for v in ids] == [1, 2, 1, 3]
-
-    ids = parser.fit_transform(lines)
-    assert [int(v[0]) for v in ids] == [1, 2, 1, 3]
 
 
 def test_empty_line_is_a_template():

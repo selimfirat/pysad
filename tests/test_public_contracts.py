@@ -103,6 +103,11 @@ def test_docstring_citations_exist_in_bibliography(tmp_path):
         f"Streaming detectors missing :cite: in class docstring: {undocumented_detectors}"
     )
 
+    bib = (ROOT / "docs" / "refs.bib").read_text(encoding="utf-8")
+    ref_keys = re.findall(r"^@\w+\{([^,\s]+),", bib, flags=re.M)
+    assert len(ref_keys) == len(set(ref_keys))
+    assert ref_keys == sorted(ref_keys, key=str.lower)
+
     (tmp_path / "docs").mkdir()
     (tmp_path / "docs" / "refs.bib").write_text(
         "@article{dup2020, title={One}}\n", encoding="utf-8"

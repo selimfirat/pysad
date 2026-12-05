@@ -36,17 +36,3 @@ def test_balanced_accuracy_empty(threshold):
     from pysad.evaluation import BalancedAccuracyMetric
 
     assert BalancedAccuracyMetric(threshold=threshold).get() == 0.0
-
-
-@pytest.mark.parametrize(
-    "label, prediction, threshold",
-    [(2, 1, None), (-1, 0, 0.5), (0, 0.2, None), (1, 2, None)],
-)
-def test_balanced_accuracy_rejects_nonbinary_labels(label, prediction, threshold):
-    from pysad.evaluation import BalancedAccuracyMetric
-
-    metric = BalancedAccuracyMetric(threshold=threshold)
-    metric.update(0, 0)
-    with pytest.raises(ValueError):
-        metric.update(label, prediction)
-    assert metric.get() == 1.0

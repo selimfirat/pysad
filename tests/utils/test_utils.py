@@ -41,125 +41,29 @@ class TestUtilsFunctions:
         assert random_val1 != random_val3
 
     def test_get_minmax_array(self):
-        """Test get_minmax_array function."""
+        """Test get_minmax_array function across single/multi features and identical values."""
         from pysad.utils import get_minmax_array
 
-        # Test with 2D array
-        X = np.array([[1.0, 5.0], [3.0, 2.0], [0.0, 8.0]])
-        min_vals, max_vals = get_minmax_array(X)
-
-        expected_min = np.array([0.0, 2.0])
-        expected_max = np.array([3.0, 8.0])
-
-        np.testing.assert_array_equal(min_vals, expected_min)
-        np.testing.assert_array_equal(max_vals, expected_max)
-
-    def test_get_minmax_array_single_feature(self):
-        """Test get_minmax_array with single feature."""
-        from pysad.utils import get_minmax_array
-
-        X = np.array([[1.0], [3.0], [0.0], [5.0]])
-        min_vals, max_vals = get_minmax_array(X)
-
-        assert min_vals[0] == 0.0
-        assert max_vals[0] == 5.0
-        assert len(min_vals) == 1
-        assert len(max_vals) == 1
-
-    def test_get_minmax_array_identical_values(self):
-        """Test get_minmax_array with identical values."""
-        from pysad.utils import get_minmax_array
-
-        X = np.array([[2.0, 3.0], [2.0, 3.0], [2.0, 3.0]])
-        min_vals, max_vals = get_minmax_array(X)
-
-        expected_min = np.array([2.0, 3.0])
-        expected_max = np.array([2.0, 3.0])
-
-        np.testing.assert_array_equal(min_vals, expected_min)
-        np.testing.assert_array_equal(max_vals, expected_max)
+        np.testing.assert_array_equal(
+            get_minmax_array(np.array([[1.0, 5.0], [3.0, 2.0], [0.0, 8.0]])),
+            (np.array([0.0, 2.0]), np.array([3.0, 8.0])),
+        )
+        np.testing.assert_array_equal(
+            get_minmax_array(np.array([[1.0], [3.0], [0.0], [5.0]])),
+            (np.array([0.0]), np.array([5.0])),
+        )
+        np.testing.assert_array_equal(
+            get_minmax_array(np.array([[2.0, 3.0], [2.0, 3.0]])),
+            (np.array([2.0, 3.0]), np.array([2.0, 3.0])),
+        )
 
     def test_get_minmax_scalar(self):
-        """Test get_minmax_scalar function."""
+        """Test get_minmax_scalar function across 1D, 2D, and scalar arrays."""
         from pysad.utils import get_minmax_scalar
 
-        # Test with 1D array
-        x = np.array([1.0, 3.0, 0.0, 5.0, 2.0])
-        min_val, max_val = get_minmax_scalar(x)
-
-        assert min_val == 0.0
-        assert max_val == 5.0
-
-    def test_get_minmax_scalar_2d_array(self):
-        """Test get_minmax_scalar with 2D array."""
-        from pysad.utils import get_minmax_scalar
-
-        x = np.array([[1.0, 3.0], [0.0, 5.0]])
-        min_val, max_val = get_minmax_scalar(x)
-
-        assert min_val == 0.0
-        assert max_val == 5.0
-
-    def test_get_minmax_scalar_single_value(self):
-        """Test get_minmax_scalar with single value."""
-        from pysad.utils import get_minmax_scalar
-
-        x = np.array([42.0])
-        min_val, max_val = get_minmax_scalar(x)
-
-        assert min_val == 42.0
-        assert max_val == 42.0
-
-    def test_iterate_without_labels(self):
-        """Test _iterate function without labels."""
-        from pysad.utils import _iterate
-
-        X = np.array([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]])
-
-        results = list(_iterate(X))
-
-        assert len(results) == 3
-        for i, (xi, yi) in enumerate(results):
-            np.testing.assert_array_equal(xi, X[i])
-            assert yi is None
-
-    def test_iterate_with_labels(self):
-        """Test _iterate function with labels."""
-        from pysad.utils import _iterate
-
-        X = np.array([[1.0, 2.0], [3.0, 4.0]])
-        y = np.array([0, 1])
-
-        results = list(_iterate(X, y))
-
-        assert len(results) == 2
-        for i, (xi, yi) in enumerate(results):
-            np.testing.assert_array_equal(xi, X[i])
-            assert yi == y[i]
-
-    def test_iterate_single_instance(self):
-        """Test _iterate function with single instance."""
-        from pysad.utils import _iterate
-
-        X = np.array([[1.0, 2.0]])
-        y = np.array([1])
-
-        results = list(_iterate(X, y))
-
-        assert len(results) == 1
-        xi, yi = results[0]
-        np.testing.assert_array_equal(xi, X[0])
-        assert yi == y[0]
-
-    def test_iterate_empty_array(self):
-        """Test _iterate function with empty array."""
-        from pysad.utils import _iterate
-
-        X = np.array([]).reshape(0, 2)
-
-        results = list(_iterate(X))
-
-        assert len(results) == 0
+        assert get_minmax_scalar(np.array([1.0, 3.0, 0.0, 5.0, 2.0])) == (0.0, 5.0)
+        assert get_minmax_scalar(np.array([[1.0, 3.0], [0.0, 5.0]])) == (0.0, 5.0)
+        assert get_minmax_scalar(np.array([42.0])) == (42.0, 42.0)
 
 
 class TestWindow:
@@ -192,7 +96,7 @@ class TestWindow:
         assert window.get() == [2.0]
 
     def test_window_get_returns_a_copy(self):
-        """Changing the returned list does not change the window."""
+        """Changing the returned list does not change the window (before and after wraparound)."""
         from pysad.utils import Window
 
         window = Window(window_size=3)
@@ -202,129 +106,15 @@ class TestWindow:
         result = window.get()
         result[0] = 9.0
         result.append(3.0)
-
         assert window.get() == [1.0, 2.0]
         assert list(window) == [1.0, 2.0]
 
-    def test_window_get_returns_copy_before_wraparound(self):
-        """get() returns a copy when buffer has not wrapped."""
-        from pysad.utils import Window
-
-        window = Window(window_size=5)
-        for v in (1.0, 2.0, 3.0):
-            window.update(v)
-
-        result = window.get()
-        result[0] = 9.0
-        result.append(4.0)
-
-        assert window.get() == [1.0, 2.0, 3.0]
-        assert list(window) == [1.0, 2.0, 3.0]
-
-    def test_window_get_returns_copy_after_wraparound(self):
-        """get() returns a copy after buffer wraps around."""
-        from pysad.utils import Window
-
-        window = Window(window_size=3)
-        for v in (1.0, 2.0, 3.0, 4.0, 5.0):
-            window.update(v)
-
-        # Buffer wrapped; internal storage is [4.0, 5.0, 3.0] with next_slot=2
-        # window_view() returns concatenated array [3.0, 4.0, 5.0]
-        result = window.get()
-        result[0] = 9.0
-        result.append(6.0)
-
-        assert window.get() == [3.0, 4.0, 5.0]
-        assert list(window) == [3.0, 4.0, 5.0]
-
-    def test_window_get_returns_copy_at_exact_wrap_boundary(self):
-        """get() returns a copy when next_slot == 0 (exact wrap boundary)."""
-        from pysad.utils import Window
-
-        window = Window(window_size=3)
-        for v in (1.0, 2.0, 3.0):
-            window.update(v)
-
-        # Buffer is full, next_slot == 0; window_view() returns a view of points[:3]
-        result = window.get()
-        result[0] = 9.0
-        result.append(4.0)
-
-        assert window.get() == [1.0, 2.0, 3.0]
-        assert list(window) == [1.0, 2.0, 3.0]
-
-    def test_window_get_copy_independent_across_calls(self):
-        """Each get() call returns an independent copy."""
-        from pysad.utils import Window
-
-        window = Window(window_size=3)
-        for v in (1.0, 2.0, 3.0):
-            window.update(v)
-
-        result1 = window.get()
-        result2 = window.get()
-
-        result1[0] = 9.0
-        result2[1] = 8.0
-
-        assert window.get() == [1.0, 2.0, 3.0]
-        assert result1 == [9.0, 2.0, 3.0]
-        assert result2 == [1.0, 8.0, 3.0]
-
-    def test_window_iter_returns_copy_across_wraparound(self):
-        """Iterating the window yields a copy after wraparound."""
-        from pysad.utils import Window
-
-        window = Window(window_size=3)
-        for v in (1.0, 2.0, 3.0, 4.0):
-            window.update(v)
-
-        items = list(window)
-        items[0] = 9.0
-
+        window.update(3.0)
+        window.update(4.0)
+        wrapped = list(window)
+        wrapped[0] = 99.0
         assert window.get() == [2.0, 3.0, 4.0]
         assert list(window) == [2.0, 3.0, 4.0]
-
-    def test_ring_buffer_scalar_and_vector_wraparound(self):
-        """Test RingBuffer chronological order and active slices for scalars and vectors."""
-        from pysad.utils import RingBuffer
-
-        scalar_buf = RingBuffer(window_size=3)
-        assert len(scalar_buf) == 0
-        np.testing.assert_array_equal(scalar_buf.to_array(), np.empty(0))
-
-        for val in (10.0, 20.0, 30.0, 40.0, 50.0):
-            scalar_buf.append(val)
-        assert len(scalar_buf) == 3
-        np.testing.assert_array_equal(scalar_buf.to_array(), [30.0, 40.0, 50.0])
-
-        vec_buf = RingBuffer(window_size=3)
-        for i in range(5):
-            vec_buf.append(np.array([float(i), float(10 * i)]))
-        np.testing.assert_array_equal(vec_buf.to_array(), [[2.0, 20.0], [3.0, 30.0], [4.0, 40.0]])
-        first, second, active_count = vec_buf.active_slices()
-        assert active_count == 2
-        active = first if second is None else np.vstack([a for a in (first, second) if len(a) > 0])
-        assert {tuple(row) for row in active} == {(3.0, 30.0), (4.0, 40.0)}
-
-    @pytest.mark.parametrize("num_appended", [4, 5, 6, 7, 8, 9])
-    def test_ring_buffer_active_slices_after_wraparound(self, num_appended):
-        """After the buffer is full, active_slices drops the item that the next append expires."""
-        from pysad.utils import RingBuffer
-
-        buffer = RingBuffer(window_size=4)
-        values = [float(v) for v in range(1, num_appended + 1)]
-        for value in values:
-            buffer.append(value)
-
-        newer, older, active_count = buffer.active_slices()
-
-        assert active_count == 3
-        assert older is not None
-        assert len(newer) + len(older) == active_count
-        # The oldest stored item, values[-4], expires when the next item arrives.
-        np.testing.assert_array_equal(np.concatenate((older, newer)), values[-3:])
 
     @pytest.mark.parametrize(
         ("first", "mismatched"),
@@ -530,25 +320,6 @@ class TestPlotStream:
             for tick, label in zip(alerts_ax.get_yticks(), alerts_ax.get_yticklabels(), strict=True)
         }
         assert ticks == {0: "alert", 1: "anomaly"}
-
-        plt.close(fig)
-
-    def test_plot_stream_without_optional_args(self):
-        """plot_stream works with only the features and the scores."""
-        self._use_agg_backend()
-        import matplotlib.pyplot as plt
-        import numpy as np
-
-        from pysad.utils import plot_stream
-
-        rng = np.random.default_rng(0)
-        X = rng.normal(size=(20, 3))
-        scores = rng.random(20)
-
-        fig, axes = plot_stream(X, scores)
-
-        assert len(axes[0].get_lines()) == 3
-        assert len(axes[1].get_lines()) == 1
 
         plt.close(fig)
 

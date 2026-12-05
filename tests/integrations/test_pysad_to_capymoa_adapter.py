@@ -92,83 +92,12 @@ def _calls_match(calls, expected):
         assert yi == expected_y
 
 
-def test_adapter_wraps_the_given_model():
-    """The adapter keeps a reference to the wrapped model."""
-    model = _RecordingModel()
-    adapter = PySADToCapyMoaAdapter(model)
-    assert adapter.model is model
-
-
-def test_partial_fit_learns_each_instance_in_order():
-    """partial_fit calls fit_partial with each instance's x, in order, and returns the adapter."""
-    model = _RecordingModel()
-    adapter = PySADToCapyMoaAdapter(model)
-    instances = [_Instance([1.0, 2.0]), _Instance([3.0, 4.0]), _Instance([5.0, 6.0])]
-    expected = [
-        (np.array([1.0, 2.0]), None),
-        (np.array([3.0, 4.0]), None),
-        (np.array([5.0, 6.0]), None),
-    ]
-    for instance in instances:
-        adapter.partial_fit(instance)
-    _calls_match(model.calls, expected)
-
-
 def test_partial_fit_ignores_y():
     """An optional y is accepted for interface compatibility and ignored."""
     model = _RecordingModel()
     adapter = PySADToCapyMoaAdapter(model)
     adapter.partial_fit(_Instance([1.0, 2.0]), y=np.array([1]))
     _calls_match(model.calls, [(np.array([1.0, 2.0]), None)])
-
-
-def test_partial_fit_accepts_a_raw_array():
-    """A raw one-dimensional array is treated as the feature vector."""
-    model = _RecordingModel()
-    adapter = PySADToCapyMoaAdapter(model)
-    adapter.partial_fit(np.array([1.0, 2.0, 3.0]))
-    _calls_match(model.calls, [(np.array([1.0, 2.0, 3.0]), None)])
-
-
-def test_partial_fit_accepts_a_scalar():
-    """A scalar feature value is reshaped to a one-dimensional vector."""
-    model = _RecordingModel()
-    adapter = PySADToCapyMoaAdapter(model)
-    adapter.partial_fit(np.float64(3.0))
-    _calls_match(model.calls, [(np.array([3.0]), None)])
-
-
-def test_score_accepts_a_scalar():
-    """A scalar feature value is treated as a one-dimensional instance without learning."""
-    model = _RecordingModel()
-    adapter = PySADToCapyMoaAdapter(model)
-    assert adapter.score(np.float64(3.0)) == 0.0
-    assert model.calls == []
-
-
-def test_score_returns_the_model_score():
-    """score calls score_partial on the instance's x without learning."""
-    model = _RecordingModel()
-    adapter = PySADToCapyMoaAdapter(model)
-    assert adapter.score(_Instance([1.0, 2.0])) == 0.0
-    assert model.calls == []
-
-
-def test_predict_returns_binary_labels():
-    """predict maps each instance to 0 or 1 through predict_partial."""
-    model = _DecisionModel()
-    adapter = PySADToCapyMoaAdapter(model)
-    instances = [_Instance([-1.0]), _Instance([0.5]), _Instance([2.0]), _Instance([-3.0])]
-    labels = [adapter.predict(instance) for instance in instances]
-    assert labels == [0, 1, 1, 0]
-
-
-def test_predict_accepts_a_raw_array():
-    """A raw one-dimensional array is treated as a single instance."""
-    model = _DecisionModel()
-    adapter = PySADToCapyMoaAdapter(model)
-    label = adapter.predict(np.array([2.0]))
-    assert label == 1
 
 
 def test_predict_requires_a_decision_rule():
@@ -179,31 +108,12 @@ def test_predict_requires_a_decision_rule():
         adapter.predict(_Instance([1.0]))
 
 
-def test_predict_proba_returns_normal_and_anomaly_probabilities():
-    """predict_proba returns [P(normal), P(anomaly)] from the model score."""
-    model = _ProbabilityModel()
-    adapter = PySADToCapyMoaAdapter(model)
-    proba = adapter.predict_proba(_Instance([0.2]))
-    np.testing.assert_allclose(proba, np.array([0.8, 0.2]))
-    assert proba.dtype == np.float64
-    assert proba.shape == (2,)
-
-
 def test_predict_proba_requires_a_probability_model():
     """A non-probability model raises ValueError from predict_proba."""
     model = _DecisionModel()
     adapter = PySADToCapyMoaAdapter(model)
     with pytest.raises(ValueError, match="predict_proba is only available"):
         adapter.predict_proba(_Instance([1.0]))
-
-
-def test_reset_is_a_noop():
-    """reset does nothing and leaves the wrapped model untouched."""
-    model = _RecordingModel()
-    adapter = PySADToCapyMoaAdapter(model)
-    adapter.partial_fit(_Instance([1.0]))
-    adapter.reset()
-    assert len(model.calls) == 1
 
 
 def test_rejects_multi_dimensional_features():

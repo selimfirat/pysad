@@ -232,7 +232,6 @@ jobs:
     # actionlint does not yet accept GitHub's $/... reusable workflow syntax.
     uses: ./.github/workflows/rust-wheels.yml # zizmor: ignore[self-repository]
     with:
-      ref: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
       build_wheels: true
 
   publish-rust:

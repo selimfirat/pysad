@@ -238,7 +238,8 @@ jobs:
   publish-rust:
     name: Publish Rust kernels to PyPI
     needs: build-rust
-    if: needs.build-rust.result == 'success'
+    # always() is needed because tag-release (an ancestor) is skipped on release and workflow_dispatch.
+    if: always() && needs.build-rust.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: read

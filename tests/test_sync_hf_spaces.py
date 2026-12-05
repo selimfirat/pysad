@@ -25,6 +25,10 @@ def test_stage_all_spaces_creates_complete_bundles(tmp_path: Path):
 
     space_manifest = json.loads((staged["space"] / "manifest.json").read_text(encoding="utf-8"))
     assert (staged["space"] / space_manifest["wheel"]).is_file()
+    sw_js = (staged["space"] / "sw.js").read_text(encoding="utf-8")
+    assert "__CACHE_VERSION__" not in sw_js
+    assert "pysad-space-v1" not in sw_js
+    assert Path(space_manifest["wheel"]).stem in sw_js
     assert (staged["space"] / "initial_snapshot.json").is_file()
     assert (staged["space"] / "data" / "arrhythmia.mat").is_file()
     lab_redirect = staged["space"] / "lab" / "index.html"

@@ -3793,7 +3793,7 @@
 
     async function loadManifestCatalog() {
       try {
-        const res = await fetch("./manifest.json");
+        const res = await fetch("./manifest.json", { cache: "no-cache" });
         if (!res.ok) return;
         const manifest = await res.json();
         if (!Array.isArray(manifest.detectors)) return;
@@ -4709,6 +4709,34 @@
       });
     }
 
+    async function ensureLatestServiceWorker() {
+      if (!("serviceWorker" in navigator)) return;
+      try {
+        const hadController = Boolean(navigator.serviceWorker.controller);
+        const reg = await navigator.serviceWorker.register("./sw.js", {
+          updateViaCache: "none",
+        });
+        if (!hadController) return;
+        const waitForTakeover = new Promise((resolve) => {
+          const timer = setTimeout(resolve, 2500);
+          navigator.serviceWorker.addEventListener(
+            "controllerchange",
+            () => {
+              clearTimeout(timer);
+              resolve();
+            },
+            { once: true }
+          );
+        });
+        await reg.update().catch(() => {});
+        if (reg.installing || reg.waiting) {
+          await waitForTakeover;
+        }
+      } catch {
+        // Service Worker is optional; offline support degrades gracefully.
+      }
+    }
+
     async function boot() {
       applyThemeMode(getThemeMode());
       window.matchMedia?.("(prefers-color-scheme: dark)")?.addEventListener?.("change", () => {
@@ -4755,6 +4783,8 @@
       applyUrlParams(urlParams);
       const nbPathParam = new URLSearchParams(window.location.search).get("path");
       if (nbPathParam) activeNotebookPath = nbPathParam;
+
+      await ensureLatestServiceWorker();
 
       const route = resolveInitialRoute();
       activateTopTab(route.topTab, false, route.subtab);
@@ -4947,14 +4977,6 @@
         });
       } catch (err) {
         $("kpiStrip").innerHTML = `<div class="panel error-banner">Failed to load benchmark data: ${escapeHtml(err.message)}</div>`;
-      }
-
-      if ("serviceWorker" in navigator) {
-        try {
-          await navigator.serviceWorker.register("./sw.js");
-        } catch {
-          // Service Worker is optional; offline support degrades gracefully.
-        }
       }
     }
 

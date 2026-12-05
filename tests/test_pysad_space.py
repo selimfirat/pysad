@@ -352,8 +352,9 @@ def test_unified_space_bundle_metadata_and_no_stale_links():
 
 
 def test_service_worker_caches_essential_assets():
-    """Service Worker precaches the assets needed for offline playback."""
+    """Service Worker precaches core assets, takes control quickly, and avoids stale manifests."""
     sw_js = (SPACE_DIR / "sw.js").read_text(encoding="utf-8")
+    worker_js = (SPACE_DIR / "worker.js").read_text(encoding="utf-8")
     assert "PRECACHE_URLs" in sw_js
     assert "./benchmark_data.json" in sw_js
     assert "./worker.js" in sw_js
@@ -364,6 +365,10 @@ def test_service_worker_caches_essential_assets():
     assert "caches.open" in sw_js
     assert "cache.addAll" in sw_js
     assert "fetch" in sw_js
+    assert "skipWaiting" in sw_js
+    assert "clients.claim" in sw_js
+    assert ".whl" in sw_js
+    assert "no-store" in worker_js
     assert any(
         urlparse(url).hostname == "cdn.jsdelivr.net"
         for url in re.findall(r'"(https://[^"]+)"', sw_js)

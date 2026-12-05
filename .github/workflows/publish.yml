@@ -1,6 +1,7 @@
 name: Publish
 
 on:
+  workflow_dispatch:
   release:
     types:
       - published
@@ -226,7 +227,7 @@ jobs:
   build-rust:
     name: Build Rust kernels
     needs: tag-release
-    if: always() && (github.event_name == 'release' || needs.tag-release.result == 'success')
+    if: always() && (github.event_name == 'release' || github.event_name == 'workflow_dispatch' || needs.tag-release.result == 'success')
     permissions:
       contents: read
     # actionlint does not yet accept GitHub's $/... reusable workflow syntax.

@@ -1,0 +1,126 @@
+use crate::core::error::KernelResult;
+
+#[cfg(feature = "python")]
+use numpy::{IntoPyArray, PyArray1, PyReadonlyArray2};
+#[cfg(feature = "python")]
+use pyo3::prelude::*;
+
+
+/// Common trait implemented by all stateful streaming anomaly detectors.
+pub trait StreamingDetector: Send + Sync {
+    fn fit_partial(&mut self, x: &[f64]) -> KernelResult<()>;
+    fn score_partial(&self, x: &[f64]) -> KernelResult<f64>;
+
+    fn fit_score_partial(&mut self, x: &[f64]) -> KernelResult<f64> {
+        let score = self.score_partial(x)?;
+        self.fit_partial(x)?;
+        Ok(score)
+    }
+
+    fn fit_batch(&mut self, x: &[f64], n: usize, d: usize) -> KernelResult<()> {
+        for i in 0..n {
+            self.fit_partial(&x[i * d..(i + 1) * d])?;
+        }
+        Ok(())
+    }
+
+    fn score_batch(&self, x: &[f64], n: usize, d: usize, out: &mut [f64]) -> KernelResult<()> {
+        for i in 0..n {
+            out[i] = self.score_partial(&x[i * d..(i + 1) * d])?;
+        }
+        Ok(())
+    }
+
+    fn fit_score_batch(
+        &mut self,
+        x: &[f64],
+        n: usize,
+        d: usize,
+        out: &mut [f64],
+    ) -> KernelResult<()> {
+        for i in 0..n {
+            out[i] = self.fit_score_partial(&x[i * d..(i + 1) * d])?;
+        }
+        Ok(())
+    }
+
+    fn fit_score_batch_f32(
+        &mut self,
+        x: &[f32],
+        n: usize,
+        d: usize,
+        out: &mut [f64],
+    ) -> KernelResult<()> {
+        const CHUNK: usize = 64;
+        let mut buf = vec![0.0f64; CHUNK.min(n.max(1)) * d];
+        let mut pos = 0usize;
+        while pos < n {
+            let take = (n - pos).min(CHUNK);
+            let slice_f32 = &x[pos * d..(pos + take) * d];
+            let slice_f64 = &mut buf[..take * d];
+            for (dst, &src) in slice_f64.iter_mut().zip(slice_f32.iter()) {
+                *dst = src as f64;
+            }
+            self.fit_score_batch(slice_f64, take, d, &mut out[pos..pos + take])?;
+            pos += take;
+        }
+        Ok(())
+    }
+
+    fn score_batch_f32(&self, x: &[f32], n: usize, d: usize, out: &mut [f64]) -> KernelResult<()> {
+        const CHUNK: usize = 64;
+        let mut buf = vec![0.0f64; CHUNK.min(n.max(1)) * d];
+        let mut pos = 0usize;
+        while pos < n {
+            let take = (n - pos).min(CHUNK);
+            let slice_f32 = &x[pos * d..(pos + take) * d];
+            let slice_f64 = &mut buf[..take * d];
+            for (dst, &src) in slice_f64.iter_mut().zip(slice_f32.iter()) {
+                *dst = src as f64;
+            }
+            self.score_batch(slice_f64, take, d, &mut out[pos..pos + take])?;
+            pos += take;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(feature = "python")]
+pub fn py_fit_score_batch_f32<'py, D: StreamingDetector>(
+    det: &mut D,
+    py: Python<'py>,
+    x: PyReadonlyArray2<'_, f32>,
+) -> PyResult<Bound<'py, PyArray1<f64>>> {
+    let arr = x.as_array();
+    let (n, d) = arr.dim();
+    let owned;
+    let slice = if let Some(s) = arr.as_slice() {
+        s
+    } else {
+        owned = arr.iter().copied().collect::<Vec<f32>>();
+        &owned
+    };
+    let mut out = vec![0.0f64; n];
+    py.detach(|| det.fit_score_batch_f32(slice, n, d, &mut out))?;
+    Ok(out.into_pyarray(py))
+}
+
+#[cfg(feature = "python")]
+pub fn py_score_batch_f32<'py, D: StreamingDetector>(
+    det: &D,
+    py: Python<'py>,
+    x: PyReadonlyArray2<'_, f32>,
+) -> PyResult<Bound<'py, PyArray1<f64>>> {
+    let arr = x.as_array();
+    let (n, d) = arr.dim();
+    let owned;
+    let slice = if let Some(s) = arr.as_slice() {
+        s
+    } else {
+        owned = arr.iter().copied().collect::<Vec<f32>>();
+        &owned
+    };
+    let mut out = vec![0.0f64; n];
+    py.detach(|| det.score_batch_f32(slice, n, d, &mut out))?;
+    Ok(out.into_pyarray(py))
+}

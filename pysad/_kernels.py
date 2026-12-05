@@ -3,46 +3,48 @@
 from __future__ import annotations
 
 import importlib
-from collections.abc import Callable
-from types import ModuleType
-from typing import cast
+from typing import TYPE_CHECKING, Any, cast
 
-import numpy as np
-from numpy.typing import NDArray
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from types import ModuleType
 
-HalfSpaceTreesPathFn = Callable[
-    [NDArray[np.float64], NDArray[np.uint16], NDArray[np.float64], int],
-    NDArray[np.int64],
-]
-RRCFRouteToLeafFn = Callable[
-    [
+    import numpy as np
+    from numpy.typing import NDArray
+
+    HalfSpaceTreesPathFn = Callable[
+        [NDArray[np.float64], NDArray[np.uint16], NDArray[np.float64], int],
+        NDArray[np.int64],
+    ]
+    RRCFRouteToLeafFn = Callable[
+        [
+            NDArray[np.float64],
+            NDArray[np.int32],
+            NDArray[np.int32],
+            NDArray[np.float64],
+            NDArray[np.int32],
+            NDArray[np.int32],
+        ],
+        NDArray[np.int32],
+    ]
+    RRCFCodispSumFn = Callable[
+        [
+            NDArray[np.int32],
+            NDArray[np.int32],
+            NDArray[np.int32],
+            NDArray[np.int32],
+            NDArray[np.int32],
+        ],
+        float,
+    ]
+    LODADensitiesFn = Callable[
+        [NDArray[np.float64], NDArray[np.float64], NDArray[np.float64], int],
         NDArray[np.float64],
-        NDArray[np.int32],
-        NDArray[np.int32],
+    ]
+    StreamKMLloydFn = Callable[
+        [NDArray[np.float64], NDArray[np.float64], NDArray[np.float64], int],
         NDArray[np.float64],
-        NDArray[np.int32],
-        NDArray[np.int32],
-    ],
-    NDArray[np.int32],
-]
-RRCFCodispSumFn = Callable[
-    [
-        NDArray[np.int32],
-        NDArray[np.int32],
-        NDArray[np.int32],
-        NDArray[np.int32],
-        NDArray[np.int32],
-    ],
-    float,
-]
-LODADensitiesFn = Callable[
-    [NDArray[np.float64], NDArray[np.float64], NDArray[np.float64], int],
-    NDArray[np.float64],
-]
-StreamKMLloydFn = Callable[
-    [NDArray[np.float64], NDArray[np.float64], NDArray[np.float64], int],
-    NDArray[np.float64],
-]
+    ]
 
 
 def _load_module() -> ModuleType | None:
@@ -52,7 +54,7 @@ def _load_module() -> ModuleType | None:
         return None
 
 
-def _load_kernel(module: ModuleType | None, name: str) -> object | None:
+def _load_kernel(module: "ModuleType | None", name: str) -> object | None:
     if module is None:
         return None
     return getattr(module, name, None)
@@ -61,22 +63,152 @@ def _load_kernel(module: ModuleType | None, name: str) -> object | None:
 _mod = _load_module()
 
 half_space_trees_path = cast(
-    HalfSpaceTreesPathFn | None,
+    "HalfSpaceTreesPathFn | None",
     _load_kernel(_mod, "half_space_trees_path"),
 )
 rrcf_route_to_leaf = cast(
-    RRCFRouteToLeafFn | None,
+    "RRCFRouteToLeafFn | None",
     _load_kernel(_mod, "rrcf_route_to_leaf"),
 )
 rrcf_codisp_sum = cast(
-    RRCFCodispSumFn | None,
+    "RRCFCodispSumFn | None",
     _load_kernel(_mod, "rrcf_codisp_sum"),
 )
 loda_neg_log_densities = cast(
-    LODADensitiesFn | None,
+    "LODADensitiesFn | None",
     _load_kernel(_mod, "loda_neg_log_densities"),
 )
 streamkm_lloyd = cast(
-    StreamKMLloydFn | None,
+    "StreamKMLloydFn | None",
     _load_kernel(_mod, "streamkm_lloyd"),
 )
+
+_ORIG_HALF_SPACE_TREES_PATH = half_space_trees_path
+_ORIG_RRCF_ROUTE_TO_LEAF = rrcf_route_to_leaf
+_ORIG_RRCF_CODISP_SUM = rrcf_codisp_sum
+_ORIG_LODA_NEG_LOG_DENSITIES = loda_neg_log_densities
+_ORIG_STREAMKM_LLOYD = streamkm_lloyd
+
+# Stateful Rust engine classes (version 0.2.0+)
+LodaEngine: Any = None
+HalfSpaceTreesEngine: Any = None
+RrcfEngine: Any = None
+StreamKmPlusPlusEngine: Any = None
+ExactStormEngine: Any = None
+PewmaEngine: Any = None
+MadEngine: Any = None
+SadEngine: Any = None
+KnnCadEngine: Any = None
+RsHashEngine: Any = None
+XStreamEngine: Any = None
+OnlineIsolationForestEngine: Any = None
+DampEngine: Any = None
+SandEngine: Any = None
+ExposeEngine: Any = None
+SdoStreamEngine: Any = None
+LoopEngine: Any = None
+TedaEngine: Any = None
+MStreamEngine: Any = None
+IncrementalLofEngine: Any = None
+OnlineOcsvmEngine: Any = None
+MidasEngine: Any = None
+FluxEvEngine: Any = None
+DenStreamEngine: Any = None
+KitNetEngine: Any = None
+AbsadEngine: Any = None
+DilofEngine: Any = None
+MilofEngine: Any = None
+ConformalEngine: Any = None
+DrainEngine: Any = None
+OneShotStlEngine: Any = None
+AveragePostprocessorEngine: Any = None
+MaxPostprocessorEngine: Any = None
+ZScorePostprocessorEngine: Any = None
+StandardScalerEngine: Any = None
+AdwinEngine: Any = None
+DdmEngine: Any = None
+EddmEngine: Any = None
+PageHinkleyEngine: Any = None
+TimeDecayedAurocEngine: Any = None
+WindowedAurocEngine: Any = None
+
+fused_pipeline_fit_score: Any = None
+fused_pipeline_score: Any = None
+run_multi_stream_fit_score: Any = None
+fused_ensemble_fit_score_batch: Any = None
+fused_ensemble_score_batch: Any = None
+fused_drift_adaptive_run_segment: Any = None
+
+import contextlib as _contextlib  # noqa: E402
+import os as _os  # noqa: E402
+from collections.abc import Iterator as _Iterator  # noqa: E402
+
+_VALID_BACKENDS = ("auto", "rust", "python", "verify")
+_init_backend = _os.environ.get("PYSAD_BACKEND", "auto").strip().lower()
+_BACKEND: str = _init_backend if _init_backend in _VALID_BACKENDS else "auto"
+
+
+def get_backend() -> str:
+    """Return the active execution backend mode (``'auto'``, ``'rust'``, ``'python'``, or ``'verify'``)."""
+    return _BACKEND
+
+
+def set_backend(mode: str) -> None:
+    """Set the active execution backend mode across PySAD components."""
+    global _BACKEND
+    if mode not in _VALID_BACKENDS:
+        raise ValueError(f"backend must be one of {_VALID_BACKENDS}, got {mode!r}.")
+    if mode == "rust" and _mod is None:
+        raise RuntimeError("Cannot select 'rust' backend because pysad_kernels is not installed.")
+    _BACKEND = mode
+
+
+@_contextlib.contextmanager
+def use_backend(mode: str) -> _Iterator[None]:
+    """Context manager that temporarily switches the active PySAD backend."""
+    prev = get_backend()
+    set_backend(mode)
+    try:
+        yield
+    finally:
+        set_backend(prev)
+
+
+def should_use_rust(use_rust: bool | None = None, engine_cls: Any = None) -> bool:
+    """Decide whether a model or transform should execute with a Rust engine."""
+    if use_rust is False:
+        return False
+    mode = _BACKEND
+    if mode == "python":
+        return False
+    if mode == "rust":
+        if engine_cls is None:
+            raise RuntimeError("Rust backend requested, but the native engine is unavailable.")
+        return True
+    return engine_cls is not None
+
+
+def is_verify_mode() -> bool:
+    """Return True when dual Rust-vs-Python runtime verification is enabled."""
+    return _BACKEND == "verify"
+
+
+def seed_from_random_state(random_state: Any) -> int:
+    """Derive a deterministic u32 seed from ``int``, ``RandomState``, or global NumPy RNG."""
+    import numpy as _np
+
+    if random_state is None:
+        return int(_np.random.randint(0, 0x7FFF_FFFF))
+    if isinstance(random_state, (int, _np.integer)):
+        return int(random_state) & 0xFFFF_FFFF
+    if isinstance(random_state, _np.random.RandomState):
+        return int(random_state.randint(0, 0x7FFF_FFFF))
+    return int(_np.random.randint(0, 0x7FFF_FFFF))
+
+
+def mt_state_from_random_state(random_state: Any) -> tuple[list[int], int, int, float]:
+    """Snapshot NumPy MT19937 ``(keys, pos, has_gauss, gauss)`` without advancing the RNG."""
+    from sklearn.utils import check_random_state
+
+    st = check_random_state(random_state).get_state()
+    return [int(w) for w in st[1].tolist()], int(st[2]), int(st[3]), float(st[4])

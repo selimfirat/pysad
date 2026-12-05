@@ -2,6 +2,18 @@
 importScripts("https://cdn.jsdelivr.net/pyodide/v0.27.5/full/pyodide.js");
 let pyodide;
 const loadedDatasets = new Set();
+async function fetchWheel(manifest) {
+  let response = await fetch(`./${manifest.wheel}`);
+  if (!response.ok) {
+    const manifestRes = await fetch(`./manifest.json?v=${Date.now()}`, { cache: "no-store" });
+    const freshManifest = manifestRes.ok ? await manifestRes.json() : null;
+    if (freshManifest?.wheel && freshManifest.wheel !== manifest.wheel) {
+      response = await fetch(`./${freshManifest.wheel}`);
+    }
+  }
+  if (!response.ok) throw new Error(`Failed to fetch PySAD wheel (${response.status})`);
+  return response;
+}
 async function initialize() {
   const [py, engineCode, sharedEngineCode, manifest] = await Promise.all([
     loadPyodide({
@@ -16,12 +28,11 @@ async function initialize() {
       if (!r.ok) throw new Error(`Failed to fetch shared/engine.py (${r.status})`);
       return r.text();
     }),
-    fetch("./manifest.json").then(r => r.ok ? r.json() : null),
+    fetch("./manifest.json", { cache: "no-cache" }).then(r => r.ok ? r.json() : null),
   ]);
   pyodide = py;
   if (manifest?.wheel) {
-    const response = await fetch(`./${manifest.wheel}`);
-    if (!response.ok) throw new Error(`Failed to fetch PySAD wheel (${response.status})`);
+    const response = await fetchWheel(manifest);
     py.unpackArchive(await response.arrayBuffer(), "zip", {extractDir: "/home/pyodide"});
   } else {
     await py.loadPackage("micropip");

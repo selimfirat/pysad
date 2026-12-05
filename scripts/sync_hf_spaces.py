@@ -113,7 +113,7 @@ def stage_space(stage_dir: Path, wheel_path: Path, *, skip_jupyterlite: bool = F
     out = stage_dir / "space"
     out.mkdir(parents=True, exist_ok=True)
     src = REPO_ROOT / "spaces" / "pysad_space"
-    for filename in (_INDEX_HTML, "worker.js", "engine.py", "sw.js", _README_MD):
+    for filename in (_INDEX_HTML, "worker.js", "engine.py", _README_MD):
         shutil.copy2(src / filename, out / filename)
     shared_dest = out / "shared"
     shared_dest.mkdir(parents=True, exist_ok=True)
@@ -137,6 +137,24 @@ def stage_space(stage_dir: Path, wheel_path: Path, *, skip_jupyterlite: bool = F
     )
     (out / "initial_snapshot.json").write_text(
         space_engine.build_initial_snapshot_json(),
+        encoding="utf-8",
+    )
+
+    sw_template = (src / "sw.js").read_text(encoding="utf-8")
+    if "__CACHE_VERSION__" not in sw_template:
+        raise RuntimeError("Missing __CACHE_VERSION__ placeholder in spaces/pysad_space/sw.js")
+    hasher = hashlib.sha256()
+    for asset_path in (
+        out / wheel_path.name,
+        out / "manifest.json",
+        out / "worker.js",
+        out / "engine.py",
+        out / "shared" / "engine.py",
+    ):
+        hasher.update(asset_path.read_bytes())
+    cache_version = f"{wheel_path.stem}-{hasher.hexdigest()[:8]}"
+    (out / "sw.js").write_text(
+        sw_template.replace("__CACHE_VERSION__", cache_version),
         encoding="utf-8",
     )
 

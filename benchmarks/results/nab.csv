@@ -33,7 +33,7 @@ FRAHST,58,0.0,0.0,0.0,0.0
 GNGA,58,43.1,31.62,48.98,32.71
 HalfSpaceTrees,58,43.74,31.0,51.24,31.99
 IDKS,58,0.44,0.39,0.72,3.57
-IForestASD,58,18.16,5.81,30.06,12.75
+IForestASD,58,22.38,5.7,33.6,15.62
 IncrementalLOF,58,19.82,9.96,31.64,42.13
 Inqmad,58,30.21,18.07,38.53,14.34
 KELOS,58,17.39,1.89,24.53,3.99
@@ -55,6 +55,7 @@ RSHash,58,37.39,26.93,47.11,32.75
 SDOstream,58,45.29,32.49,52.76,31.33
 SmartSifter,58,44.71,32.88,52.05,45.12
 STARE,58,10.38,3.43,15.26,18.06
+StreamingRHF,58,10.03,1.36,24.94,12.66
 StreamKMPlusPlus,58,52.87,45.95,58.73,60.58
 TEDA,58,46.56,36.47,53.6,50.1
 ThreshLEAP,58,12.4,7.2,19.04,20.72
@@ -76,7 +77,7 @@ FRAHST+shingles,58,11.26,8.83,14.11,7.62
 GNGA+shingles,58,40.61,33.69,44.89,30.84
 HalfSpaceTrees+shingles,58,29.18,18.69,36.04,21.4
 IDKS+shingles,58,0.29,0.1,0.48,4.5
-IForestASD+shingles,58,23.87,11.19,30.96,13.73
+IForestASD+shingles,58,22.17,8.93,31.33,10.05
 IncrementalLOF+shingles,58,18.72,13.35,22.72,17.81
 Inqmad+shingles,58,4.12,1.45,6.28,24.46
 KELOS+shingles,58,0.0,0.0,0.13,2.08
@@ -98,6 +99,7 @@ RSHash+shingles,58,33.98,24.6,39.61,30.29
 SDOstream+shingles,58,38.33,29.53,43.93,36.08
 SmartSifter+shingles,58,26.23,13.49,32.79,18.44
 STARE+shingles,58,14.11,8.06,17.73,22.16
+StreamingRHF+shingles,58,25.07,12.23,32.23,23.4
 StreamKMPlusPlus+shingles,58,39.8,30.86,44.78,29.34
 TEDA+shingles,58,34.16,27.1,38.9,27.19
 ThreshLEAP+shingles,58,1.05,0.8,6.56,5.13

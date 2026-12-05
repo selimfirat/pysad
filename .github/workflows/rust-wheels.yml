@@ -1,14 +1,24 @@
 name: Rust Wheels
 
 on:
+  # publish.yml creates GitHub releases with GITHUB_TOKEN, which does not trigger
+  # `on: release`. Use workflow_dispatch with publish=true alongside manual releases.
   workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish built wheels and sdist to PyPI"
+        type: boolean
+        default: false
   pull_request:
     paths:
       - "rust/**"
       - "pysad/_kernels.py"
+      - "pysad/models/half_space_trees.py"
       - "pysad/models/loda.py"
+      - "pysad/models/robust_random_cut_forest.py"
       - "pysad/models/stream_km_plusplus.py"
       - "tests/test_loda_streamkm_kernels.py"
+      - "tests/test_rust_kernels.py"
       - ".github/workflows/rust-wheels.yml"
   release:
     types: [published]
@@ -45,7 +55,9 @@ jobs:
           uvx check-wheel-contents==0.6.3 rust/target/wheels/*.whl
           uv pip install --system rust/target/wheels/*.whl
       - name: Run kernel and detector tests
-        run: python -m pytest -q tests/test_loda_streamkm_kernels.py tests/test_rust_kernels.py tests/models/test_loda.py tests/models/test_stream_km_plusplus.py
+        run: |
+          python -m pytest -q tests/test_loda_streamkm_kernels.py tests/test_rust_kernels.py
+          python -m pytest -q tests/models/test_models.py -k "LODA or StreamKMPlusPlus or HalfSpaceTrees or RobustRandomCutForest"
 
   verify-wheel-import:
     name: Verify wheel import in a clean environment
@@ -116,11 +128,28 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
 
   build-wheels:
-    name: Build wheels with cibuildwheel
+    name: Build wheels (${{ matrix.name }})
     if: github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-x86_64
+            os: ubuntu-latest
+            target: x86_64
+            manylinux: "2014"
+          - name: macos-universal2
+            os: macos-latest
+            target: universal2-apple-darwin
+            manylinux: ""
+          - name: windows-x64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            manylinux: ""
+    runs-on: ${{ matrix.os }}
     steps:
       - name: Harden Runner
+        if: matrix.os == 'ubuntu-latest'
         uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: audit
@@ -133,35 +162,35 @@ jobs:
       - name: Set up uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
 
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-
-      - name: Build wheels with cibuildwheel
-        uses: pypa/cibuildwheel@f9b966cfadf4109556cadc5bb39ddb72d0ce664e # v4.3.5
-        env:
-          CIBW_BUILD: cp311-*
-          CIBW_SKIP: "*-win32 *-musllinux_*"
-          CIBW_ARCHS: "auto"
-          CIBW_BEFORE_ALL: "rustup default stable && rustup target add x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu x86_64-pc-windows-msvc aarch64-pc-windows-msvc x86_64-apple-darwin aarch64-apple-darwin"
-          CIBW_ENVIRONMENT: "CARGO_NET_GIT_FETCH_WITH_CLI=true"
-          CIBW_PROJECT_DIR: "rust"
-          CIBW_MACOS_DEFAULT_ARCH: "universal2"
+      - name: Build wheel
+        uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
+        with:
+          working-directory: rust
+          target: ${{ matrix.target }}
+          args: --release --locked --out dist
+          manylinux: ${{ matrix.manylinux }}
 
       - name: Audit built wheels
+        shell: bash
         run: |
-          uvx abi3audit==0.0.26 --strict rust/target/wheels/*.whl
-          uvx check-wheel-contents==0.6.3 rust/target/wheels/*.whl
+          uvx abi3audit==0.0.26 --strict rust/dist/*.whl
+          uvx check-wheel-contents==0.6.3 rust/dist/*.whl
+
+      - name: Build source distribution
+        if: matrix.name == 'linux-x86_64'
+        shell: bash
+        run: uvx maturin==1.8.0 sdist --manifest-path rust/Cargo.toml --out rust/dist
 
       - name: Upload wheels
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: rust-wheels
-          path: rust/target/wheels/*.whl
+          name: rust-wheels-${{ matrix.name }}
+          path: rust/dist/*
 
   publish-rust:
     name: Publish Rust wheels to PyPI
-    needs: [build-wheels, rust-audit]
-    if: github.event_name == 'release'
+    needs: [test-kernels, verify-wheel-import, build-wheels, rust-audit]
+    if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.publish == true)
     runs-on: ubuntu-latest
     permissions:
       id-token: write
@@ -176,7 +205,8 @@ jobs:
       - name: Download wheel artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: rust-wheels
+          pattern: rust-wheels-*
+          merge-multiple: true
           path: dist/
 
       - name: Show downloaded wheels
@@ -194,12 +224,12 @@ jobs:
       - name: Attest build provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: dist/*.whl
+          subject-path: dist/*
 
       - name: Attest SBOM
         uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
         with:
-          subject-path: dist/*.whl
+          subject-path: dist/*
           sbom-path: sbom.cdx.json
 
       - name: Publish Rust package to PyPI

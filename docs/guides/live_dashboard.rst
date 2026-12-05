@@ -6,7 +6,7 @@ View the live dashboard
 
 The ``pysad-live`` command starts a terminal dashboard by default. Add ``--web`` to open a web dashboard in your browser instead. The dashboard shows each feature, the anomaly score, the calibrated score, a conformal ribbon, and recent alerts. It updates as points arrive.
 
-The web server uses the Python standard library only. It pushes updates to the browser with Server-Sent Events. No extra package is needed. For a multi-user FastAPI SSE deployment or hosted Space, use the ``/live`` route in the `PySAD Studio Space <https://huggingface.co/spaces/selimfirat/pysad-studio>`_ built from ``spaces/studio/`` in the `PySAD repository <https://github.com/selimfirat/pysad>`_.
+The web server uses the Python standard library only. It pushes updates to the browser with Server-Sent Events. No extra package is needed. For a multi-user FastAPI SSE deployment or self-hosted Hugging Face Space, deploy the ``/live`` route from `spaces/studio/ <https://github.com/selimfirat/pysad/tree/master/spaces/studio>`_ in the PySAD repository.
 
 Run the dashboard
 -----------------

@@ -33,6 +33,16 @@ class AnomalyLikelihoodProbabilityCalibrator(BasePostprocessor):
     Raises:
         TypeError: If ``score`` is not convertible to float.
         ValueError: If window_size is less than num_estimation_samples.
+
+    Examples:
+        >>> from pysad.transform.probability_calibration import (
+        ...     AnomalyLikelihoodProbabilityCalibrator,
+        ... )
+        >>> cal = AnomalyLikelihoodProbabilityCalibrator(
+        ...     learning_period=2, num_estimation_samples=2, window_size=4, short_window_size=2
+        ... )
+        >>> [round(float(cal.fit_transform_partial(x)), 4) for x in [0.1, 0.1, 0.1, 0.1, 0.9]]
+        [0.5, 0.5, 0.5, 0.5, 1.0]
     """
 
     _output_kind: ClassVar[Literal["score", "probability", "decision"]] = "probability"

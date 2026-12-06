@@ -67,8 +67,19 @@ def _to_int_decision(label: int | bool | np.integer[Any] | NDArray[Any]) -> int:
 
 def _has_nan(X: Any) -> bool:
     """Returns whether `X` is a floating or complex value/array containing NaN."""
+    t = type(X)
+    if t is float:
+        return X != X
+    if t is int:
+        return False
     if isinstance(X, np.ndarray):
-        return X.dtype.kind in "fc" and bool(np.isnan(X).any())
+        kind = X.dtype.kind
+        if kind not in "fc":
+            return False
+        if X.size == 1 and kind == "f":
+            v = X.item()
+            return bool(v != v)
+        return bool(np.isnan(X).any())
     x = np.asarray(X)
     return x.dtype.kind in "fc" and bool(np.isnan(x).any())
 
@@ -357,6 +368,9 @@ class BaseModel(ABC):
         Returns:
             object: The model itself.
         """
+        from pysad.core._arrow import maybe_arrow_to_numpy
+
+        X = maybe_arrow_to_numpy(X)
         if _clean_numeric_batch(X):
             if y is not None and len(X) != len(y):
                 raise ValueError(_LENGTH_MISMATCH_ERROR)
@@ -386,6 +400,9 @@ class BaseModel(ABC):
         Returns:
             np.float64 array of shape (num_instances,): The anomalousness scores of the instances in order.
         """
+        from pysad.core._arrow import maybe_arrow_to_numpy
+
+        X = maybe_arrow_to_numpy(X)
         if _clean_numeric_batch(X):
             y_pred = np.empty(len(X), dtype=np.float64)
             score_fn = MethodType(type(self)._raw_score_partial, self)
@@ -412,6 +429,9 @@ class BaseModel(ABC):
         Returns:
             np.float64 array of shape (num_instances,): The anomalousness scores of the instances in order.
         """
+        from pysad.core._arrow import maybe_arrow_to_numpy
+
+        X = maybe_arrow_to_numpy(X)
         if not _clean_numeric_batch(X):
             return np.array(
                 [_to_float_score(self.fit_score_partial(xi, yi)) for xi, yi in _iterate(X, y)],
@@ -434,6 +454,13 @@ class BaseModel(ABC):
 
         _run_combined_fit_score(MethodType(cls._raw_fit_score_partial, self), X, y, y_pred)
         return y_pred
+
+    def fit_score_stream(self, chunks: Any) -> Any:
+        """Yield anomaly score arrays across a stream of NumPy, Arrow, or Polars chunks."""
+        from pysad.core._arrow import iter_arrow_or_numpy_chunks
+
+        for chunk in iter_arrow_or_numpy_chunks(chunks):
+            yield self.fit_score(chunk)
 
     def predict_partial(self, X: NDArray[Any]) -> int:
         """Predicts a binary anomaly label for one instance without learning.

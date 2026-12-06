@@ -13,6 +13,7 @@ from pysad.version import __version__
 from .terminal import (
     TerminalConfig,
     TerminalDashboard,
+    available_calibrators,
     available_detectors,
     calibrator_window_kwargs,
     compute_conformal_bounds,
@@ -32,9 +33,10 @@ def build_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
-  # Inspect the installed version and supported detectors
+  # Inspect the installed version, supported detectors, and calibrators
   pysad-live --version
   pysad-live --list-detectors
+  pysad-live --list-calibrators
 
   # Run with synthetic data, LODA detector, and conformal calibration
   pysad-live --source synthetic --detector loda --calibrator conformal
@@ -60,6 +62,11 @@ Examples:
         "--list-detectors",
         action="store_true",
         help="List supported detector names and exit",
+    )
+    parser.add_argument(
+        "--list-calibrators",
+        action="store_true",
+        help="List supported calibrator names and exit",
     )
 
     # Data source options
@@ -469,6 +476,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.list_detectors:
         print("\n".join(available_detectors()))
+        return 0
+    if args.list_calibrators:
+        print("\n".join(available_calibrators()))
         return 0
     if args.json_output:
         return run_json_output(args)

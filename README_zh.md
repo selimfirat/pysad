@@ -444,11 +444,11 @@ PySAD 采用逐点预评估（使用默认参数与随机种子 0，在学习每
 pysad-live --source synthetic --detector loda --calibrator conformal
 ```
 
-添加 `--web` 可在浏览器中打开仪表盘，或通过 `--source data.csv` 为自己的 CSV 文件打分。所有参数请参阅[实时仪表盘指南](https://pysad.readthedocs.io/en/latest/guides/live_dashboard.html)与 [CLI 参考](https://pysad.readthedocs.io/en/latest/api/live.html)。
+添加 `--web` 可在浏览器中打开仪表盘，或通过 `--source data.csv` 为自己的 CSV 文件打分。所有参数请参阅[实时仪表盘指南](https://pysad.readthedocs.io/en/stable/guides/live_dashboard.html)与 [CLI 参考](https://pysad.readthedocs.io/en/stable/api/live.html)。
 
 ### MCP 服务器
 
-- [`pysad.mcp`](https://pysad.readthedocs.io/en/latest/guides/mcp.html) 通过 Model Context Protocol (MCP) 暴露检测器、漂移检测器与特征归因功能。安装 `pysad[mcp]` 后运行 `pysad-mcp` 即可连接 MCP 客户端。服务端会自动从 `pysad.models.__all__` 与 `pysad.statistics.__all__` 发现组件，工具名称为 `pysad_<lowercase_name>`，并附带构造参数与默认值的元数据。
+- [`pysad.mcp`](https://pysad.readthedocs.io/en/stable/guides/mcp.html) 通过 Model Context Protocol (MCP) 暴露检测器、漂移检测器与特征归因功能。安装 `pysad[mcp]` 后运行 `pysad-mcp` 即可连接 MCP 客户端。服务端会自动从 `pysad.models.__all__` 与 `pysad.statistics.__all__` 发现组件，工具名称为 `pysad_<lowercase_name>`，并附带构造参数与默认值的元数据。
 
 ### 可选 PyO3 内核
 
@@ -470,14 +470,14 @@ pip install "pysad[kernels]"
 
 可借助以下指南将现有工作流迁移到 PySAD：
 
-- [Azure AI Anomaly Detector and Metrics Advisor](https://pysad.readthedocs.io/en/latest/guides/migrate_azure.html)
-- [AWS Lookout for Equipment and Kinesis RCF](https://pysad.readthedocs.io/en/latest/guides/migrate_aws.html)
-- [Darts](https://pysad.readthedocs.io/en/latest/guides/migrate_darts.html)
-- [Salesforce Merlion](https://pysad.readthedocs.io/en/latest/guides/migrate_merlion.html)
-- [Alibi Detect](https://pysad.readthedocs.io/en/latest/guides/migrate_alibi_detect.html)
-- [ADTK](https://pysad.readthedocs.io/en/latest/guides/migrate_adtk.html)
-- [StatsForecast and Nixtla](https://pysad.readthedocs.io/en/latest/guides/migrate_statsforecast.html)
-- [River](https://pysad.readthedocs.io/en/latest/guides/migrate_river.html)
+- [Azure AI Anomaly Detector and Metrics Advisor](https://pysad.readthedocs.io/en/stable/guides/migrate_azure.html)
+- [AWS Lookout for Equipment and Kinesis RCF](https://pysad.readthedocs.io/en/stable/guides/migrate_aws.html)
+- [Darts](https://pysad.readthedocs.io/en/stable/guides/migrate_darts.html)
+- [Salesforce Merlion](https://pysad.readthedocs.io/en/stable/guides/migrate_merlion.html)
+- [Alibi Detect](https://pysad.readthedocs.io/en/stable/guides/migrate_alibi_detect.html)
+- [ADTK](https://pysad.readthedocs.io/en/stable/guides/migrate_adtk.html)
+- [StatsForecast and Nixtla](https://pysad.readthedocs.io/en/stable/guides/migrate_statsforecast.html)
+- [River](https://pysad.readthedocs.io/en/stable/guides/migrate_river.html)
 
 ## 参与贡献
 

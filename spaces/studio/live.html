@@ -67,6 +67,13 @@
       font-family: var(--font-mono); font-size: 0.78rem; overflow-x: auto;
     }
     .alerts-box { max-height: 180px; overflow-y: auto; font-family: var(--font-mono); font-size: 0.78rem; font-variant-numeric: tabular-nums; }
+    .preset-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 14px; }
+    @media (max-width: 960px) { .preset-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 560px) { .preset-strip { grid-template-columns: 1fr; } }
+    .preset-btn { text-align: left; display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; }
+    .preset-btn.is-active { border-color: var(--accent); background: rgba(0, 117, 122, 0.1); }
+    .preset-btn-meta { font-family: var(--font-mono); font-size: 0.72rem; font-weight: 500; color: var(--accent); }
+    .panel-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
     .hidden { display: none; }
     .site-footer {
       margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--border);
@@ -102,6 +109,10 @@
         <label for="sourceSelect">Data source</label>
         <select id="sourceSelect">
           <option value="synthetic" selected>Synthetic Drift + Spikes (4 sensors)</option>
+          <option value="spacecraft">Spacecraft Telemetry (4 channels)</option>
+          <option value="fraud">Financial Fraud (card stream, 4 features)</option>
+          <option value="aiops">AIOps &amp; Server Logs (4 metrics)</option>
+          <option value="iot">Industrial IoT (turbine sensors, 4 channels)</option>
           <option value="nyc_taxi">NYC Taxi Demand (NAB, univariate)</option>
           <option value="arrhythmia">Arrhythmia (ODDS, 274 features)</option>
           <option value="creditcard">ULB Credit Card Fraud (30 features)</option>
@@ -136,6 +147,25 @@
       </aside>
 
       <main>
+        <div class="preset-strip" id="livePresets" role="group" aria-label="1-click real-world presets">
+          <button type="button" class="preset-btn" data-preset="spacecraft">
+            <span>Spacecraft Telemetry</span>
+            <span class="preset-btn-meta">HalfSpaceTrees + SPOT</span>
+          </button>
+          <button type="button" class="preset-btn" data-preset="fraud">
+            <span>Financial Fraud</span>
+            <span class="preset-btn-meta">LocalOutlierProbability + Conformal</span>
+          </button>
+          <button type="button" class="preset-btn" data-preset="aiops">
+            <span>AIOps &amp; Server Logs</span>
+            <span class="preset-btn-meta">LODA + Conformal</span>
+          </button>
+          <button type="button" class="preset-btn" data-preset="iot">
+            <span>Industrial IoT</span>
+            <span class="preset-btn-meta">RSHash + SPOT</span>
+          </button>
+        </div>
+
         <div class="stats-grid">
           <div class="stat"><div class="stat-k">Step</div><div class="stat-v" id="stStep">0</div></div>
           <div class="stat"><div class="stat-k">Calibrated Score</div><div class="stat-v" id="stCal">0.000</div></div>
@@ -151,6 +181,14 @@
         <div class="panel">
           <strong>Recent alerts</strong>
           <div id="alertsBox" class="alerts-box" style="margin-top:6px;">No alerts yet.</div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <strong>Reproducible PySAD Python pipeline</strong>
+            <button id="copyPyBtn" type="button">Copy Python pipeline</button>
+          </div>
+          <pre><code id="pyPreview"></code></pre>
         </div>
 
         <div class="panel">
@@ -180,12 +218,94 @@
 
     const $ = (id) => document.getElementById(id);
 
+    const LIVE_PRESETS = {
+      spacecraft: {
+        source: "spacecraft",
+        cliSource: "spacecraft_telemetry.csv",
+        detector: "HalfSpaceTrees",
+        calibrator: "SPOTProbabilityCalibrator",
+        threshold: 0.985,
+        comment: "# Spacecraft Telemetry: [bus_voltage, solar_current, gyro_rate, reaction_wheel_rpm]",
+      },
+      fraud: {
+        source: "fraud",
+        cliSource: "transactions.csv",
+        detector: "LocalOutlierProbability",
+        calibrator: "ConformalProbabilityCalibrator",
+        threshold: 0.985,
+        comment: "# Financial Fraud: [amount_usd, tx_velocity_1h, geo_distance_km, merchant_risk]",
+      },
+      aiops: {
+        source: "aiops",
+        cliSource: "aiops_metrics.csv",
+        detector: "LODA",
+        calibrator: "ConformalProbabilityCalibrator",
+        threshold: 0.985,
+        comment: "# AIOps & Server Logs: [req_latency_ms, error_rate_pct, cpu_util_pct, log_template_entropy]",
+      },
+      iot: {
+        source: "iot",
+        cliSource: "turbine_sensors.csv",
+        detector: "RSHash",
+        calibrator: "SPOTProbabilityCalibrator",
+        threshold: 0.985,
+        comment: "# Industrial IoT: [vibration_rms, bearing_temp_c, motor_current_a, acoustic_db]",
+      },
+    };
+
+    function syncPresetButtons() {
+      const src = $("sourceSelect").value;
+      document.querySelectorAll("#livePresets .preset-btn").forEach((btn) => {
+        btn.classList.toggle("is-active", btn.dataset.preset === src);
+      });
+    }
+
     function updateCliPreview() {
       const src = $("sourceSelect").value;
       const det = $("detectorSelect").value || "LODA";
       const cal = $("calibratorSelect").value || "ConformalProbabilityCalibrator";
       const thresh = Number($("thresholdRange").value).toFixed(3);
-      $("cliPreview").textContent = `pysad-live --source ${src} --detector ${det} --calibrator ${cal} --threshold ${thresh} --web`;
+      const preset = LIVE_PRESETS[src];
+      const cliSource = preset ? preset.cliSource : src;
+      $("cliPreview").textContent = `pysad-live --source ${cliSource} --detector ${det} --calibrator ${cal} --threshold ${thresh} --web`;
+      const comment = preset ? `${preset.comment}\n` : "# Stream rows of shape (num_features,)\n";
+      const calExpr = cal === "SPOTProbabilityCalibrator"
+        ? "SPOTProbabilityCalibrator(q=0.015, num_init=150, level=0.95)"
+        : `${cal}(window_size=300)`;
+      let detExpr = `${det}()`;
+      if (det === "HalfSpaceTrees" || det === "RSHash") {
+        detExpr = [
+          `${det}(`,
+          "        feature_mins=X[:150].min(axis=0),",
+          "        feature_maxes=X[:150].max(axis=0),",
+          "        random_state=0,",
+          "    )",
+        ].join("\n");
+      } else if (det === "LocalOutlierProbability") {
+        detExpr = "LocalOutlierProbability(initial_X=X[:60])";
+      } else if (det === "LODA") {
+        detExpr = "LODA(random_state=0)";
+      }
+      const singleLine = `pipeline = ${detExpr} | ${calExpr}`;
+      const pipelineDecl = detExpr.includes("\n") || singleLine.length > 82
+        ? `pipeline = (\n    ${detExpr}\n    | ${calExpr}\n)`
+        : singleLine;
+      $("pyPreview").textContent = [
+        "import numpy as np",
+        `from pysad.models import ${det}`,
+        `from pysad.transform.probability_calibration import ${cal}`,
+        "from pysad.utils import ArrayStreamer",
+        "",
+        `${comment}X = np.random.default_rng(42).normal(size=(900, 4))`,
+        pipelineDecl,
+        "alerts = []",
+        "",
+        "for t, x in enumerate(ArrayStreamer().iter(X)):",
+        "    score = pipeline.fit_score_partial(x)",
+        `    if t >= 150 and score >= ${thresh}:`,
+        "        alerts.append(t)",
+      ].join("\n");
+      syncPresetButtons();
     }
 
     function drawCanvas() {
@@ -357,6 +477,32 @@
     });
     $("startBtn").addEventListener("click", startStream);
     $("stopBtn").addEventListener("click", stopStream);
+    document.querySelectorAll("#livePresets .preset-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const preset = LIVE_PRESETS[btn.dataset.preset];
+        if (!preset) return;
+        $("sourceSelect").value = preset.source;
+        $("csvWrap").classList.add("hidden");
+        if ([...$("detectorSelect").options].some((o) => o.value === preset.detector)) {
+          $("detectorSelect").value = preset.detector;
+        }
+        if ([...$("calibratorSelect").options].some((o) => o.value === preset.calibrator)) {
+          $("calibratorSelect").value = preset.calibrator;
+        }
+        $("thresholdRange").value = String(preset.threshold);
+        $("thresholdVal").textContent = preset.threshold.toFixed(3);
+        updateCliPreview();
+        startStream();
+      });
+    });
+    $("copyPyBtn").addEventListener("click", async () => {
+      const text = $("pyPreview").textContent || "";
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text).catch(() => {});
+      }
+      $("copyPyBtn").textContent = "Copied";
+      setTimeout(() => { $("copyPyBtn").textContent = "Copy Python pipeline"; }, 1400);
+    });
     $("injectBtn").addEventListener("click", async () => {
       if (!sessionId) return;
       await fetch(`/api/sessions/${sessionId}/inject`, {

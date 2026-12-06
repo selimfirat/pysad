@@ -11,7 +11,7 @@ short_description: PySAD benchmarks, selector, browser playground & notebooks.
 
 # PySAD Space
 
-Unified browser environment for [PySAD](https://github.com/selimfirat/pysad) ([Documentation](https://pysad.readthedocs.io/en/stable/) · [Real-World Use Cases](https://pysad.readthedocs.io/en/latest/use_cases.html)). Explore streaming anomaly detection across real-world domains—space & satellite telemetry, financial fraud, AIOps logs & metrics, industrial IoT, network security, and traffic/demand spikes—with prequential benchmark tables, an interactive detector selector, a WebAssembly streaming playground via [Pyodide](https://pyodide.org), embedded [JupyterLite](https://jupyterlite.readthedocs.io/) notebooks, and dataset licensing metadata in one static Hugging Face Space. All benchmark records derive directly from `benchmarks/results/`, `pysad.models.__all__`, and `pysad.utils.Data`.
+Unified browser environment for [PySAD](https://github.com/selimfirat/pysad) ([Documentation](https://pysad.readthedocs.io/en/stable/) · [Real-World Use Cases](https://pysad.readthedocs.io/en/latest/use_cases.html)). Explore streaming anomaly detection across real-world domains (space & satellite telemetry, financial fraud, AIOps logs & metrics, industrial IoT, network security, and traffic/demand spikes) with prequential benchmark tables, an interactive detector selector, a WebAssembly streaming playground via [Pyodide](https://pyodide.org), embedded [JupyterLite](https://jupyterlite.readthedocs.io/) notebooks, and dataset licensing metadata in one static Hugging Face Space. All benchmark records derive directly from `benchmarks/results/`, `pysad.models.__all__`, and `pysad.utils.Data`.
 
 ## Sections
 

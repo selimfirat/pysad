@@ -29,6 +29,12 @@ class GaussianTailProbabilityCalibrator(BasePostprocessor):
     Raises:
         ValueError: If ``window_size`` is less than 1 or ``short_window_size`` is less than 1.
         TypeError: If ``score`` is not convertible to float.
+
+    Examples:
+        >>> from pysad.transform.probability_calibration import GaussianTailProbabilityCalibrator
+        >>> cal = GaussianTailProbabilityCalibrator(short_window_size=1)
+        >>> [round(float(cal.fit_transform_partial(x)), 4) for x in [0.1, 0.2, 0.1, 0.9]]
+        [0.5, 0.8413, 0.2398, 0.9572]
     """
 
     _output_kind: ClassVar[Literal["score", "probability", "decision"]] = "probability"

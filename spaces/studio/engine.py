@@ -34,6 +34,12 @@ if str(SPACE_DIR.parent) not in sys.path:
     sys.path.insert(0, str(SPACE_DIR.parent))
 
 from shared.engine import (
+    DOMAIN_PRESETS,
+    DOMAIN_PRESETS_BY_ID,
+    STREAM_AIOPS,
+    STREAM_FRAUD,
+    STREAM_IOT,
+    STREAM_SPACECRAFT,
     DetectorTrace,
     StreamData,
     _apply_generic_detector_overrides,
@@ -44,6 +50,7 @@ from shared.engine import (
     _load_full_creditcard,
     _load_full_nyc_taxi,
     apply_injected_anomalies,
+    load_domain_stream,
     make_synthetic_drift_stream,
     parse_csv_stream,
 )
@@ -56,6 +63,10 @@ STREAM_GRAPH_EDGES = "Synthetic Graph Edge Stream (for MIDAS)"
 STREAM_CSV = "Upload CSV"
 STREAM_CHOICES = [
     STREAM_SYNTHETIC,
+    STREAM_SPACECRAFT,
+    STREAM_FRAUD,
+    STREAM_AIOPS,
+    STREAM_IOT,
     STREAM_NYC_TAXI,
     STREAM_ARRHYTHMIA,
     STREAM_CREDITCARD,
@@ -160,6 +171,9 @@ def load_stream(
     loader = loaders.get(stream_name)
     if loader is not None:
         return loader()
+    domain_stream = load_domain_stream(stream_name, max_points=max_points)
+    if domain_stream is not None:
+        return domain_stream
     if stream_name == STREAM_CSV:
         if csv_data is None:
             raise ValueError("Upload a CSV file to run in 'Upload CSV' mode.")
@@ -339,7 +353,12 @@ def _calibrator_expr(calibrator_name: str, calibrator_window: int) -> str:
 
 
 def generate_pipeline_code(
-    detector_name: str, calibrator_name: str, threshold: float, calibrator_window: int, warmup: int
+    detector_name: str,
+    calibrator_name: str,
+    threshold: float,
+    calibrator_window: int,
+    warmup: int,
+    stream_name: str = STREAM_SYNTHETIC,
 ) -> str:
     """Generate reproducible Python `|` pipeline code for any PySAD detector and calibrator."""
     cls = getattr(pysad.models, detector_name)
@@ -350,6 +369,35 @@ def generate_pipeline_code(
         if hasattr(cls, "explain_partial")
         else ""
     )
+    domain_headers = {
+        STREAM_SPACECRAFT: (
+            "# Spacecraft Telemetry preset: [bus_voltage, solar_current, gyro_rate, reaction_wheel_rpm]\n"
+            "X = np.random.default_rng(101).normal(size=(900, 4))"
+        ),
+        STREAM_FRAUD: (
+            "# Financial Fraud preset: [amount_usd, tx_velocity_1h, geo_distance_km, merchant_risk]\n"
+            "X = np.random.default_rng(202).normal(size=(900, 4))"
+        ),
+        STREAM_AIOPS: (
+            "# AIOps & Server Logs preset: [req_latency_ms, error_rate_pct, cpu_util_pct, log_template_entropy]\n"
+            "X = np.random.default_rng(303).normal(size=(900, 4))"
+        ),
+        STREAM_IOT: (
+            "# Industrial IoT preset: [vibration_rms, bearing_temp_c, motor_current_a, acoustic_db]\n"
+            "X = np.random.default_rng(404).normal(size=(900, 4))"
+        ),
+    }
+    data_line = domain_headers.get(
+        stream_name,
+        "X = np.random.default_rng(42).normal(size=(1200, 4))",
+    )
+    model_expr = f"{detector_name}({', '.join(args)})"
+    single_line_pipeline = f"pipeline = {model_expr} | {cal_expr}"
+    if len(single_line_pipeline) > 82:
+        pipeline_decl = f"pipeline = (\n    {model_expr}\n    | {cal_expr}\n)"
+    else:
+        pipeline_decl = single_line_pipeline
+
     return "\n".join(
         [
             "import numpy as np",
@@ -357,8 +405,8 @@ def generate_pipeline_code(
             f"from pysad.transform.probability_calibration import {calibrator_name}",
             "from pysad.utils import ArrayStreamer",
             "",
-            "X = np.random.default_rng(42).normal(size=(1200, 4))",
-            f"pipeline = {detector_name}({', '.join(args)}) | {cal_expr}",
+            data_line,
+            pipeline_decl,
             "alerts = []",
             "",
             "for t, x in enumerate(ArrayStreamer().iter(X)):",
@@ -463,7 +511,12 @@ def run_comparison(
     ]
 
     code = generate_pipeline_code(
-        selected[0], calibrator_name, threshold, calibrator_window, warmup
+        selected[0],
+        calibrator_name,
+        threshold,
+        calibrator_window,
+        warmup,
+        stream_name=stream_name,
     )
     note = f"{stream.description} PySAD {pysad.__version__}. Warm-up: first {warmup} steps."
     return StudioResult(
@@ -645,13 +698,19 @@ __all__ = [
     "ALL_DETECTORS",
     "ALL_DRIFT_METERS",
     "DEFAULT_DETECTORS",
+    "DOMAIN_PRESETS",
+    "DOMAIN_PRESETS_BY_ID",
     "EXPLAINABLE_DETECTORS",
+    "STREAM_AIOPS",
     "STREAM_ARRHYTHMIA",
     "STREAM_CHOICES",
     "STREAM_CREDITCARD",
     "STREAM_CSV",
+    "STREAM_FRAUD",
     "STREAM_GRAPH_EDGES",
+    "STREAM_IOT",
     "STREAM_NYC_TAXI",
+    "STREAM_SPACECRAFT",
     "STREAM_SYNTHETIC",
     "StudioResult",
     "discover_calibrators",

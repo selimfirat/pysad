@@ -89,6 +89,22 @@ def test_studio_live_sse_health_catalog_and_stream():
     cat = client.get("/api/catalog").json()
     det_names = {d["name"] for d in cat["detectors"]}
     assert {"LODA", "SDOstream", "RSHash"}.issubset(det_names)
+    preset_ids = {p["id"] for p in cat["presets"]}
+    assert preset_ids == {"spacecraft", "fraud", "aiops", "iot"}
+
+    sc_events = []
+    with client.stream(
+        "GET",
+        "/api/stream?source=spacecraft&detector=HalfSpaceTrees&max_points=120&rate=120",
+    ) as resp:
+        assert resp.status_code == 200
+        for line in resp.iter_lines():
+            if line.startswith("data: "):
+                sc_events.append(json.loads(line[6:]))
+                if sc_events[-1]["type"] == "done" or len(sc_events) >= 6:
+                    break
+    assert sc_events[0]["type"] == "meta"
+    assert sc_events[0]["feature_names"][0] == "bus_voltage"
 
     csv_body = b"cpu,mem,label\n" + b"0.1,0.2,0\n" * 105 + b"9.5,9.8,1\n" * 5
     up = client.post("/api/upload", files={"file": ("sample.csv", csv_body, "text/csv")})
@@ -164,3 +180,17 @@ def test_studio_gradio_app_builds_and_evaluates_if_installed():
     assert len(rows) == 2
     assert len(fig.data) >= 4
     ast.parse(code)
+
+    for preset in engine.DOMAIN_PRESETS:
+        stream_name, n_pts, dets, cal_name, thresh, cal_win, _, p_rows, p_fig, p_code = (
+            app.apply_domain_preset(preset["id"])
+        )
+        assert stream_name == preset["stream_name"]
+        assert n_pts == preset["max_points"]
+        assert dets == list(preset["detectors"])
+        assert cal_name == preset["calibrator"]
+        assert thresh == preset["threshold"]
+        assert cal_win == preset["calibrator_window"]
+        assert len(p_rows) == len(preset["detectors"])
+        assert len(p_fig.data) >= 4
+        ast.parse(p_code)

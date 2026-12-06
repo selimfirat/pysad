@@ -452,3 +452,39 @@ def test_parse_csv_stream_rejects_no_numeric_columns():
     csv_bytes = "\n".join(rows).encode("utf-8")
     with pytest.raises(ValueError, match="no numeric feature columns"):
         engine.parse_csv_stream(csv_bytes)
+
+
+@pytest.mark.parametrize("preset", engine.DOMAIN_PRESETS, ids=lambda p: p["id"])
+def test_domain_presets_run_with_high_auroc_and_executable_pipeline(preset):
+    """Each 1-click real-world domain preset runs offline, scores well, and emits runnable code."""
+    cal_name = (
+        engine.CALIBRATOR_SPOT
+        if preset["calibrator"] == "SPOTProbabilityCalibrator"
+        else engine.CALIBRATOR_CONFORMAL
+    )
+    res = engine.run_playground(
+        stream_name=preset["stream_name"],
+        detectors=list(preset["detectors"]),
+        calibrator_name=cal_name,
+        threshold=float(preset["threshold"]),
+        calibrator_window=int(preset["calibrator_window"]),
+        max_points=int(preset["max_points"]),
+        primary_feature_name=preset["primary_feature"],
+    )
+    assert len(res.traces) == len(preset["detectors"])
+    assert res.stream.num_features == 4
+    assert res.stream.feature_names[0] == preset["primary_feature"]
+    for tr in res.traces:
+        assert np.all(np.isfinite(tr.calibrated_scores))
+        assert tr.auroc is not None and tr.auroc > 0.85
+
+    ast.parse(res.pipeline_code)
+    assert "fit_score_partial" in res.pipeline_code
+    assert " | " in res.pipeline_code
+    ns = {"np": np}
+    exec(res.pipeline_code, ns)
+    assert isinstance(ns["alerts"], list)
+
+    html = (SPACE_DIR / "index.html").read_text(encoding="utf-8")
+    assert f'data-preset="{preset["id"]}"' in html
+    assert f'value="{preset["stream_name"].replace("&", "&amp;")}"' in html

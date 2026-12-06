@@ -47,10 +47,14 @@ if str(SPACE_DIR.parent) not in sys.path:
 
 from shared.engine import (
     DEFAULT_DETECTORS,
+    STREAM_AIOPS,
     STREAM_ARRHYTHMIA,
     STREAM_CREDITCARD,
     STREAM_CSV,
+    STREAM_FRAUD,
+    STREAM_IOT,
     STREAM_NYC_TAXI,
+    STREAM_SPACECRAFT,
     STREAM_SYNTHETIC,
     DetectorTrace,
     StreamData,
@@ -66,10 +70,18 @@ from shared.engine import (
     _parse_csv_rows,
     _safe_feature_bounds,
     apply_injected_anomalies,
+    load_domain_stream,
+)
+from shared.engine import (
+    DOMAIN_PRESETS as DOMAIN_PRESETS,
 )
 
 STREAM_CHOICES = [
     STREAM_SYNTHETIC,
+    STREAM_SPACECRAFT,
+    STREAM_FRAUD,
+    STREAM_AIOPS,
+    STREAM_IOT,
     STREAM_NYC_TAXI,
     STREAM_ARRHYTHMIA,
     STREAM_CREDITCARD,
@@ -77,6 +89,10 @@ STREAM_CHOICES = [
 ]
 BROWSER_STREAM_CHOICES = [
     STREAM_SYNTHETIC,
+    STREAM_SPACECRAFT,
+    STREAM_FRAUD,
+    STREAM_AIOPS,
+    STREAM_IOT,
     STREAM_NYC_TAXI,
     STREAM_ARRHYTHMIA,
     STREAM_CSV,
@@ -332,6 +348,9 @@ def load_stream(
     """Load the requested stream by name, falling back cleanly if CSV is omitted."""
     if stream_name == STREAM_SYNTHETIC:
         return make_synthetic_drift_stream(num_points=max_points)
+    domain_stream = load_domain_stream(stream_name, max_points=max_points)
+    if domain_stream is not None:
+        return domain_stream
     if stream_name == STREAM_NYC_TAXI:
         return load_nyc_taxi_stream(max_points=max_points)
     if stream_name == STREAM_ARRHYTHMIA:
@@ -604,6 +623,34 @@ def _dataset_code_snippet(stream_name: str) -> tuple[str, bool]:
     }
     if stream_name in presets:
         return presets[stream_name], True
+    domain_comments = {
+        STREAM_SPACECRAFT: (
+            "# Spacecraft Telemetry preset: [bus_voltage, solar_current, gyro_rate, reaction_wheel_rpm]\n"
+            "# Replace with your telemetry stream (or Data().get_data('smap/P-1.npy'))\n"
+            "X = np.random.default_rng(101).normal(size=(900, 4))\n"
+            "y = None"
+        ),
+        STREAM_FRAUD: (
+            "# Financial Fraud preset: [amount_usd, tx_velocity_1h, geo_distance_km, merchant_risk]\n"
+            "# Replace with your transaction stream (or Data().get_data('creditcard/creditcard.arff'))\n"
+            "X = np.random.default_rng(202).normal(size=(900, 4))\n"
+            "y = None"
+        ),
+        STREAM_AIOPS: (
+            "# AIOps & Server Logs preset: [req_latency_ms, error_rate_pct, cpu_util_pct, log_template_entropy]\n"
+            "# Combine with pysad.transform.preprocessing.DrainLogParser for raw log lines\n"
+            "X = np.random.default_rng(303).normal(size=(900, 4))\n"
+            "y = None"
+        ),
+        STREAM_IOT: (
+            "# Industrial IoT preset: [vibration_rms, bearing_temp_c, motor_current_a, acoustic_db]\n"
+            "# Replace with your PLC / sensor stream (or Data().get_data('swat/...'))\n"
+            "X = np.random.default_rng(404).normal(size=(900, 4))\n"
+            "y = None"
+        ),
+    }
+    if stream_name in domain_comments:
+        return domain_comments[stream_name], False
     data_line = "# Stream rows of shape (num_features,) in arrival order"
     if stream_name == STREAM_SYNTHETIC:
         return data_line + "\nX = np.random.default_rng(42).normal(size=(1200, 4))\ny = None", False
@@ -614,12 +661,18 @@ def _detector_code_snippet(primary: str, warmup: int) -> tuple[str, Any]:
     presets = {
         "LocalOutlierProbability": f"LocalOutlierProbability(initial_X=X[:{min(60, warmup)}])",
         "RSHash": (
-            f"RSHash(feature_mins=X[:{warmup}].min(axis=0), "
-            f"feature_maxes=X[:{warmup}].max(axis=0), random_state=0)"
+            "RSHash(\n"
+            f"        feature_mins=X[:{warmup}].min(axis=0),\n"
+            f"        feature_maxes=X[:{warmup}].max(axis=0),\n"
+            "        random_state=0,\n"
+            "    )"
         ),
         "HalfSpaceTrees": (
-            f"HalfSpaceTrees(feature_mins=X[:{warmup}].min(axis=0), "
-            f"feature_maxes=X[:{warmup}].max(axis=0), random_state=0)"
+            "HalfSpaceTrees(\n"
+            f"        feature_mins=X[:{warmup}].min(axis=0),\n"
+            f"        feature_maxes=X[:{warmup}].max(axis=0),\n"
+            "        random_state=0,\n"
+            "    )"
         ),
         "SeasonalHybridESD": "SeasonalHybridESD(period=48, window_size=192, direction='both')",
         "MedianAbsoluteDeviation": (
@@ -704,12 +757,18 @@ def generate_pipeline_code(
     comparison_note = (
         [f"# Also compared in playground: {', '.join(detectors[1:])}"] if len(detectors) > 1 else []
     )
+    single_line_pipeline = f"pipeline = {model_expr} | {cal_init}"
+    if "\n" in model_expr or len(single_line_pipeline) > 82:
+        pipeline_decl = f"pipeline = (\n    {model_expr}\n    | {cal_init}\n)"
+    else:
+        pipeline_decl = single_line_pipeline
+
     lines = [
         *imports,
         "",
         data_line,
         *comparison_note,
-        f"pipeline = {model_expr} | {cal_init}",
+        pipeline_decl,
         "alerts = []",
         "",
         "for t, x in enumerate(ArrayStreamer().iter(X)):",

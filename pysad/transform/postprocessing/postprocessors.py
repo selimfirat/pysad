@@ -67,6 +67,12 @@ class AveragePostprocessor(_MeterPostprocessor):
 
     Args:
         window_size (int or None): Length of the sliding window of recent scores. If None, uses all previous scores (Default=None).
+
+        Examples:
+            >>> from pysad.transform.postprocessing import AveragePostprocessor
+            >>> p = AveragePostprocessor()
+            >>> [round(float(p.fit_transform_partial(x)), 4) for x in [1.0, 2.0, 5.0]]
+            [1.0, 1.5, 2.6667]
     """
 
     def __init__(self, window_size: int | None = None) -> None:
@@ -120,6 +126,12 @@ class MaxPostprocessor(_MeterPostprocessor):
 
     Args:
         window_size (int or None): Length of the sliding window of recent scores. If None, uses all previous scores (Default=None).
+
+        Examples:
+            >>> from pysad.transform.postprocessing import MaxPostprocessor
+            >>> p = MaxPostprocessor()
+            >>> [float(p.fit_transform_partial(x)) for x in [1.0, 2.0, 5.0]]
+            [1.0, 2.0, 5.0]
     """
 
     def __init__(self, window_size: int | None = None) -> None:
@@ -171,6 +183,12 @@ class MedianPostprocessor(_MeterPostprocessor):
 
     Args:
         window_size (int or None): Length of the sliding window of recent scores. If None, computes the exact median over all previous scores by retaining them; pass ``window_size`` to bound memory on long streams (Default=None).
+
+        Examples:
+            >>> from pysad.transform.postprocessing import MedianPostprocessor
+            >>> p = MedianPostprocessor()
+            >>> [float(p.fit_transform_partial(x)) for x in [1.0, 2.0, 5.0]]
+            [1.0, 1.5, 2.0]
     """
 
     def __init__(self, window_size: int | None = None) -> None:
@@ -193,6 +211,12 @@ class ZScorePostprocessor(BasePostprocessor):
 
     Args:
         window_size (int or None): Length of the sliding window of recent scores. If None, uses all previous scores (Default=None).
+
+        Examples:
+            >>> from pysad.transform.postprocessing import ZScorePostprocessor
+            >>> p = ZScorePostprocessor()
+            >>> [round(float(p.fit_transform_partial(x)), 4) for x in [1.0, 2.0, 5.0]]
+            [0.0, 0.0, 7.0]
     """
 
     def __init__(self, window_size: int | None = None) -> None:
@@ -292,6 +316,12 @@ class NonparametricDynamicThresholdPostprocessor(BasePostprocessor):
 
     Raises:
         ValueError: If ``window_size`` is less than 1.
+
+        Examples:
+            >>> from pysad.transform.postprocessing import NonparametricDynamicThresholdPostprocessor
+            >>> p = NonparametricDynamicThresholdPostprocessor()
+            >>> [float(p.fit_transform_partial(x)) for x in [1.0, 2.0, 5.0]]
+            [0.0, 0.0, 0.0]
     """
 
     _has_decision_rule: ClassVar[bool] = True
@@ -423,6 +453,12 @@ class QuantileFilter(BasePostprocessor):
 
     Args:
         q (float): The quantile of the previous scores that a score must reach to get the label 1, in the open interval (0, 1) (Default=0.95).
+
+        Examples:
+            >>> from pysad.transform.postprocessing import QuantileFilter
+            >>> p = QuantileFilter()
+            >>> [float(p.fit_transform_partial(x)) for x in [1.0, 2.0, 5.0]]
+            [0.0, 1.0, 1.0]
     """
 
     _output_kind: ClassVar[Literal["score", "probability", "decision"]] = "decision"
@@ -485,6 +521,12 @@ class ThresholdFilter(BasePostprocessor):
 
     Args:
         threshold (float): The lowest score that gets the label 1.
+
+        Examples:
+            >>> from pysad.transform.postprocessing import ThresholdFilter
+            >>> p = ThresholdFilter(threshold=3.0)
+            >>> [p.fit_transform_partial(x) for x in [1.0, 2.0, 5.0]]
+            [0.0, 0.0, 1.0]
     """
 
     _output_kind: ClassVar[Literal["score", "probability", "decision"]] = "decision"

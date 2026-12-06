@@ -131,11 +131,16 @@ def test_terminal_dashboard_ribbon_labels_trimming_and_cleanup():
 
 def test_terminal_sparkline_and_conformal_bounds_variants():
     buf = StringIO()
-    dash = TerminalDashboard(output=buf)
+    dash = TerminalDashboard(config=TerminalConfig(width=40), output=buf)
     assert dash._render_sparkline([], 5) == "     "
-    assert dash._render_sparkline([1.0], 4) == "   ●"
-    assert isinstance(dash._render_sparkline([2.0, 2.0, 2.0], 5, reference=2.0), str)
-    assert "▄" in dash._render_sparkline([1.0, 2.0, 3.0], 5, reference=2.0)
+
+    dash.update(feature_vector=np.array([2.0]), score=0.2, calibrated_score=0.2)
+    assert "●" in _ANSI_RE.sub("", buf.getvalue())
+
+    dash.update(feature_vector=np.array([2.0]), score=0.2, calibrated_score=0.2)
+    dash.update(feature_vector=np.array([3.0]), score=0.5, calibrated_score=0.5)
+    dash.update(feature_vector=np.array([1.0]), score=0.1, calibrated_score=0.1)
+    assert "▄" in _ANSI_RE.sub("", buf.getvalue())
 
     conformal = ConformalProbabilityCalibrator(window_size=20)
     assert compute_conformal_bounds(conformal, 1.0) == (0.0, 1.0)

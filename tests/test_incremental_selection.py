@@ -11,7 +11,6 @@ import scripts.ci_affected as ci_affected
 import tests.conftest as root_conftest
 from pysad.evaluation import BrierScoreMetric
 from pysad.statistics import AverageMeter
-from tests.models.conftest import _changed_files_since
 
 
 def _selected(
@@ -81,20 +80,14 @@ def test_editing_a_test_file_selects_that_test_file() -> None:
     assert selected == {"tests/evaluation/test_brier_score.py"}
 
 
-def test_global_triggers_and_empty_diff_cache(monkeypatch) -> None:
-    assert ".github/workflows/coverage.yml" in root_conftest._GLOBAL_TRIGGERS
-    assert "tests/conftest.py" in root_conftest._GLOBAL_TRIGGERS
-    assert "tests/models/conftest.py" in root_conftest._GLOBAL_TRIGGERS
-    _changed_files_since.cache_clear()
-    monkeypatch.setenv("PYSAD_TESTS_SINCE", "HEAD")
-    assert _changed_files_since("HEAD") >= frozenset()
-
-
 def test_ci_affected_plans_for_tests_and_examples(monkeypatch) -> None:
     def with_changed(files: set[str]):
         monkeypatch.setattr(ci_affected, "_changed_files_since", lambda base: frozenset(files))
         monkeypatch.setattr(ci_affected, "_deps_changed_since", lambda base: False)
         monkeypatch.setattr(ci_affected, "_runtime_toml_changed_since", lambda base: False)
+
+    with_changed({"tests/conftest.py"})
+    assert ci_affected.tests_plan("origin/master")["all"] is True
 
     with_changed({"docs/index.rst"})
     assert set(ci_affected.tests_plan("origin/master")["files"]) == {

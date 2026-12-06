@@ -34,7 +34,7 @@
 
 <p align="center">
   <a href="https://pysad.readthedocs.io/en/stable/"><b>Documentation</b></a> ·
-  <a href="https://pysad.readthedocs.io/en/stable/use_cases.html"><b>Use cases</b></a> ·
+  <a href="https://pysad.readthedocs.io/en/latest/use_cases.html"><b>Use cases</b></a> ·
   <a href="https://pysad.readthedocs.io/en/stable/getting_started.html">Getting started</a> ·
   <a href="https://pysad.readthedocs.io/en/stable/cheatsheet.html">Quick reference</a> ·
   <a href="#live-cli">Live CLI</a> ·
@@ -73,12 +73,12 @@
 
 | Domain | Real-world streaming problem | Composable PySAD pipeline | Blueprint & runnable example |
 |---|---|---|---|
-| **Space & Satellite Telemetry** | Multi-channel spacecraft telemetry with shifting orbital regimes (NASA `SMAP` & `MSL`) | `StandardScaler() \| RobustRandomCutForest() \| NonparametricDynamicThresholdPostprocessor()` | [Use case](https://pysad.readthedocs.io/en/stable/use_cases.html#use-case-space-telemetry) · [Drift notebook](https://github.com/selimfirat/pysad/blob/master/examples/concept_drift_and_adaptation.ipynb) |
-| **Financial Fraud & Payments** | Sub-millisecond scoring per transaction with real-time feature attribution (`ULB` 30-feature fraud) | `LODA() \| ConformalProbabilityCalibrator() \| ThresholdFilter(0.99)` (+ `explain_partial`) | [Use case](https://pysad.readthedocs.io/en/stable/use_cases.html#use-case-financial-fraud) · [Explainability notebook](https://github.com/selimfirat/pysad/blob/master/examples/interpretability.ipynb) |
-| **AIOps & Log Streams** | Raw unstructured server log lines and cluster metrics (`SMD`) | `DrainLogParser() \| ShingleTransformer(4) \| LODA() \| ConformalProbabilityCalibrator()` | [Use case](https://pysad.readthedocs.io/en/stable/use_cases.html#use-case-aiops-logs) · [Pipelines guide](https://pysad.readthedocs.io/en/stable/guides/pipelines.html) |
-| **Industrial IoT & Sensors** | Drifting multi-sensor telemetry from turbines, pumps, and factory lines | `DriftAdaptiveDetector(lambda: LODA()) \| SPOTProbabilityCalibrator()` | [Use case](https://pysad.readthedocs.io/en/stable/use_cases.html#use-case-industrial-iot) · [AWS Lookout guide](https://pysad.readthedocs.io/en/stable/guides/migrate_aws.html) |
-| **Network Security** | High-throughput packet flows (`KDD`) and dynamic host-to-host edge graphs | `KitNet()` (packet features) or `MIDAS()` (graph edge streams) | [Use case](https://pysad.readthedocs.io/en/stable/use_cases.html#use-case-network-security) · [Kafka & serving guide](https://pysad.readthedocs.io/en/stable/guides/serving.html) |
-| **Traffic & Demand Spikes** | Daily/weekly seasonal demand with sudden event surges (NAB NYC Taxi) | `SeasonalHybridESD(period=48)` or `FluxEV(period=48)` | [Use case](https://pysad.readthedocs.io/en/stable/use_cases.html#use-case-traffic-demand) · [NYC Taxi notebook](https://selimfirat-pysad-space.static.hf.space/?tab=notebooks&path=nyc_taxi_alerts.ipynb) |
+| **Space & Satellite Telemetry** | Multi-channel spacecraft telemetry with shifting orbital regimes (NASA `SMAP` & `MSL`) | `StandardScaler() \| RobustRandomCutForest() \| NonparametricDynamicThresholdPostprocessor()` | [Use case](https://pysad.readthedocs.io/en/latest/use_cases.html#use-case-space-telemetry) · [Drift notebook](https://github.com/selimfirat/pysad/blob/master/examples/concept_drift_and_adaptation.ipynb) |
+| **Financial Fraud & Payments** | Sub-millisecond scoring per transaction with real-time feature attribution (`ULB` 30-feature fraud) | `LODA() \| ConformalProbabilityCalibrator() \| ThresholdFilter(0.99)` (+ `explain_partial`) | [Use case](https://pysad.readthedocs.io/en/latest/use_cases.html#use-case-financial-fraud) · [Explainability notebook](https://github.com/selimfirat/pysad/blob/master/examples/interpretability.ipynb) |
+| **AIOps & Log Streams** | Raw unstructured server log lines and cluster metrics (`SMD`) | `DrainLogParser() \| ShingleTransformer(4) \| LODA() \| ConformalProbabilityCalibrator()` | [Use case](https://pysad.readthedocs.io/en/latest/use_cases.html#use-case-aiops-logs) · [Pipelines guide](https://pysad.readthedocs.io/en/stable/guides/pipelines.html) |
+| **Industrial IoT & Sensors** | Drifting multi-sensor telemetry from turbines, pumps, and factory lines | `DriftAdaptiveDetector(lambda: LODA()) \| SPOTProbabilityCalibrator()` | [Use case](https://pysad.readthedocs.io/en/latest/use_cases.html#use-case-industrial-iot) · [AWS Lookout guide](https://pysad.readthedocs.io/en/stable/guides/migrate_aws.html) |
+| **Network Security** | High-throughput packet flows (`KDD`) and dynamic host-to-host edge graphs | `KitNet()` (packet features) or `MIDAS()` (graph edge streams) | [Use case](https://pysad.readthedocs.io/en/latest/use_cases.html#use-case-network-security) · [Kafka & serving guide](https://pysad.readthedocs.io/en/stable/guides/serving.html) |
+| **Traffic & Demand Spikes** | Daily/weekly seasonal demand with sudden event surges (NAB NYC Taxi) | `SeasonalHybridESD(period=48)` or `FluxEV(period=48)` | [Use case](https://pysad.readthedocs.io/en/latest/use_cases.html#use-case-traffic-demand) · [NYC Taxi notebook](https://selimfirat-pysad-space.static.hf.space/?tab=notebooks&path=nyc_taxi_alerts.ipynb) |
 
 ## Used in research & industry
 
@@ -94,7 +94,7 @@ More than 60 publications on [Google Scholar](https://scholar.google.com/scholar
 | **Energy & Natural Gas Wells** | **Abnormal Status in Natural Gas Wells** — Cao et al. (ADMA 2024) · [Paper](https://doi.org/10.1007/978-981-96-0811-9_8) · [Code](https://github.com/charles-cao/Anomaly-detection-in-natural-gas-wells) | Runs seven PySAD detectors (`HalfSpaceTrees`, `IForestASD`, `LODA`, `RobustRandomCutForest`, `RSHash`, `ExactStorm`, `xStream`) to detect abnormal operating states in natural gas well streams. |
 | **IoT & Smart Agriculture** | **DQAT** — Romero & Suyama (SBrT 2024) · [Code](https://github.com/RomeroCode/DQAT) | Builds an event-driven real-time IoT data-quality assurance framework directly on PySAD and River for agricultural and aquaculture sensor streams. |
 
-See the full [Real-World Applications & Adoption Guide](https://pysad.readthedocs.io/en/stable/use_cases.html#used-in-research-and-industry) for domain blueprints and end-to-end pipelines.
+See the full [Real-World Applications & Adoption Guide](https://pysad.readthedocs.io/en/latest/use_cases.html#used-in-research-and-industry) for domain blueprints and end-to-end pipelines.
 
 ## Installation & quick start
 
@@ -223,7 +223,7 @@ for x in ArrayStreamer().iter(X[100:]):
     score = model.fit_score_partial(x)
 ```
 
-PySAD also provides `PySADToRiverAdapter` and `PredictiveAnomalyDetector` for [River](https://github.com/online-ml/river) pipelines, `PySADToScikitLearnAdapter` for [scikit-learn](https://scikit-learn.org/) pipelines, and `PySADToCapyMoaAdapter` for [CapyMoa](https://github.com/adaptive-machine-learning/CapyMOA) streams without installing CapyMoa or Java. Follow the [real-world use cases](https://pysad.readthedocs.io/en/stable/use_cases.html), [getting started tutorial](https://pysad.readthedocs.io/en/stable/getting_started.html), [how-to guides](https://pysad.readthedocs.io/en/stable/guides/index.html), and [API reference](https://pysad.readthedocs.io/en/stable/api.html) for full workflows.
+PySAD also provides `PySADToRiverAdapter` and `PredictiveAnomalyDetector` for [River](https://github.com/online-ml/river) pipelines, `PySADToScikitLearnAdapter` for [scikit-learn](https://scikit-learn.org/) pipelines, and `PySADToCapyMoaAdapter` for [CapyMoa](https://github.com/adaptive-machine-learning/CapyMOA) streams without installing CapyMoa or Java. Follow the [real-world use cases](https://pysad.readthedocs.io/en/latest/use_cases.html), [getting started tutorial](https://pysad.readthedocs.io/en/stable/getting_started.html), [how-to guides](https://pysad.readthedocs.io/en/stable/guides/index.html), and [API reference](https://pysad.readthedocs.io/en/stable/api.html) for full workflows.
 
 ## Why PySAD
 

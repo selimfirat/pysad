@@ -34,7 +34,7 @@
 
 <p align="center">
   <a href="https://pysad.readthedocs.io/en/stable/"><b>文档</b></a> ·
-  <a href="https://pysad.readthedocs.io/en/stable/use_cases.html"><b>真实应用场景</b></a> ·
+  <a href="https://pysad.readthedocs.io/en/latest/use_cases.html"><b>真实应用场景</b></a> ·
   <a href="https://pysad.readthedocs.io/en/stable/getting_started.html">入门</a> ·
   <a href="https://pysad.readthedocs.io/en/stable/cheatsheet.html">快速参考</a> ·
   <a href="#live-cli">实时 CLI</a> ·
@@ -73,12 +73,12 @@
 
 | 领域 | 真实流式场景与挑战 | 可组合 PySAD 流水线 | 方案蓝图与可运行示例 |
 |---|---|---|---|
-| **航天与卫星遥测** | 轨道状态与任务阶段不断演化的多通道航天器遥测（NASA `SMAP` 与 `MSL`） | `StandardScaler() \| RobustRandomCutForest() \| NonparametricDynamicThresholdPostprocessor()` | [应用指南](https://pysad.readthedocs.io/en/stable/use_cases.html#use-case-space-telemetry) · [漂移笔记本](https://github.com/selimfirat/pysad/blob/master/examples/concept_drift_and_adaptation.ipynb) |
-| **金融欺诈与支付** | 亚毫秒级逐笔交易风险打分与实时特征归因（`ULB` 30 维信用卡欺诈） | `LODA() \| ConformalProbabilityCalibrator() \| ThresholdFilter(0.99)`（配合 `explain_partial`） | [应用指南](https://pysad.readthedocs.io/en/stable/use_cases.html#use-case-financial-fraud) · [可解释性笔记本](https://github.com/selimfirat/pysad/blob/master/examples/interpretability.ipynb) |
-| **AIOps 与日志流** | 原始非结构化服务器日志行与集群监控指标（`SMD`） | `DrainLogParser() \| ShingleTransformer(4) \| LODA() \| ConformalProbabilityCalibrator()` | [应用指南](https://pysad.readthedocs.io/en/stable/use_cases.html#use-case-aiops-logs) · [流水线指南](https://pysad.readthedocs.io/en/stable/guides/pipelines.html) |
-| **工业物联网与传感器** | 存在概念漂移的涡轮机、泵站与产线多传感器遥测 | `DriftAdaptiveDetector(lambda: LODA()) \| SPOTProbabilityCalibrator()` | [应用指南](https://pysad.readthedocs.io/en/stable/use_cases.html#use-case-industrial-iot) · [AWS Lookout 迁移指南](https://pysad.readthedocs.io/en/stable/guides/migrate_aws.html) |
-| **网络安全** | 高吞吐网络数据包流（`KDD`）与动态主机连接边图流 | `KitNet()`（数据包特征）或 `MIDAS()`（图边流） | [应用指南](https://pysad.readthedocs.io/en/stable/use_cases.html#use-case-network-security) · [Kafka 与服务部署指南](https://pysad.readthedocs.io/en/stable/guides/serving.html) |
-| **交通与需求激增** | 具有日/周周期的客流与业务需求突变（NAB NYC Taxi） | `SeasonalHybridESD(period=48)` 或 `FluxEV(period=48)` | [应用指南](https://pysad.readthedocs.io/en/stable/use_cases.html#use-case-traffic-demand) · [NYC Taxi 笔记本](https://selimfirat-pysad-space.static.hf.space/?tab=notebooks&path=nyc_taxi_alerts.ipynb) |
+| **航天与卫星遥测** | 轨道状态与任务阶段不断演化的多通道航天器遥测（NASA `SMAP` 与 `MSL`） | `StandardScaler() \| RobustRandomCutForest() \| NonparametricDynamicThresholdPostprocessor()` | [应用指南](https://pysad.readthedocs.io/en/latest/use_cases.html#use-case-space-telemetry) · [漂移笔记本](https://github.com/selimfirat/pysad/blob/master/examples/concept_drift_and_adaptation.ipynb) |
+| **金融欺诈与支付** | 亚毫秒级逐笔交易风险打分与实时特征归因（`ULB` 30 维信用卡欺诈） | `LODA() \| ConformalProbabilityCalibrator() \| ThresholdFilter(0.99)`（配合 `explain_partial`） | [应用指南](https://pysad.readthedocs.io/en/latest/use_cases.html#use-case-financial-fraud) · [可解释性笔记本](https://github.com/selimfirat/pysad/blob/master/examples/interpretability.ipynb) |
+| **AIOps 与日志流** | 原始非结构化服务器日志行与集群监控指标（`SMD`） | `DrainLogParser() \| ShingleTransformer(4) \| LODA() \| ConformalProbabilityCalibrator()` | [应用指南](https://pysad.readthedocs.io/en/latest/use_cases.html#use-case-aiops-logs) · [流水线指南](https://pysad.readthedocs.io/en/stable/guides/pipelines.html) |
+| **工业物联网与传感器** | 存在概念漂移的涡轮机、泵站与产线多传感器遥测 | `DriftAdaptiveDetector(lambda: LODA()) \| SPOTProbabilityCalibrator()` | [应用指南](https://pysad.readthedocs.io/en/latest/use_cases.html#use-case-industrial-iot) · [AWS Lookout 迁移指南](https://pysad.readthedocs.io/en/stable/guides/migrate_aws.html) |
+| **网络安全** | 高吞吐网络数据包流（`KDD`）与动态主机连接边图流 | `KitNet()`（数据包特征）或 `MIDAS()`（图边流） | [应用指南](https://pysad.readthedocs.io/en/latest/use_cases.html#use-case-network-security) · [Kafka 与服务部署指南](https://pysad.readthedocs.io/en/stable/guides/serving.html) |
+| **交通与需求激增** | 具有日/周周期的客流与业务需求突变（NAB NYC Taxi） | `SeasonalHybridESD(period=48)` 或 `FluxEV(period=48)` | [应用指南](https://pysad.readthedocs.io/en/latest/use_cases.html#use-case-traffic-demand) · [NYC Taxi 笔记本](https://selimfirat-pysad-space.static.hf.space/?tab=notebooks&path=nyc_taxi_alerts.ipynb) |
 
 ## 在科研与工业界的应用
 
@@ -94,7 +94,7 @@
 | **能源与天然气井监测** | **Abnormal Status in Natural Gas Wells** — Cao 等（ADMA 2024）· [论文](https://doi.org/10.1007/978-981-96-0811-9_8) · [代码](https://github.com/charles-cao/Anomaly-detection-in-natural-gas-wells) | 运行七种 PySAD 检测器（`HalfSpaceTrees`、`IForestASD`、`LODA`、`RobustRandomCutForest`、`RSHash`、`ExactStorm`、`xStream`）识别天然气井的异常运行状态。 |
 | **物联网与智慧农渔业** | **DQAT** — Romero & Suyama（SBrT 2024）· [代码](https://github.com/RomeroCode/DQAT) | 直接基于 PySAD 与 River 构建事件驱动的物联网实时数据质量保障框架，并在农业与水产养殖传感器流上验证。 |
 
-完整领域蓝图与端到端流水线请参阅[真实应用场景与案例指南](https://pysad.readthedocs.io/en/stable/use_cases.html#used-in-research-and-industry)。
+完整领域蓝图与端到端流水线请参阅[真实应用场景与案例指南](https://pysad.readthedocs.io/en/latest/use_cases.html#used-in-research-and-industry)。
 
 ## 安装与快速开始
 
@@ -223,7 +223,7 @@ for x in ArrayStreamer().iter(X[100:]):
     score = model.fit_score_partial(x)
 ```
 
-PySAD 还提供 `PySADToRiverAdapter` 与 `PredictiveAnomalyDetector` 以接入 [River](https://github.com/online-ml/river) 流水线、`PySADToScikitLearnAdapter` 以接入 [scikit-learn](https://scikit-learn.org/) 流水线，以及 `PySADToCapyMoaAdapter` 用于在不安装 CapyMoa 或 Java 的情况下接入 [CapyMoa](https://github.com/adaptive-machine-learning/CapyMOA) 数据流。更多完整流程请参阅[真实应用场景](https://pysad.readthedocs.io/en/stable/use_cases.html)、[入门教程](https://pysad.readthedocs.io/en/stable/getting_started.html)、[操作指南](https://pysad.readthedocs.io/en/stable/guides/index.html)与 [API 参考](https://pysad.readthedocs.io/en/stable/api.html)。
+PySAD 还提供 `PySADToRiverAdapter` 与 `PredictiveAnomalyDetector` 以接入 [River](https://github.com/online-ml/river) 流水线、`PySADToScikitLearnAdapter` 以接入 [scikit-learn](https://scikit-learn.org/) 流水线，以及 `PySADToCapyMoaAdapter` 用于在不安装 CapyMoa 或 Java 的情况下接入 [CapyMoa](https://github.com/adaptive-machine-learning/CapyMOA) 数据流。更多完整流程请参阅[真实应用场景](https://pysad.readthedocs.io/en/latest/use_cases.html)、[入门教程](https://pysad.readthedocs.io/en/stable/getting_started.html)、[操作指南](https://pysad.readthedocs.io/en/stable/guides/index.html)与 [API 参考](https://pysad.readthedocs.io/en/stable/api.html)。
 
 ## 为什么选择 PySAD
 

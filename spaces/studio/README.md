@@ -12,7 +12,7 @@ short_description: PySAD server lab: Gradio experiments & live SSE streaming.
 
 # PySAD Studio & Live SSE Lab
 
-Server-side Docker environment for [PySAD](https://github.com/selimfirat/pysad) ([Documentation](https://pysad.readthedocs.io/en/stable/) · [Real-World Use Cases](https://pysad.readthedocs.io/en/stable/use_cases.html)) combining the Gradio experiment workbench (`/`) and the FastAPI Server-Sent Events (SSE) live streaming dashboard (`/live`). Prototype real-world streaming detectors—for fraud transactions, sensor & space telemetry, network edge graphs, and demand spikes—with automatic discovery of detectors, probability calibrators, explainable models (`explain_partial`), and drift monitors from the installed package.
+Server-side Docker environment for [PySAD](https://github.com/selimfirat/pysad) ([Documentation](https://pysad.readthedocs.io/en/stable/) · [Real-World Use Cases](https://pysad.readthedocs.io/en/latest/use_cases.html)) combining the Gradio experiment workbench (`/`) and the FastAPI Server-Sent Events (SSE) live streaming dashboard (`/live`). Prototype real-world streaming detectors—for fraud transactions, sensor & space telemetry, network edge graphs, and demand spikes—with automatic discovery of detectors, probability calibrators, explainable models (`explain_partial`), and drift monitors from the installed package.
 
 ## Capabilities
 
@@ -25,4 +25,4 @@ Server-side Docker environment for [PySAD](https://github.com/selimfirat/pysad) 
 
 - **PySAD Space (Benchmarks, Selector, Playground & Notebooks)**: [selimfirat/pysad-space](https://huggingface.co/spaces/selimfirat/pysad-space) ([Choosing Anomaly Detector](https://selimfirat-pysad-space.static.hf.space/?tab=selector), [Datasets](https://selimfirat-pysad-space.static.hf.space/?tab=datasets))
 - **Hosted MCP Server**: [selimfirat/pysad-mcp](https://huggingface.co/spaces/selimfirat/pysad-mcp)
-- **Guides**: [Real-World Use Cases](https://pysad.readthedocs.io/en/stable/use_cases.html), [Live Dashboard Guide](https://pysad.readthedocs.io/en/latest/guides/live_dashboard.html), [MCP Server Guide](https://pysad.readthedocs.io/en/latest/guides/mcp.html)
+- **Guides**: [Real-World Use Cases](https://pysad.readthedocs.io/en/latest/use_cases.html), [Live Dashboard Guide](https://pysad.readthedocs.io/en/latest/guides/live_dashboard.html), [MCP Server Guide](https://pysad.readthedocs.io/en/latest/guides/mcp.html)

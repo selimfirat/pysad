@@ -1,6 +1,10 @@
 import json
 
+import pytest
+
 from pysad.live.cli import build_parser, main
+from pysad.live.terminal import available_detectors
+from pysad.version import __version__
 
 
 def test_build_parser_defaults() -> None:
@@ -15,6 +19,23 @@ def test_build_parser_defaults() -> None:
     assert args.threshold == 0.95
     assert args.port == 8080
     assert args.host == "127.0.0.1"
+
+
+def test_main_version_prints_package_version(capsys) -> None:
+    with pytest.raises(SystemExit) as exc_info:
+        main(["--version"])
+
+    assert exc_info.value.code == 0
+    assert capsys.readouterr().out == f"{__version__}\n"
+
+
+def test_main_list_detectors_prints_detector_names(capsys) -> None:
+    assert main(["--list-detectors"]) == 0
+
+    detector_names = capsys.readouterr().out.splitlines()
+    assert detector_names == available_detectors()
+    assert "LODA" in detector_names
+    assert "HalfSpaceTrees" in detector_names
 
 
 def test_main_json_output_emits_one_valid_line_per_point(tmp_path, capsys) -> None:

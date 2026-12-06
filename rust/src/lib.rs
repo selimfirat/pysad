@@ -19,5 +19,8 @@ fn pysad_kernels(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(legacy::rrcf_route_to_leaf, module)?)?;
     module.add_function(wrap_pyfunction!(legacy::rrcf_codisp_sum, module)?)?;
 
+    module.add_class::<models::half_space_trees::PyHalfSpaceTreesEngine>()?;
+    module.add_class::<models::rrcf::PyRrcfEngine>()?;
+    module.add_class::<models::stream_km_plusplus::PyStreamKmPlusPlusEngine>()?;
     Ok(())
 }

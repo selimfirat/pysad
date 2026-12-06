@@ -8,6 +8,7 @@ from numpy.typing import NDArray
 from sklearn.utils import check_random_state
 
 from pysad import _kernels
+from pysad.core._arrow import maybe_arrow_to_numpy
 from pysad.core.base_model import BaseModel
 from pysad.explainability import treeshap_ensemble
 from pysad.utils.validation import check_feature_bounds
@@ -120,8 +121,42 @@ class HalfSpaceTrees(BaseModel):
 
         self.is_first_window = True
         self.step = 0
+        self._rust_engine = (
+            _kernels.HalfSpaceTreesEngine(
+                feature_mins=self.feature_mins,
+                feature_maxes=self.feature_maxes,
+                num_trees=self.num_trees,
+                max_depth=self.max_depth,
+                window_size=self.window_size,
+                seed=0,
+                split_atts=self.split_atts.astype(np.uint16, copy=False),
+                split_values=self.split_values,
+            )
+            if (
+                self.num_dimensions <= 65536
+                and _kernels.should_use_rust(None, _kernels.HalfSpaceTreesEngine)
+                and _kernels.half_space_trees_path is _kernels._ORIG_HALF_SPACE_TREES_PATH
+            )
+            else None
+        )
         if initial_window_X is not None:
             self.fit(initial_window_X)
+
+    def _sync_light(self) -> None:
+        if self._rust_engine is not None:
+            self.step = int(self._rust_engine.step)
+            self.is_first_window = bool(self._rust_engine.is_first_window)
+
+    def _sync_from_rust(self) -> None:
+        if self._rust_engine is None:
+            return
+        self._sync_light()
+        self.l_mass = np.asarray(self._rust_engine.l_mass(), dtype=np.int32).reshape(
+            self.num_trees, -1
+        )
+        self.r_mass = np.asarray(self._rust_engine.r_mass(), dtype=np.int32).reshape(
+            self.num_trees, -1
+        )
 
     def _work_space(
         self, rng: np.random.RandomState
@@ -248,6 +283,10 @@ class HalfSpaceTrees(BaseModel):
         Returns:
             object: The model itself.
         """
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            self._rust_engine.fit_partial(np.asarray(X, dtype=np.float64).ravel())
+            self._sync_light()
+            return self
         self._fit_path(self._path(X))
 
         return self
@@ -261,6 +300,8 @@ class HalfSpaceTrees(BaseModel):
         Returns:
             float: The anomalousness score of the input instance. During the first window there is no previous window to score against, and Algorithm 3 does not score these instances. pysad scores them against the partial profile of the n instances recorded so far in that window, rescaled by `window_size / n` to the scale of a full window (0.0 when nothing has been recorded yet). This rescaling is pysad's own and is not part of the paper.
         """
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return float(self._rust_engine.score_partial(np.asarray(X, dtype=np.float64).ravel()))
         return self._score_path(self._path(X))
 
     def explain_partial(self, X: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -295,6 +336,7 @@ class HalfSpaceTrees(BaseModel):
         if self.step == 0:  # nothing fitted yet: no mass to attribute
             return np.zeros(self.num_dimensions, dtype=np.float64)
 
+        self._sync_from_rust()
         path = self._path(x)  # mass cell indices, shape (max_depth + 1, num_trees)
         num_trees = self.num_trees
         num_splits = 2**self.max_depth - 1
@@ -452,6 +494,7 @@ class HalfSpaceTrees(BaseModel):
         if self.step == 0:  # nothing fitted yet
             return score, np.zeros(self.num_dimensions, dtype=np.float64)
 
+        self._sync_from_rust()
         # Extract tree structure and compute SHAP values
         (
             trees_features,
@@ -485,8 +528,35 @@ class HalfSpaceTrees(BaseModel):
         Returns:
             float: The anomalousness score of the input instance.
         """
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            s = float(self._rust_engine.fit_score_partial(np.asarray(X, dtype=np.float64).ravel()))
+            self._sync_light()
+            return s
         path = self._path(X)
         score = self._score_path(path)
         self._fit_path(path)
 
         return score
+
+    def fit_score(self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None) -> NDArray[np.float64]:
+        X = maybe_arrow_to_numpy(X)
+        if (
+            self._rust_engine is not None
+            and not _kernels.is_verify_mode()
+            and isinstance(X, np.ndarray)
+            and X.ndim == 2
+            and X.dtype.kind in "fiu"
+            and not np.isnan(X).any()
+        ):
+            if y is not None and len(X) != len(y):
+                raise ValueError("X and y must have the same length.")
+            if X.dtype == np.float32:
+                out = np.asarray(self._rust_engine.fit_score_batch_f32(X), dtype=np.float64)
+            else:
+                out = np.asarray(
+                    self._rust_engine.fit_score_batch(np.asarray(X, dtype=np.float64)),
+                    dtype=np.float64,
+                )
+            self._sync_light()
+            return out
+        return super().fit_score(X, y)

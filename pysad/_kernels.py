@@ -91,9 +91,9 @@ _ORIG_STREAMKM_LLOYD = streamkm_lloyd
 
 # Stateful Rust engine classes (version 0.2.0+)
 LodaEngine: Any = None
-HalfSpaceTreesEngine: Any = None
-RrcfEngine: Any = None
-StreamKmPlusPlusEngine: Any = None
+HalfSpaceTreesEngine = _load_kernel(_mod, "HalfSpaceTreesEngine")
+RrcfEngine = _load_kernel(_mod, "RrcfEngine")
+StreamKmPlusPlusEngine = _load_kernel(_mod, "StreamKmPlusPlusEngine")
 ExactStormEngine: Any = None
 PewmaEngine: Any = None
 MadEngine: Any = None

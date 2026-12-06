@@ -7,6 +7,7 @@ from numpy.typing import NDArray
 from sklearn.utils import check_random_state
 
 from pysad import _kernels
+from pysad.core._arrow import maybe_arrow_to_numpy
 from pysad.core.base_model import BaseModel
 
 
@@ -52,7 +53,7 @@ class StreamKMPlusPlus(BaseModel):
         num_iterations (int): The number of Lloyd iterations for the centers (Default=10).
         n_max (int): The stream length the level cap is sized for; the number of merge-and-reduce levels is capped at ``ceil(log2(n_max))`` (Default=1000000).
         random_state (int, np.random.RandomState or None): Seed or random number generator for the coreset sampling and the k-means++ seeding. None draws from NumPy's global random state, which `pysad.utils.fix_seed` seeds (Default=None).
-        use_rust (bool): Use the optional Lloyd kernel when available. Otherwise, use NumPy. Floating-point rounding can change cluster assignments (Default=False).
+        use_rust (bool or None): Whether to use the Rust engine when available. None follows the active PySAD backend (Default=None).
     """
 
     def __init__(
@@ -62,7 +63,7 @@ class StreamKMPlusPlus(BaseModel):
         num_iterations: int = 10,
         n_max: int = 1_000_000,
         random_state: int | np.random.RandomState | None = None,
-        use_rust: bool = False,
+        use_rust: bool | None = None,
     ) -> None:
         if num_clusters < 1:
             raise ValueError("num_clusters must be positive.")
@@ -91,6 +92,28 @@ class StreamKMPlusPlus(BaseModel):
         self._levels: list[tuple[NDArray[np.float64], NDArray[np.float64]] | None] = [
             None
         ] * self._max_levels  # one coreset per level, or None
+        self._rust_engine = (
+            _kernels.StreamKmPlusPlusEngine(
+                num_clusters=int(num_clusters),
+                coreset_size=int(coreset_size),
+                num_iterations=int(num_iterations),
+                n_max=int(n_max),
+                seed=0,
+            )
+            if (
+                _kernels.should_use_rust(use_rust, _kernels.StreamKmPlusPlusEngine)
+                and _kernels.streamkm_lloyd is _kernels._ORIG_STREAMKM_LLOYD
+            )
+            else None
+        )
+        self._rng_synced = False
+        if self._rust_engine is not None and random_state is not None:
+            self._rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(random_state))
+            self._rng_synced = True
+
+    def _sync_from_rust(self) -> None:
+        if self._rust_engine is not None:
+            self.centers_ = np.asarray(self._rust_engine.centers(), dtype=np.float64)
 
     def __getstate__(self) -> dict[str, object]:
         state = self.__dict__.copy()
@@ -421,6 +444,16 @@ class StreamKMPlusPlus(BaseModel):
         Returns:
             object: self.
         """
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            x = np.asarray(X, dtype=np.float64).ravel()
+            if not np.all(np.isfinite(x)):
+                return self
+            if not self._rng_synced:
+                self._rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(None))
+                self._rng_synced = True
+            self._rust_engine.fit_partial(x)
+            self._sync_from_rust()
+            return self
         x = np.array(X, dtype=np.float64, copy=True)
         if not np.all(np.isfinite(x)):  # Would poison the squared distances.
             return self
@@ -449,8 +482,46 @@ class StreamKMPlusPlus(BaseModel):
         Returns:
             float: The anomalousness score of the input instance.
         """
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return float(self._rust_engine.score_partial(np.asarray(X, dtype=np.float64).ravel()))
         if self.centers_.shape[0] == 0:
             return 0.0
 
         x = np.asarray(X, dtype=np.float64)
         return float(np.linalg.norm(self.centers_ - x, axis=1).min())
+
+    def fit_score_partial(self, X: NDArray[np.float64], y: int | None = None) -> float:
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            x = np.asarray(X, dtype=np.float64).ravel()
+            if not np.all(np.isfinite(x)):
+                return float(self._rust_engine.score_partial(x))
+            if not self._rng_synced:
+                self._rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(None))
+                self._rng_synced = True
+            s = float(self._rust_engine.fit_score_partial(x))
+            self._sync_from_rust()
+            return s
+        return super().fit_score_partial(X, y)
+
+    def fit_score(self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None) -> NDArray[np.float64]:
+        X = maybe_arrow_to_numpy(X)
+        if (
+            self._rust_engine is not None
+            and not _kernels.is_verify_mode()
+            and isinstance(X, np.ndarray)
+            and X.ndim == 2
+            and X.dtype.kind in "fiu"
+            and bool(np.isfinite(X).all())
+        ):
+            if y is not None and len(X) != len(y):
+                raise ValueError("X and y must have the same length.")
+            if not self._rng_synced:
+                self._rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(None))
+                self._rng_synced = True
+            out = np.asarray(
+                self._rust_engine.fit_score_batch(np.asarray(X, dtype=np.float64)),
+                dtype=np.float64,
+            )
+            self._sync_from_rust()
+            return out
+        return super().fit_score(X, y)

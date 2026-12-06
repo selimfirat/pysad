@@ -5,6 +5,9 @@ use numpy::{IntoPyArray, PyArray1, PyReadonlyArray2};
 #[cfg(feature = "python")]
 use pyo3::prelude::*;
 
+pub mod half_space_trees;
+pub mod rrcf;
+pub mod stream_km_plusplus;
 
 /// Common trait implemented by all stateful streaming anomaly detectors.
 pub trait StreamingDetector: Send + Sync {

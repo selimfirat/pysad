@@ -50,6 +50,10 @@
 </p>
 
 <p align="center">
+  If you find PySAD useful, please consider <a href="https://github.com/selimfirat/pysad"><b>starring the repository on GitHub</b></a>—it helps others discover the project and supports ongoing maintenance.
+</p>
+
+<p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/selimfirat/pysad/master/docs/images/stream-dark.svg">
     <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/selimfirat/pysad/master/docs/images/stream-light.svg">

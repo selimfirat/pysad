@@ -1,6 +1,7 @@
 """The metrics of benchmarks/benchmark.py."""
 
 import csv
+import json
 import sys
 
 import numpy as np
@@ -326,11 +327,12 @@ def test_changed_benchmark_detectors_isolates_table_edits():
     from pathlib import Path
 
     benchmark = load_benchmark()
+    changed = benchmark._changed_benchmark_detectors
     source = (Path(__file__).resolve().parents[1] / "benchmarks" / "benchmark.py").read_text(
         encoding="utf-8"
     )
 
-    assert benchmark._changed_benchmark_detectors(source, source) == set()
+    assert changed(source, source) == set()
 
     added, count = re.subn(
         r"DETECTOR_OVERRIDES\s*=\s*\{",
@@ -339,7 +341,7 @@ def test_changed_benchmark_detectors_isolates_table_edits():
         count=1,
     )
     assert count == 1
-    assert benchmark._changed_benchmark_detectors(source, added) == {"NewModel"}
+    assert changed(source, added) == {"NewModel"}
 
     synthetic_base = (
         "WARMUP_POINTS = 256\n"
@@ -347,10 +349,10 @@ def test_changed_benchmark_detectors_isolates_table_edits():
         'UNIVARIATE_OVERRIDES = {"Uni": lambda n, period: models.SAND(batch_size=256)}\n'
     )
     synthetic_mod = synthetic_base.replace("batch_size=256", "batch_size=128")
-    assert benchmark._changed_benchmark_detectors(synthetic_base, synthetic_mod) == {"Uni"}
+    assert changed(synthetic_base, synthetic_mod) == {"Uni"}
 
     shared_change = source.replace("WARMUP_POINTS = 256", "WARMUP_POINTS = 128")
-    assert benchmark._changed_benchmark_detectors(source, shared_change) is None
+    assert changed(source, shared_change) is None
 
 
 def test_benchmark_auto_discovers_detectors_and_sub_registries(monkeypatch):
@@ -439,13 +441,14 @@ def test_runtime_toml_ignores_tool_and_dev_sections():
     from pathlib import Path
 
     benchmark = load_benchmark()
+    runtime_toml = benchmark._runtime_toml
     source = (Path(__file__).resolve().parents[1] / "pyproject.toml").read_text(encoding="utf-8")
 
     tool_edited = source.replace("disallow_untyped_defs = true", "disallow_untyped_defs = false")
-    assert benchmark._runtime_toml(source) == benchmark._runtime_toml(tool_edited)
+    assert runtime_toml(source) == runtime_toml(tool_edited)
 
     runtime_edited = source.replace('"scipy>=1.13.0",', '"scipy>=1.14.0",')
-    assert benchmark._runtime_toml(source) != benchmark._runtime_toml(runtime_edited)
+    assert runtime_toml(source) != runtime_toml(runtime_edited)
 
 
 def test_example_pysad_files_isolates_example_imports():
@@ -1482,7 +1485,7 @@ def test_split_cached_jobs_heals_dirty_commit_stamp(tmp_path):
 
     assert pending == []
     assert cached_rows[("arrhythmia", "LODA", 0)]["commit"] == "def456"
-    assert benchmark._read_cached_result(cache_path)["commit"] == "def456"
+    assert json.loads(cache_path.read_text(encoding="utf-8"))["commit"] == "def456"
 
 
 def test_partial_write_tables_preserves_existing_drift_and_univariate_rows(tmp_path, monkeypatch):

@@ -8,9 +8,12 @@ import sys
 import time
 from typing import Any
 
+from pysad.version import __version__
+
 from .terminal import (
     TerminalConfig,
     TerminalDashboard,
+    available_detectors,
     calibrator_window_kwargs,
     compute_conformal_bounds,
     compute_feature_bounds,
@@ -29,6 +32,10 @@ def build_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
+  # Inspect the installed version and supported detectors
+  pysad-live --version
+  pysad-live --list-detectors
+
   # Run with synthetic data, LODA detector, and conformal calibration
   pysad-live --source synthetic --detector loda --calibrator conformal
 
@@ -47,6 +54,12 @@ Examples:
   # Run with a semicolon-delimited, headerless CSV file
   pysad-live --source data.csv --csv-delimiter ";" --no-csv-header --detector rs_hash
         """,
+    )
+    parser.add_argument("--version", action="version", version=__version__)
+    parser.add_argument(
+        "--list-detectors",
+        action="store_true",
+        help="List supported detector names and exit",
     )
 
     # Data source options
@@ -454,6 +467,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
 
+    if args.list_detectors:
+        print("\n".join(available_detectors()))
+        return 0
     if args.json_output:
         return run_json_output(args)
     elif args.web:

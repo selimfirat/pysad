@@ -96,7 +96,7 @@ PySAD
 
 .. code-block:: text
 
-   AUROC: 0.946
+   AUROC: 0.936
 
 Real-world streaming applications
 ---------------------------------

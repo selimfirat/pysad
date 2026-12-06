@@ -80,10 +80,10 @@ Compare candidates on labeled data using a metric such as AUROC, which measures 
 
 .. code-block:: text
 
-              LODA: AUROC 0.946
-           xStream: AUROC 0.859
+              LODA: AUROC 0.936
+           xStream: AUROC 0.845
     HalfSpaceTrees: AUROC 0.928
-            RSHash: AUROC 0.700
+            RSHash: AUROC 0.699
 
 This example preserves file order, with all ``cardio`` anomalies at the end, and scores before learning. Results depend on the data. Repeat the comparison on your stream.
 

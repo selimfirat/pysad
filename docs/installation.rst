@@ -69,7 +69,7 @@ To change the code, see :doc:`contributing`.
 Dependencies
 ------------
 
-pip and conda install the runtime dependencies listed below. PySAD has no optional extras. Integrations with external libraries require those libraries separately. See `Install integration libraries`_ below.
+pip and conda install the runtime dependencies listed below. Optional extras add the MCP server and Rust kernels. Integrations with external libraries require those libraries separately. See `Install integration libraries`_ below.
 
 .. list-table::
    :header-rows: 1
@@ -87,6 +87,14 @@ pip and conda install the runtime dependencies listed below. PySAD has no option
    * - SciPy
      - 1.13.0
      - Statistical tests, distances, the error function and loading the benchmark datasets
+
+Optional extras
+---------------
+
+PySAD provides two optional extras:
+
+- ``pip install "pysad[mcp]"`` installs the ``mcp`` package (``>=2.0.0,<3``) for the :doc:`MCP server <guides/mcp>`.
+- ``pip install "pysad[kernels]"`` installs ``pysad_kernels`` (``>=0.1.0``) for the :doc:`optional Rust kernels <benchmarks/kernels>`.
 
 Install integration libraries
 -----------------------------

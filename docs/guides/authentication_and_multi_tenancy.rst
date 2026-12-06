@@ -126,4 +126,3 @@ Next steps
 - :doc:`live_dashboard` shows all ``pysad-live`` options and what the dashboard displays.
 - :doc:`production` covers warm-up from history, per-source detectors, and latency measurement.
 - :doc:`serving` shows HTTP endpoints and checkpoints for production serving.
-- :doc:`configuration` configures pysad-live, pysad.mcp, and the optional PyO3 kernels.

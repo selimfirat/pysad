@@ -446,11 +446,11 @@ These starting points come from the design of each method. They are not benchmar
 pysad-live --source synthetic --detector loda --calibrator conformal
 ```
 
-Add `--web` to open the dashboard in your browser, or `--source data.csv` to score your own file. See the [live dashboard guide](https://pysad.readthedocs.io/en/latest/guides/live_dashboard.html) and the [CLI reference](https://pysad.readthedocs.io/en/latest/api/live.html) for all options.
+Add `--web` to open the dashboard in your browser, or `--source data.csv` to score your own file. See the [live dashboard guide](https://pysad.readthedocs.io/en/stable/guides/live_dashboard.html) and the [CLI reference](https://pysad.readthedocs.io/en/stable/api/live.html) for all options.
 
 ### MCP server
 
-- [`pysad.mcp`](https://pysad.readthedocs.io/en/latest/guides/mcp.html) exposes detectors, drift meters, and explanations through the Model Context Protocol (MCP). Install `pysad[mcp]`, then run `pysad-mcp` to connect an MCP client. The server auto-discovers detectors from `pysad.models.__all__` and statistics from `pysad.statistics.__all__`. Tool names use `pysad_<lowercase_name>`. Each tool includes metadata for constructor parameters and defaults.
+- [`pysad.mcp`](https://pysad.readthedocs.io/en/stable/guides/mcp.html) exposes detectors, drift meters, and explanations through the Model Context Protocol (MCP). Install `pysad[mcp]`, then run `pysad-mcp` to connect an MCP client. The server auto-discovers detectors from `pysad.models.__all__` and statistics from `pysad.statistics.__all__`. Tool names use `pysad_<lowercase_name>`. Each tool includes metadata for constructor parameters and defaults.
 
 ### Optional PyO3 kernels
 
@@ -472,14 +472,14 @@ If a kernel is unavailable, the detector uses NumPy. PySAD does not require the 
 
 Use these guides to map your existing workflow to PySAD:
 
-- [Azure AI Anomaly Detector and Metrics Advisor](https://pysad.readthedocs.io/en/latest/guides/migrate_azure.html)
-- [AWS Lookout for Equipment and Kinesis RCF](https://pysad.readthedocs.io/en/latest/guides/migrate_aws.html)
-- [Darts](https://pysad.readthedocs.io/en/latest/guides/migrate_darts.html)
-- [Salesforce Merlion](https://pysad.readthedocs.io/en/latest/guides/migrate_merlion.html)
-- [Alibi Detect](https://pysad.readthedocs.io/en/latest/guides/migrate_alibi_detect.html)
-- [ADTK](https://pysad.readthedocs.io/en/latest/guides/migrate_adtk.html)
-- [StatsForecast and Nixtla](https://pysad.readthedocs.io/en/latest/guides/migrate_statsforecast.html)
-- [River](https://pysad.readthedocs.io/en/latest/guides/migrate_river.html)
+- [Azure AI Anomaly Detector and Metrics Advisor](https://pysad.readthedocs.io/en/stable/guides/migrate_azure.html)
+- [AWS Lookout for Equipment and Kinesis RCF](https://pysad.readthedocs.io/en/stable/guides/migrate_aws.html)
+- [Darts](https://pysad.readthedocs.io/en/stable/guides/migrate_darts.html)
+- [Salesforce Merlion](https://pysad.readthedocs.io/en/stable/guides/migrate_merlion.html)
+- [Alibi Detect](https://pysad.readthedocs.io/en/stable/guides/migrate_alibi_detect.html)
+- [ADTK](https://pysad.readthedocs.io/en/stable/guides/migrate_adtk.html)
+- [StatsForecast and Nixtla](https://pysad.readthedocs.io/en/stable/guides/migrate_statsforecast.html)
+- [River](https://pysad.readthedocs.io/en/stable/guides/migrate_river.html)
 
 ## Contributing
 

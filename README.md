@@ -521,3 +521,5 @@ PySAD is free software under the [BSD 3-Clause License](https://github.com/selim
   If PySAD is useful to you, a star helps other people find it.<br>
   To hear about new detectors and releases, choose <b>Watch → Custom → Releases</b>.
 </p>
+
+<!-- mcp-name: io.github.selimfirat/pysad -->

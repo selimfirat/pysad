@@ -7,8 +7,8 @@
 <h3 align="center">一遍扫描，捕获每个离群点。</h3>
 
 <p align="center">
-  面向多变量与单变量数据流的 Python 流式异常检测库。<br>
-  PySAD 在每个数据点到达时立即为其打分并学习，提供经过校准的告警、漂移处理与逐点预评估——完全基于 Python、NumPy、SciPy 和 scikit-learn。
+  面向实时遥测、日志、交易与时间序列的 Python 流式异常检测库。<br>
+  PySAD 在每个数据点到达时以有界内存即时打分并学习，提供经过校准的告警、漂移处理与逐点预评估——完全基于 Python、NumPy、SciPy 和 scikit-learn。
 </p>
 
 <p align="center">
@@ -34,6 +34,7 @@
 
 <p align="center">
   <a href="https://pysad.readthedocs.io/en/stable/"><b>文档</b></a> ·
+  <a href="https://pysad.readthedocs.io/en/latest/use_cases.html"><b>真实应用场景</b></a> ·
   <a href="https://pysad.readthedocs.io/en/stable/getting_started.html">入门</a> ·
   <a href="https://pysad.readthedocs.io/en/stable/cheatsheet.html">快速参考</a> ·
   <a href="#live-cli">实时 CLI</a> ·
@@ -42,22 +43,191 @@
   <a href="https://pysad.readthedocs.io/en/stable/detectors.html">检测器</a> ·
   <a href="https://pysad.readthedocs.io/en/stable/api.html">API</a> ·
   <a href="https://huggingface.co/spaces/selimfirat/pysad-space">PySAD Space</a> ·
-  <a href="https://selimfirat-pysad-space.static.hf.space/?tab=playground">交互式演练场</a> ·
+  <a href="https://selimfirat-pysad-space.static.hf.space/?tab=playground">演练场</a> ·
   <a href="https://selimfirat-pysad-space.static.hf.space/?tab=notebooks&path=nyc_taxi_alerts.ipynb">交互式笔记本</a> ·
   <a href="https://selimfirat-pysad-space.static.hf.space/?tab=selector">检测器选型器</a> ·
-  <a href="https://selimfirat-pysad-space.static.hf.space/?tab=datasets">数据集指南</a> ·
   <a href="https://colab.research.google.com/github/selimfirat/pysad/blob/master/examples/quickstart.ipynb">在 Colab 中试用</a>
 </p>
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/selimfirat/pysad/master/docs/images/stream.svg" alt="三个传感器的读数从左向右流入。鲁棒随机切割森林在每个点到达时为其打分。共形校准在一个尖峰、一段短暂的平台和一个低谷处发出告警。" width="100%">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/selimfirat/pysad/master/docs/images/stream-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/selimfirat/pysad/master/docs/images/stream-light.svg">
+    <img src="https://raw.githubusercontent.com/selimfirat/pysad/master/docs/images/stream-light.svg" alt="三个传感器的读数从左向右流入。鲁棒随机切割森林在每个点到达时为其打分。共形校准在一个尖峰、一段短暂的平台和一个低谷处发出告警。" width="100%">
+  </picture>
 </p>
 
 <p align="center"><sub>鲁棒随机切割森林（Robust Random Cut Forest）逐点为三个合成传感器的读数打分。共形校准把每个分数转换为它所超过的近期分数的比例，并在该值达到 0.995 时发出告警。</sub></p>
 
+## 为真实世界的数据流而生
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/selimfirat/pysad/master/docs/images/applications-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/selimfirat/pysad/master/docs/images/applications-light.svg">
+    <img src="https://raw.githubusercontent.com/selimfirat/pysad/master/docs/images/applications-light.svg" alt="PySAD 赋能的六大真实流式异常检测领域：航天与卫星遥测、金融欺诈与支付、AIOps 与日志流、工业物联网与传感器、网络安全，以及交通与需求激增，展示实时信号、异常告警与可组合 PySAD 流水线。" width="100%">
+  </picture>
+</p>
+
+<p align="center"><sub>六大生产领域：PySAD 在每个事件到达时一遍扫描完成打分与更新，无需等待离线重训或保存全部历史流。</sub></p>
+
+| 领域 | 真实流式场景与挑战 | 可组合 PySAD 流水线 | 方案蓝图与可运行示例 |
+|---|---|---|---|
+| **航天与卫星遥测** | 轨道状态与任务阶段不断演化的多通道航天器遥测（NASA `SMAP` 与 `MSL`） | `StandardScaler() \| RobustRandomCutForest() \| NonparametricDynamicThresholdPostprocessor()` | [应用指南](https://pysad.readthedocs.io/en/latest/use_cases.html#use-case-space-telemetry) · [漂移笔记本](https://github.com/selimfirat/pysad/blob/master/examples/concept_drift_and_adaptation.ipynb) |
+| **金融欺诈与支付** | 亚毫秒级逐笔交易风险打分与实时特征归因（`ULB` 30 维信用卡欺诈） | `LODA() \| ConformalProbabilityCalibrator() \| ThresholdFilter(0.99)`（配合 `explain_partial`） | [应用指南](https://pysad.readthedocs.io/en/latest/use_cases.html#use-case-financial-fraud) · [可解释性笔记本](https://github.com/selimfirat/pysad/blob/master/examples/interpretability.ipynb) |
+| **AIOps 与日志流** | 原始非结构化服务器日志行与集群监控指标（`SMD`） | `DrainLogParser() \| ShingleTransformer(4) \| LODA() \| ConformalProbabilityCalibrator()` | [应用指南](https://pysad.readthedocs.io/en/latest/use_cases.html#use-case-aiops-logs) · [流水线指南](https://pysad.readthedocs.io/en/stable/guides/pipelines.html) |
+| **工业物联网与传感器** | 存在概念漂移的涡轮机、泵站与产线多传感器遥测 | `DriftAdaptiveDetector(lambda: LODA()) \| SPOTProbabilityCalibrator()` | [应用指南](https://pysad.readthedocs.io/en/latest/use_cases.html#use-case-industrial-iot) · [AWS Lookout 迁移指南](https://pysad.readthedocs.io/en/stable/guides/migrate_aws.html) |
+| **网络安全** | 高吞吐网络数据包流（`KDD`）与动态主机连接边图流 | `KitNet()`（数据包特征）或 `MIDAS()`（图边流） | [应用指南](https://pysad.readthedocs.io/en/latest/use_cases.html#use-case-network-security) · [Kafka 与服务部署指南](https://pysad.readthedocs.io/en/stable/guides/serving.html) |
+| **交通与需求激增** | 具有日/周周期的客流与业务需求突变（NAB NYC Taxi） | `SeasonalHybridESD(period=48)` 或 `FluxEV(period=48)` | [应用指南](https://pysad.readthedocs.io/en/latest/use_cases.html#use-case-traffic-demand) · [NYC Taxi 笔记本](https://selimfirat-pysad-space.static.hf.space/?tab=notebooks&path=nyc_taxi_alerts.ipynb) |
+
+## 在科研与工业界的应用
+
+[Google Scholar](https://scholar.google.com/scholar?cites=3884618599898298487) 上有 60 多篇论文引用了 PySAD，GitHub 上有 [30 多个公开仓库](https://github.com/selimfirat/pysad/network/dependents) 依赖它，覆盖航天遥测、云基础设施、智能制造、能源与网络安全等领域：
+
+| 领域 | 论文 / 项目与机构 | PySAD 的使用方式 |
+|---|---|---|
+| **航天与卫星遥测** | **StrAD** — Parrino 等，CNRS / Inria / ENS-PSL / EDF R&D（KDD 2026）· [论文](https://inria.hal.science/hal-05654228) · [代码](https://github.com/magaliparrino/StrAD) | 直接在 NASA **SMAP** 卫星遥测、NASA **MSL**（好奇号火星车）遥测、SMD 服务器、SWaT 工控水处理与信用卡欺诈等 17 条真实流上运行 PySAD 的 `RobustRandomCutForest`、`HalfSpaceTrees`、`RSHash` 与 `LODA`。此外，航天器在线遥测文献也引用了 PySAD（[Yue 等，SPIE MeETech 2026](https://doi.org/10.1117/12.3124298)）。 |
+| **云基础设施与数据库遥测** | **SEAD** — Shah 等，Amazon Web Services（ICML 2025）· [论文](https://proceedings.mlr.press/v267/shah25c.html) | 将 PySAD 的 `IForestASD`、`xStream` 与 `RobustRandomCutForest` 作为无监督在线集成的基检测器，在 14 条公开数据流和 AWS 内部多服务器数据库云遥测流上进行了评估。 |
+| **超算日志、入侵与卫星数据** | **METER** — Zhu 等，北京理工大学 / 新加坡国立大学 / 浙江大学（PVLDB 2023）· [论文](https://arxiv.org/abs/2312.16831) | 使用 PySAD 在 470 万条 Blue Gene/L 超算日志、NSL-KDD/KDD99 网络入侵流和多光谱卫星数据上评估了七种流式检测器。 |
+| **实时网络入侵检测** | **AutoZeekWatch** — 纽约大学高速研究网络（NYU HSRN）· [代码](https://github.com/NYU-HSRN-Network-Data-Science-Group/AutoZeekWatch) | 将 `pysad.models.KitNet` 嵌入可部署的多进程实时入侵检测工具，持续为在线 Zeek 网络流量日志打分。 |
+| **工业制造与预测性维护** | **Dynamic Classifier Auditing** — Mateo 等，瓦伦西亚大学（*Applied Sciences* 2025）· [论文](https://arxiv.org/abs/2405.11960) | 基于 PySAD 的滑动窗口流式框架，在工业包装机传感器流上实时审计预测性维护分类器的决策可靠性。 |
+| **能源与天然气井监测** | **Abnormal Status in Natural Gas Wells** — Cao 等（ADMA 2024）· [论文](https://doi.org/10.1007/978-981-96-0811-9_8) · [代码](https://github.com/charles-cao/Anomaly-detection-in-natural-gas-wells) | 运行七种 PySAD 检测器（`HalfSpaceTrees`、`IForestASD`、`LODA`、`RobustRandomCutForest`、`RSHash`、`ExactStorm`、`xStream`）识别天然气井的异常运行状态。 |
+| **物联网与智慧农渔业** | **DQAT** — Romero & Suyama（SBrT 2024）· [代码](https://github.com/RomeroCode/DQAT) | 直接基于 PySAD 与 River 构建事件驱动的物联网实时数据质量保障框架，并在农业与水产养殖传感器流上验证。 |
+
+完整领域蓝图与端到端流水线请参阅[真实应用场景与案例指南](https://pysad.readthedocs.io/en/latest/use_cases.html#used-in-research-and-industry)。
+
+## 安装与快速开始
+
+```bash
+pip install pysad
+```
+
+或通过 Conda / Mamba / Pixi 安装（`conda install -c conda-forge pysad`）。PySAD 支持 Linux、macOS 和 Windows 上的 Python 3.11 至 3.14，核心检测器无需额外可选依赖或 JVM。从 `master` 安装最新开发版：`pip install git+https://github.com/selimfirat/pysad.git`。
+
+[![Open in PySAD Space](https://img.shields.io/badge/Hugging%20Face-PySAD%20Space-00757a?style=flat-square&logo=huggingface&logoColor=white&labelColor=0d1b22)](https://huggingface.co/spaces/selimfirat/pysad-space)
+[![Playground & Notebooks](https://img.shields.io/badge/Playground-WebAssembly-00757a?style=flat-square&logo=huggingface&logoColor=white&labelColor=0d1b22)](https://selimfirat-pysad-space.static.hf.space/?tab=playground)
+[![Open in JupyterLite](https://img.shields.io/badge/JupyterLite-Notebooks-00757a?style=flat-square&logo=jupyter&logoColor=white&labelColor=0d1b22)](https://selimfirat-pysad-space.static.hf.space/?tab=notebooks&path=nyc_taxi_alerts.ipynb)
+[![Open in Colab](https://img.shields.io/badge/Colab-Open%20Notebook-00757a?style=flat-square&logo=googlecolab&logoColor=white&labelColor=0d1b22)](https://colab.research.google.com/github/selimfirat/pysad/blob/master/examples/quickstart.ipynb)
+
+### 逐点为数据流打分
+
+```python
+import numpy as np
+from pysad.evaluation import AUROCMetric
+from pysad.models import LODA
+from pysad.utils import ArrayStreamer
+
+# 一个包含 2,000 个点、4 个特征的数据流。每隔 50 个点有一个异常点。
+rng = np.random.default_rng(42)
+X = rng.normal(size=(2000, 4))
+y = np.zeros(2000, dtype=int)
+y[::50] = 1
+X[y == 1, :2] += 3  # 在四个特征中的两个上平移异常点
+
+model = LODA(random_state=0)
+metric = AUROCMetric()
+
+for x, label in ArrayStreamer().iter(X, y):
+    score = model.fit_score_partial(x)  # 先为 x 打分，再从中学习
+    metric.update(label, score)
+
+print(f"AUROC: {metric.get():.3f}")  # 输出 AUROC: 0.961
+```
+
+### 把分数转换为校准告警
+
+分数越高始终表示越异常，但原始分数没有固定尺度。使用 `|` 将检测器与 `ConformalProbabilityCalibrator`（或用于极值阈值的 `SPOTProbabilityCalibrator`）串联成流水线，将分数映射到 `[0, 1]` 并在接近 `1` 时告警：
+
+```python
+from pysad.transform.probability_calibration import ConformalProbabilityCalibrator
+
+pipeline = LODA(random_state=0) | ConformalProbabilityCalibrator(window_size=500)
+
+alerts = []
+for t, x in enumerate(ArrayStreamer().iter(X)):
+    calibrated = pipeline.fit_score_partial(x)
+    if t >= 200 and calibrated >= 0.99:  # 跳过短暂的预热阶段
+        alerts.append(t)
+
+# 输出：19 alerts, 15 of them true anomalies
+print(f"{len(alerts)} alerts, {y[alerts].sum()} of them true anomalies")
+```
+
+### 在线解析原始日志并解释告警
+
+使用 `DrainLogParser` 实时解析非结构化日志行，并在一条可组合流水线中检测异常日志序列：
+
+```python
+from pysad.models import LODA
+from pysad.transform.preprocessing import DrainLogParser, ShingleTransformer
+from pysad.transform.probability_calibration import ConformalProbabilityCalibrator
+
+log_pipeline = (
+    DrainLogParser()
+    | ShingleTransformer(shingle_size=4)
+    | LODA(random_state=0)
+    | ConformalProbabilityCalibrator(window_size=200)
+)
+
+lines = [
+    "INFO api-1 GET /health 200 4ms",
+    "INFO api-2 POST /orders 201 18ms",
+    "INFO api-3 GET /items 200 7ms",
+    "INFO api-1 GET /health 200 5ms",
+] * 25 + ["ERROR db-0 connection pool exhausted after 30000ms"]
+
+scores = [log_pipeline.fit_score_partial(line) for line in lines]
+print(
+    f"Normal: {scores[-2]:.3f}, error spike: {scores[-1]:.3f}"
+)  # Normal: 0.180, error spike: 0.990
+```
+
+使用 `LODA.explain_partial()` 对导致多变量异常分数的特征贡献进行排序：
+
+```python
+rng = np.random.default_rng(0)
+X_train = rng.normal(size=(2000, 8))
+detector = LODA(random_state=0).fit(X_train)
+
+point = rng.normal(size=8)
+point[[2, 5]] += 6.0  # 平移特征 2 和 5
+
+contributions = detector.explain_partial(point)
+print(
+    f"Score: {detector.score_partial(point):.2f}, top features: {contributions.argsort()[::-1].tolist()[:2]}"
+)
+# 输出：Score: 2.81, top features: [2, 5]
+```
+
+### 接入 Kafka、Polars 与 PyOD
+
+检测器每次接收一个点的 NumPy 数组，因此任何流式循环都可以直接接入——Kafka/Redpanda 消费者、WebSocket、CSV 读取器或 PyFlink 算子：
+
+```python
+import json
+
+for message in consumer:  # 例如一个 Kafka 消费者
+    x = np.asarray(json.loads(message.value)["features"], dtype=float)
+    score = model.fit_score_partial(x)
+```
+
+`ArrayStreamer`、`PandasStreamer`、`PolarsStreamer` 和 `CSVStreamer` 可以逐行回放数组、DataFrame 与 CSV 文件，便于离线实验。封装任意 [PyOD](https://github.com/yzhao062/pyod) 批处理检测器并在滑动窗口上定期重新训练（`pip install pyod`）：
+
+```python
+from pyod.models.iforest import IForest
+from pysad.integrations import ReferenceWindowModel
+
+# 在最近 200 个点上训练批处理孤立森林，每 50 个点重新训练一次。
+model = ReferenceWindowModel(IForest, window_size=200, sliding_size=50, initial_window_X=X[:100])
+for x in ArrayStreamer().iter(X[100:]):
+    score = model.fit_score_partial(x)
+```
+
+PySAD 还提供 `PySADToRiverAdapter` 与 `PredictiveAnomalyDetector` 以接入 [River](https://github.com/online-ml/river) 流水线、`PySADToScikitLearnAdapter` 以接入 [scikit-learn](https://scikit-learn.org/) 流水线，以及 `PySADToCapyMoaAdapter` 用于在不安装 CapyMoa 或 Java 的情况下接入 [CapyMoa](https://github.com/adaptive-machine-learning/CapyMOA) 数据流。更多完整流程请参阅[真实应用场景](https://pysad.readthedocs.io/en/latest/use_cases.html)、[入门教程](https://pysad.readthedocs.io/en/stable/getting_started.html)、[操作指南](https://pysad.readthedocs.io/en/stable/guides/index.html)与 [API 参考](https://pysad.readthedocs.io/en/stable/api.html)。
+
 ## 为什么选择 PySAD
 
-批处理检测器需要拿到完整数据集才能建立模型。流式检测器在数据点到达时即时更新，无需等待完整数据集。PySAD 为多变量和单变量数据流提供统一的逐点打分与学习接口，支持概念漂移数据流。[Google Scholar](https://scholar.google.com/scholar?cites=3884618599898298487) 上有 60 多篇论文引用了它，GitHub 上有 [30 多个公开仓库](https://github.com/selimfirat/pysad/network/dependents) 在使用它。
+批处理检测器需要拿到完整数据集才能建立模型。流式检测器在数据点到达时即时更新，无需等待完整数据集。PySAD 为多变量和单变量数据流提供统一的逐点打分与学习接口，支持概念漂移数据流。
 
 <table>
 <tr>
@@ -81,14 +251,14 @@
 
 #### 统一尺度的校准告警
 
-`ConformalProbabilityCalibrator`、基于极值理论的 `SPOTProbabilityCalibrator` 和 `GaussianTailProbabilityCalibrator` 将任意原始分数映射到 `[0, 1]`，并可配合 `ThresholdFilter` 与 `QuantileFilter` 输出二值告警。
+`ConformalProbabilityCalibrator`、基于极值理论的 `SPOTProbabilityCalibrator` 和 `GaussianTailProbabilityCalibrator` 将任意原始分数映射到 `[0, 1]`，并可配合 `ThresholdFilter`、`QuantileFilter` 与 `NonparametricDynamicThresholdPostprocessor` 输出二值告警。
 
 </td>
 <td valign="top">
 
 #### 开箱即用的流式评估
 
-`evaluate_stream`、`ArrayStreamer`、`PandasStreamer`、`PolarsStreamer` 和 `CSVStreamer` 可逐点回放流数据；`AUROCMetric`、`AUPRMetric` 和 `WindowedMetric` 逐点更新指标，覆盖 17 个带标签的 ODDS 数据集、58 条 NAB 序列与 ULB 信用卡欺诈数据集。
+`evaluate_stream`、`ArrayStreamer`、`PandasStreamer`、`PolarsStreamer` 和 `CSVStreamer` 可逐点回放流数据；`AUROCMetric`、`AUPRMetric` 和 `WindowedMetric` 逐点更新指标，覆盖 17 个带标签的 ODDS 数据集、58 条 NAB 序列、NASA SMAP/MSL 遥测与 ULB 信用卡欺诈数据集。
 
 </td>
 </tr>
@@ -112,173 +282,6 @@
 
 [PyOD](https://github.com/yzhao062/pyod) 等批处理离群点检测器在固定数据集上训练，要利用新数据就必须重新训练。[River](https://github.com/online-ml/river) 和 [CapyMOA](https://github.com/adaptive-machine-learning/CapyMOA) 等通用在线学习框架把异常检测当作众多模块之一（且 CapyMOA 依赖 Java）。PySAD 专注于流式异常检测：纯 NumPy/SciPy 高性能检测器、流水线组合、分数校准、漂移处理与逐点预评估一体化。
 
-## 安装
-
-```bash
-pip install pysad
-```
-
-或通过 Conda / Mamba / Pixi 安装：
-
-```bash
-conda install -c conda-forge pysad
-```
-
-PySAD 支持 Linux、macOS 和 Windows 上的 Python 3.11 至 3.14。核心检测器无需额外可选依赖或 JVM。
-
-从 `master` 分支安装最新开发版本：
-
-```bash
-pip install git+https://github.com/selimfirat/pysad.git
-```
-
-如需以可编辑模式安装并包含开发依赖，请参阅[贡献指南](https://pysad.readthedocs.io/en/latest/contributing.html)。
-
-### 实时命令行工具：`pysad-live`
-
-<a id="live-cli"></a>
-
-安装 `pysad` 时会自动提供 `pysad-live` 命令。在终端中实时为数据流打分：
-
-```bash
-pysad-live --source synthetic --detector loda --calibrator conformal
-```
-
-添加 `--web` 可在浏览器中打开仪表盘，或通过 `--source data.csv` 为自己的 CSV 文件打分。所有参数请参阅[实时仪表盘指南](https://pysad.readthedocs.io/en/latest/guides/live_dashboard.html)与 [CLI 参考](https://pysad.readthedocs.io/en/latest/api/live.html)。
-
-## MCP 服务器与可选内核
-
-- [`pysad.mcp`](https://pysad.readthedocs.io/en/latest/guides/mcp.html) 通过 Model Context Protocol (MCP) 暴露检测器、漂移检测器与特征归因功能。安装 `pysad[mcp]` 后运行 `pysad-mcp` 即可连接 MCP 客户端。服务端会自动从 `pysad.models.__all__` 与 `pysad.statistics.__all__` 发现组件，工具名称为 `pysad_<lowercase_name>`，并附带构造参数与默认值的元数据。
-
-### 可选 PyO3 内核
-
-安装带可选 PyO3 Rust 内核的 PySAD：
-
-```bash
-pip install "pysad[kernels]"
-```
-
-该扩展为四个检测器提供加速内核：
-
-- `HalfSpaceTrees` 和 `RobustRandomCutForest` 会自动使用可用的树内核。
-- `LODA` 默认使用 NumPy，设置 `use_rust=True` 可启用密度内核。
-- `StreamKMPlusPlus` 默认使用 NumPy，设置 `use_rust=True` 可启用加权 Lloyd 内核；采样仍保留在 Python 中，浮点舍入差异可能改变簇分配结果。
-
-当内核不可用时，检测器会自动回退到 NumPy。PySAD 并不依赖该扩展，pickle 序列化文件也可在无内核环境下正常加载。
-
-## 迁移指南
-
-可借助以下指南将现有工作流迁移到 PySAD：
-
-- [Azure AI Anomaly Detector and Metrics Advisor](https://pysad.readthedocs.io/en/latest/guides/migrate_azure.html)
-- [AWS Lookout for Equipment and Kinesis RCF](https://pysad.readthedocs.io/en/latest/guides/migrate_aws.html)
-- [Darts](https://pysad.readthedocs.io/en/latest/guides/migrate_darts.html)
-- [Salesforce Merlion](https://pysad.readthedocs.io/en/latest/guides/migrate_merlion.html)
-- [Alibi Detect](https://pysad.readthedocs.io/en/latest/guides/migrate_alibi_detect.html)
-- [ADTK](https://pysad.readthedocs.io/en/latest/guides/migrate_adtk.html)
-- [StatsForecast and Nixtla](https://pysad.readthedocs.io/en/latest/guides/migrate_statsforecast.html)
-- [River](https://pysad.readthedocs.io/en/latest/guides/migrate_river.html)
-
-## 快速开始
-
-[![Open in PySAD Space](https://img.shields.io/badge/Hugging%20Face-PySAD%20Space-00757a?style=flat-square&logo=huggingface&logoColor=white&labelColor=0d1b22)](https://huggingface.co/spaces/selimfirat/pysad-space)
-[![Playground & Notebooks](https://img.shields.io/badge/Playground-WebAssembly-00757a?style=flat-square&logo=huggingface&logoColor=white&labelColor=0d1b22)](https://selimfirat-pysad-space.static.hf.space/?tab=playground)
-[![Open in JupyterLite](https://img.shields.io/badge/JupyterLite-Notebooks-00757a?style=flat-square&logo=jupyter&logoColor=white&labelColor=0d1b22)](https://selimfirat-pysad-space.static.hf.space/?tab=notebooks&path=nyc_taxi_alerts.ipynb)
-[![Open in Colab](https://img.shields.io/badge/Colab-Open%20Notebook-00757a?style=flat-square&logo=googlecolab&logoColor=white&labelColor=0d1b22)](https://colab.research.google.com/github/selimfirat/pysad/blob/master/examples/quickstart.ipynb)
-
-逐点为数据流打分，并在运行过程中评估检测器：
-
-```python
-import numpy as np
-from pysad.evaluation import AUROCMetric
-from pysad.models import LODA
-from pysad.utils import ArrayStreamer
-
-# 一个包含 2,000 个点、4 个特征的数据流。每隔 50 个点有一个异常点。
-rng = np.random.default_rng(42)
-X = rng.normal(size=(2000, 4))
-y = np.zeros(2000, dtype=int)
-y[::50] = 1
-X[y == 1, :2] += 3  # 在四个特征中的两个上平移异常点
-
-model = LODA(random_state=0)
-metric = AUROCMetric()
-
-for x, label in ArrayStreamer().iter(X, y):
-    score = model.fit_score_partial(x)  # 先为 x 打分，再从中学习
-    metric.update(label, score)
-
-print(f"AUROC: {metric.get():.3f}")  # 输出 AUROC: 0.960
-```
-
-### 把分数转换为告警
-
-分数越高表示越异常，但原始分数没有固定尺度。使用 `|` 将检测器与 `ConformalProbabilityCalibrator`（或用于极值阈值的 `SPOTProbabilityCalibrator`）串联成流水线，将分数映射到 `[0, 1]` 并在接近 `1` 时告警：
-
-```python
-from pysad.transform.probability_calibration import ConformalProbabilityCalibrator
-
-pipeline = LODA(random_state=0) | ConformalProbabilityCalibrator(window_size=500)
-
-alerts = []
-for t, x in enumerate(ArrayStreamer().iter(X)):
-    calibrated = pipeline.fit_score_partial(x)
-    if t >= 200 and calibrated >= 0.99:  # 跳过短暂的预热阶段
-        alerts.append(t)
-
-# 输出：20 alerts, 15 of them true anomalies
-print(f"{len(alerts)} alerts, {y[alerts].sum()} of them true anomalies")
-```
-
-### 解释触发告警的特征
-
-使用 `LODA.explain_partial()` 对导致异常分数的特征贡献进行排序：
-
-```python
-rng = np.random.default_rng(0)
-X_train = rng.normal(size=(2000, 8))
-detector = LODA(random_state=0).fit(X_train)
-
-point = rng.normal(size=8)
-point[[2, 5]] += 6.0  # 平移特征 2 和 5
-
-contributions = detector.explain_partial(point)
-print(
-    f"Score: {detector.score_partial(point):.2f}, top features: {contributions.argsort()[::-1].tolist()[:2]}"
-)
-# 输出：Score: 3.46, top features: [2, 5]
-```
-
-### 处理你自己的数据流
-
-检测器每次接收一个点的 NumPy 数组，因此任何循环都可以使用：CSV 读取器、套接字或消息队列消费者。
-
-```python
-import json
-
-for message in consumer:  # 例如一个 Kafka 消费者
-    x = np.asarray(json.loads(message.value)["features"], dtype=float)
-    score = model.fit_score_partial(x)
-```
-
-`ArrayStreamer`、`PandasStreamer`、`PolarsStreamer` 和 `CSVStreamer` 可以逐行回放数组、DataFrame 与 CSV 文件，便于实验。
-
-### 联合使用 PyOD、River 与 scikit-learn
-
-封装任意 [PyOD](https://github.com/yzhao062/pyod) 批处理检测器并在滑动窗口上定期重新训练（`pip install pyod`）：
-
-```python
-from pyod.models.iforest import IForest
-from pysad.integrations import ReferenceWindowModel
-
-# 在最近 200 个点上训练批处理孤立森林，每 50 个点重新训练一次。
-model = ReferenceWindowModel(IForest, window_size=200, sliding_size=50, initial_window_X=X[:100])
-for x in ArrayStreamer().iter(X[100:]):
-    score = model.fit_score_partial(x)
-```
-
-PySAD 还提供 `PySADToRiverAdapter` 与 `PredictiveAnomalyDetector` 以接入 [River](https://github.com/online-ml/river) 流水线、`PySADToScikitLearnAdapter` 以接入 [scikit-learn](https://scikit-learn.org/) 流水线，以及 `PySADToCapyMoaAdapter` 用于在不安装 CapyMoa 或 Java 的情况下接入 [CapyMoa](https://github.com/adaptive-machine-learning/CapyMOA) 数据流。更多完整流程请参阅[入门教程](https://pysad.readthedocs.io/en/stable/getting_started.html)、[操作指南](https://pysad.readthedocs.io/en/stable/guides/index.html)与[API 参考](https://pysad.readthedocs.io/en/stable/api.html)。
-
 ## 基准测试与库对比
 
 PySAD 采用逐点预评估（使用默认参数与随机种子 0，在学习每个点之前先由 `fit_score_partial` 为其打分）测试所有检测器：
@@ -289,7 +292,11 @@ PySAD 采用逐点预评估（使用默认参数与随机种子 0，在学习每
 在流式评估开始前，每项基准都会使用所评估数据点的最小值与最大值将每个特征缩放到 `[0, 1]`（请参阅[评估方法](https://pysad.readthedocs.io/en/stable/benchmarks/methodology.html)）。真实在线数据流无法预先获知未来的取值范围；仅依据初始前缀进行因果缩放可能会改变部分数据流上的 AUROC 与检测器排名，尤其是 `HalfSpaceTrees` 和 `RSHash` 等有界网格检测器。在实际在线流中，请从历史数据或已知物理上下限获取范围。
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/selimfirat/pysad/master/docs/images/comparison.svg" alt="在 17 个 ODDS 数据集上对比 PySAD、River、CapyMOA 与 PyOD 的吞吐量（点/秒）和平均 AUROC 散点图。" width="100%">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/selimfirat/pysad/master/docs/images/comparison-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/selimfirat/pysad/master/docs/images/comparison-light.svg">
+    <img src="https://raw.githubusercontent.com/selimfirat/pysad/master/docs/images/comparison-light.svg" alt="在 17 个 ODDS 数据集上对比 PySAD、River、CapyMOA 与 PyOD 的吞吐量（点/秒）和平均 AUROC 散点图。" width="100%">
+  </picture>
 </p>
 
 <p align="center"><sub>同硬件、17 个 ODDS 数据集上的逐点预评估基准测试（默认参数，种子 0；特征按每条评估数据流的最小值与最大值缩放到 [0, 1]）。PySAD 检测器占据右上角的速度与精度前沿。</sub></p>
@@ -317,13 +324,14 @@ PySAD 采用逐点预评估（使用默认参数与随机种子 0，在学习每
 
 | 你的数据 | 首选 | 原因 |
 |---|---|---|
+| 航天器或多通道传感器遥测 | `RobustRandomCutForest` + `NonparametricDynamicThresholdPostprocessor` | 适应演化中的多变量工况并应用 Telemanom 风格动态阈值 |
 | 具有日周期或周周期的单变量序列 | `SeasonalHybridESD` | 去除周期成分。窗口中较早出现的异常对它影响很小 |
 | 没有明显周期的单变量序列 | `MedianAbsoluteDeviation` | 窗口中的异常对它影响很小。只使用近期的值，因此能跟随漂移 |
 | 时间序列中的异常子序列 | `DAMP` 或 `SAND` | 识别异常波形子序列，而不仅是单点尖峰 |
 | 多个特征，初次尝试 | `LODA` | 极快（约 40 µs/点），参数少，逐点学习并支持 `explain_partial` |
 | 特征取值范围已知 | `HalfSpaceTrees` | 每个点的处理时间恒定，以上一个窗口为参照打分 |
 | 特征很多 | `xStream` | 用流式哈希把数据点投影到更少的特征上 |
-| 网络流量或日志 | `KitNet` 或 `DrainLogParser` + `LODA` | `KitNet` 专为实时网络入侵检测设计；`DrainLogParser` 将原始日志解析为事件 ID |
+| 网络流量或日志 | `KitNet`、`MIDAS` 或 `DrainLogParser` + `LODA` | `KitNet` 面向数据包入侵；`MIDAS` 检测图边流；`DrainLogParser` 将原始日志解析为事件 ID |
 | 分布发生突变（概念漂移） | `DriftAdaptiveDetector` | 当 Page-Hinkley 监测到分数漂移时自动重置任意检测器 |
 | 你已在使用的 PyOD 模型 | `ReferenceWindowModel` | 在滑动窗口上反复重新训练任意 PyOD 批处理模型 |
 
@@ -417,12 +425,59 @@ PySAD 采用逐点预评估（使用默认参数与随机种子 0，在学习每
 |---|---|
 | 预处理 | `StandardScaler`、`MinMaxScaler`、`InstanceStandardScaler`、`InstanceUnitNormScaler`、`ShingleTransformer`、`DrainLogParser`、`FunctionTransformer`、`SeasonalTrendDecomposer`、`ModifiedSTLResidualTransformer`、`OneShotSTL` |
 | 投影 | `StreamhashProjector`、`GaussianRandomProjector`、`SparseRandomProjector` |
-| 后处理 | 累计及窗口化的分数均值、最大值、中位数、z 分数，`DynamicThresholdPostprocessor`（Telemanom），`ThresholdFilter`，`QuantileFilter` |
+| 后处理 | 累计及窗口化的分数均值、最大值、中位数、z 分数，`NonparametricDynamicThresholdPostprocessor`（Telemanom），`ThresholdFilter`，`QuantileFilter` |
 | 校准 | `AnomalyLikelihoodProbabilityCalibrator`、`ConformalProbabilityCalibrator`、`GaussianTailProbabilityCalibrator`、`SPOTProbabilityCalibrator` |
 | 组合与漂移 | `StreamPipeline`（`\|`）、`ModelEnsemble`（`&`，含 5 种分数集成器：`Average`、`Maximum`、`Median`、`AOM`、`MOA`）、`DriftAdaptiveDetector` 以及 10 种漂移检测器（`ADWINMeter`、`PageHinkleyMeter`、`KSWINMeter`、`DDMMeter`、`EDDMMeter`、`FHDDMMeter`、`HDDMAMeter`、`HDDMWMeter`） |
 | 生态集成 | `ReferenceWindowModel`、`OneFitModel`（PyOD），`PySADToRiverAdapter`、`PredictiveAnomalyDetector`（River），`PySADToScikitLearnAdapter`（scikit-learn），`PySADToCapyMoaAdapter`（CapyMoa） |
 | 评估与可视化 | `evaluate_stream`、`AUROCMetric`、`AUPRMetric`、`PrecisionMetric`、`RecallMetric`、`WindowedMetric`、`RollingMetric`、`plot_stream` |
-| 流式数据与统计量 | `ArrayStreamer`、`PandasStreamer`、`PolarsStreamer`、`CSVStreamer`、`Data`（17 个 ODDS 数据集、58 条 NAB 序列、ULB 信用卡欺诈），以及在线统计量（`AverageMeter`、`VarianceMeter`、`DDSketchMeter`、`OnlinePeriodicityMeter` 等） |
+| 流式数据与统计量 | `ArrayStreamer`、`PandasStreamer`、`PolarsStreamer`、`CSVStreamer`、`Data`（17 个 ODDS 数据集、58 条 NAB 序列、NASA SMAP/MSL 遥测、ULB 信用卡欺诈），以及在线统计量（`AverageMeter`、`VarianceMeter`、`DDSketchMeter`、`OnlinePeriodicityMeter` 等） |
+
+## 实时 CLI、MCP 服务器与可选内核
+
+### 实时命令行工具：`pysad-live`
+
+<a id="live-cli"></a>
+
+安装 `pysad` 时会自动提供 `pysad-live` 命令。在终端中实时为数据流打分：
+
+```bash
+pysad-live --source synthetic --detector loda --calibrator conformal
+```
+
+添加 `--web` 可在浏览器中打开仪表盘，或通过 `--source data.csv` 为自己的 CSV 文件打分。所有参数请参阅[实时仪表盘指南](https://pysad.readthedocs.io/en/latest/guides/live_dashboard.html)与 [CLI 参考](https://pysad.readthedocs.io/en/latest/api/live.html)。
+
+### MCP 服务器
+
+- [`pysad.mcp`](https://pysad.readthedocs.io/en/latest/guides/mcp.html) 通过 Model Context Protocol (MCP) 暴露检测器、漂移检测器与特征归因功能。安装 `pysad[mcp]` 后运行 `pysad-mcp` 即可连接 MCP 客户端。服务端会自动从 `pysad.models.__all__` 与 `pysad.statistics.__all__` 发现组件，工具名称为 `pysad_<lowercase_name>`，并附带构造参数与默认值的元数据。
+
+### 可选 PyO3 内核
+
+安装带可选 PyO3 Rust 内核的 PySAD：
+
+```bash
+pip install "pysad[kernels]"
+```
+
+该扩展为四个检测器提供加速内核：
+
+- `HalfSpaceTrees` 和 `RobustRandomCutForest` 会自动使用可用的树内核。
+- `LODA` 默认使用 NumPy，设置 `use_rust=True` 可启用密度内核。
+- `StreamKMPlusPlus` 默认使用 NumPy，设置 `use_rust=True` 可启用加权 Lloyd 内核；采样仍保留在 Python 中，浮点舍入差异可能改变簇分配结果。
+
+当内核不可用时，检测器会自动回退到 NumPy。PySAD 并不依赖该扩展，pickle 序列化文件也可在无内核环境下正常加载。
+
+## 迁移指南
+
+可借助以下指南将现有工作流迁移到 PySAD：
+
+- [Azure AI Anomaly Detector and Metrics Advisor](https://pysad.readthedocs.io/en/latest/guides/migrate_azure.html)
+- [AWS Lookout for Equipment and Kinesis RCF](https://pysad.readthedocs.io/en/latest/guides/migrate_aws.html)
+- [Darts](https://pysad.readthedocs.io/en/latest/guides/migrate_darts.html)
+- [Salesforce Merlion](https://pysad.readthedocs.io/en/latest/guides/migrate_merlion.html)
+- [Alibi Detect](https://pysad.readthedocs.io/en/latest/guides/migrate_alibi_detect.html)
+- [ADTK](https://pysad.readthedocs.io/en/latest/guides/migrate_adtk.html)
+- [StatsForecast and Nixtla](https://pysad.readthedocs.io/en/latest/guides/migrate_statsforecast.html)
+- [River](https://pysad.readthedocs.io/en/latest/guides/migrate_river.html)
 
 ## 参与贡献
 

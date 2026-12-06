@@ -7,6 +7,12 @@ Choose a guide for the task you need to complete. These guides assume familiarit
 
    .. container:: card
 
+      :doc:`Real-world applications </use_cases>`
+
+      End-to-end streaming blueprints for space telemetry, financial fraud, AIOps logs, industrial IoT, network security, and seasonal demand, plus published uses.
+
+   .. container:: card
+
       :doc:`quickstart`
 
       Score a stream point by point, measure AUROC, and raise alerts.

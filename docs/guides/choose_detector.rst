@@ -4,7 +4,7 @@
 Choose a detector
 =================
 
-Choose two or three candidates from the table, then compare them on your data. For interactive constraint filtering and auto-generated pipeline snippets across all detectors, open `Choosing Anomaly Detector <https://selimfirat-pysad-space.static.hf.space/?tab=selector>`_ or try candidates live in the `PySAD Space Playground <https://selimfirat-pysad-space.static.hf.space/?tab=playground>`_.
+Choose two or three candidates from the table, then compare them on your data. Looking for end-to-end domain pipelines? See :doc:`/use_cases` for complete streaming blueprints across space telemetry, financial fraud, AIOps logs, industrial IoT, network security, and seasonal demand. For interactive constraint filtering and auto-generated pipeline snippets across all detectors, open `Choosing Anomaly Detector <https://selimfirat-pysad-space.static.hf.space/?tab=selector>`_ or try candidates live in the `PySAD Space Playground <https://selimfirat-pysad-space.static.hf.space/?tab=playground>`_.
 
 Find candidates
 ---------------
@@ -36,6 +36,15 @@ In the table, a window is the set of the most recent points that a detector keep
    * - Network traffic
      - :class:`~pysad.models.KitNet`
      - Its authors made it for live detection of network intrusions. With the defaults, it gives 0 for the first 100 points and stops learning after 1,100. Set ``grace_feature_mapping`` and ``grace_anomaly_detector`` for the length of the stream
+   * - Graph edge streams (port scans, DDoS bursts)
+     - :class:`~pysad.models.MIDAS`
+     - Scores ``[source, destination]`` edge bursts in constant memory using count-min sketches
+   * - Spacecraft & multi-sensor telemetry
+     - :class:`~pysad.models.RobustRandomCutForest` + :class:`~pysad.transform.postprocessing.NonparametricDynamicThresholdPostprocessor`
+     - Handles contextual telemetry sequences and applies NASA Telemanom dynamic thresholding without labeled anomalies
+   * - Unstructured server & application logs
+     - :class:`~pysad.transform.preprocessing.DrainLogParser` + :class:`~pysad.models.LODA`
+     - Parses raw log lines into streaming event IDs and detects unseen template bursts via ``|`` pipeline composition
    * - A PyOD model that you already use
      - :class:`~pysad.integrations.ReferenceWindowModel`
      - Fits the model again on a sliding window. See :doc:`pyod`
@@ -105,5 +114,6 @@ Start with the defaults. If tuning is needed, focus on these parameters:
 Next steps
 ----------
 
+- :doc:`/use_cases` walks through complete end-to-end pipelines for six real-world domains.
 - :doc:`evaluate` explains the metrics for the comparison.
 - :doc:`alerts` shows how to turn the scores into alerts.

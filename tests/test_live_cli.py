@@ -3,7 +3,7 @@ import json
 import pytest
 
 from pysad.live.cli import build_parser, main
-from pysad.live.terminal import available_detectors
+from pysad.live.terminal import available_calibrators, available_detectors
 from pysad.version import __version__
 
 
@@ -16,6 +16,7 @@ def test_build_parser_defaults() -> None:
     assert args.json_output is False
     assert args.detector == "loda"
     assert args.calibrator == "conformal"
+    assert args.list_calibrators is False
     assert args.threshold == 0.95
     assert args.port == 8080
     assert args.host == "127.0.0.1"
@@ -36,6 +37,15 @@ def test_main_list_detectors_prints_detector_names(capsys) -> None:
     assert detector_names == available_detectors()
     assert "LODA" in detector_names
     assert "HalfSpaceTrees" in detector_names
+
+
+def test_main_list_calibrators_prints_calibrator_names(capsys) -> None:
+    assert main(["--list-calibrators"]) == 0
+
+    calibrator_names = capsys.readouterr().out.splitlines()
+    assert calibrator_names == available_calibrators()
+    assert "ConformalProbabilityCalibrator" in calibrator_names
+    assert "SPOTProbabilityCalibrator" in calibrator_names
 
 
 def test_main_json_output_emits_one_valid_line_per_point(tmp_path, capsys) -> None:

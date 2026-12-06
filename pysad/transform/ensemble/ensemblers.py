@@ -73,6 +73,14 @@ class AverageScoreEnsembler(_DeterministicScoreEnsembler):
 
     Args:
         estimator_weights (np.float64 array of shape (num_anomaly_detectors,) or (1, num_anomaly_detectors) or None): Detector weights. If None, all detectors receive uniform weights (Default=None).
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.transform.ensemble import AverageScoreEnsembler
+        >>> scores = np.array([[0.1, 0.5, 0.9], [0.8, 0.2, 0.4]])
+        >>> ensembler = AverageScoreEnsembler()
+        >>> [round(float(x), 4) for x in ensembler.fit_transform(scores)]
+        [0.5, 0.4667]
     """
 
     def __init__(self, estimator_weights: NDArray[Any] | None = None) -> None:
@@ -98,14 +106,32 @@ class AverageScoreEnsembler(_DeterministicScoreEnsembler):
 
 
 class MaximumScoreEnsembler(_DeterministicScoreEnsembler):
-    """Combines the scores of multiple anomaly detectors by taking their maximum :cite:`zhao2020combo`."""
+    """Combines the scores of multiple anomaly detectors by taking their maximum :cite:`zhao2020combo`.
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.transform.ensemble import MaximumScoreEnsembler
+        >>> scores = np.array([[0.1, 0.5, 0.9], [0.8, 0.2, 0.4]])
+        >>> ensembler = MaximumScoreEnsembler()
+        >>> [round(float(x), 4) for x in ensembler.fit_transform(scores)]
+        [0.9, 0.8]
+    """
 
     def _combine(self, scores: NDArray[np.float64]) -> NDArray[np.float64]:
         return np.asarray(scores.max(axis=1), dtype=np.float64)
 
 
 class MedianScoreEnsembler(_DeterministicScoreEnsembler):
-    """Combines the scores of multiple anomaly detectors by taking their median :cite:`zhao2020combo`."""
+    """Combines the scores of multiple anomaly detectors by taking their median :cite:`zhao2020combo`.
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.transform.ensemble import MedianScoreEnsembler
+        >>> scores = np.array([[0.1, 0.5, 0.9], [0.8, 0.2, 0.4]])
+        >>> ensembler = MedianScoreEnsembler()
+        >>> [round(float(x), 4) for x in ensembler.fit_transform(scores)]
+        [0.5, 0.4]
+    """
 
     def _combine(self, scores: NDArray[np.float64]) -> NDArray[np.float64]:
         return np.asarray(np.median(scores, axis=1), dtype=np.float64)
@@ -200,6 +226,15 @@ class AverageOfMaximumScoreEnsembler(_BucketScoreEnsembler):
         method (str): Either ``'static'`` or ``'dynamic'``. If ``'dynamic'``, the ensembler builds buckets randomly with a dynamic bucket size (Default='static').
         bootstrap_estimators (bool): Whether estimators are drawn with replacement across buckets (Default=False).
         random_state (int, np.random.RandomState or None): Seed or random number generator for the bucket assignment. None draws from NumPy's global random state, which ``pysad.utils.fix_seed`` seeds (Default=None).
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.transform.ensemble import AverageOfMaximumScoreEnsembler
+        >>> scores = np.array([[0.1, 0.5, 0.9, 0.2, 0.7, 0.4],
+        ...                    [0.8, 0.2, 0.4, 0.6, 0.1, 0.3]])
+        >>> ensembler = AverageOfMaximumScoreEnsembler(n_buckets=3, random_state=0)
+        >>> [round(float(x), 4) for x in ensembler.fit_transform(scores)]
+        [0.7, 0.6]
     """
 
     _aom = True
@@ -229,6 +264,15 @@ class MaximumOfAverageScoreEnsembler(_BucketScoreEnsembler):
         method (str): Either ``'static'`` or ``'dynamic'``. If ``'dynamic'``, the ensembler builds buckets randomly with a dynamic bucket size (Default='static').
         bootstrap_estimators (bool): Whether estimators are drawn with replacement across buckets (Default=False).
         random_state (int, np.random.RandomState or None): Seed or random number generator for the bucket assignment. None draws from NumPy's global random state, which ``pysad.utils.fix_seed`` seeds (Default=None).
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.transform.ensemble import MaximumOfAverageScoreEnsembler
+        >>> scores = np.array([[0.1, 0.5, 0.9, 0.2, 0.7, 0.4],
+        ...                    [0.8, 0.2, 0.4, 0.6, 0.1, 0.3]])
+        >>> ensembler = MaximumOfAverageScoreEnsembler(n_buckets=3, random_state=0)
+        >>> [round(float(x), 4) for x in ensembler.fit_transform(scores)]
+        [0.65, 0.45]
     """
 
     _aom = False

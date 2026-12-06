@@ -12,7 +12,7 @@ short_description: Remote Streamable HTTP MCP server for PySAD.
 
 # PySAD Hosted MCP Server
 
-Streamable HTTP [Model Context Protocol (MCP)](https://modelcontextprotocol.io) server for [PySAD](https://github.com/selimfirat/pysad) ([MCP Documentation](https://pysad.readthedocs.io/en/latest/guides/mcp.html)).
+Streamable HTTP [Model Context Protocol (MCP)](https://modelcontextprotocol.io) server for [PySAD](https://github.com/selimfirat/pysad) ([MCP Documentation](https://pysad.readthedocs.io/en/latest/guides/mcp.html) · [Real-World Use Cases](https://pysad.readthedocs.io/en/stable/use_cases.html)). Connect AI assistants and agents to score live telemetry, financial transactions, AIOps metrics, and drifting streams with calibrated alerts and feature explanations.
 
 - **Endpoint**: `https://selimfirat-pysad-mcp.hf.space/mcp`
 - **Registered tools**: Exposes detectors from `pysad.models.__all__`, statistics and drift meters from `pysad.statistics.__all__`, `pysad_explain`, `pysad_stream`, and stateful session tools (with arbitrary local CSV paths disabled).

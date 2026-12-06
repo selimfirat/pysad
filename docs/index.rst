@@ -1,5 +1,5 @@
 .. meta::
-   :description: PySAD is a Python library for streaming anomaly detection on multivariate and univariate data streams, with 50+ online detectors, conformal and SPOT calibration, drift monitoring, prequential evaluation, and an MCP server with auto-discovered tools.
+   :description: PySAD is a Python library for streaming anomaly detection on multivariate and univariate data streams—used across space telemetry, financial fraud, AIOps logs, industrial IoT, network security, and demand monitoring—with 50+ online detectors, conformal and SPOT calibration, drift monitoring, and prequential evaluation.
 
 :hide-toc:
 
@@ -24,11 +24,11 @@ PySAD
 
    .. rst-class:: lead
 
-      PySAD is a Python library for anomaly detection on data streams. Score and learn from each point as it arrives, calibrate scores for alerts, and evaluate results against labels.
+      PySAD is a Python library for real-time anomaly detection on data streams—from spacecraft telemetry and payment fraud to server logs, industrial sensors, and network traffic. Score and learn from each point in bounded memory, calibrate alerts, and evaluate prequentially.
 
    .. container:: actions
 
-      :doc:`Get started <getting_started>` `View on GitHub <https://github.com/selimfirat/pysad>`_ |stars|
+      :doc:`Get started <getting_started>` :doc:`Real-world applications <use_cases>` `View on GitHub <https://github.com/selimfirat/pysad>`_ |stars|
 
    .. container:: actions
 
@@ -98,51 +98,260 @@ PySAD
 
    AUROC: 0.946
 
-Live dashboard, MCP, and optional kernels
------------------------------------------
+Real-world streaming applications
+---------------------------------
 
-If you use uv, run the live dashboard with ``uvx``:
+.. rst-class:: section-lead
 
-.. code-block:: console
+   Compose preprocessing, detection, drift handling, and calibrated alerting with ``|`` to monitor live streams without storing history or retraining offline.
 
-   $ uvx --from pysad pysad-live --source synthetic
+.. container:: applications-figure
 
-- The :doc:`live dashboard <api/live>` displays streaming scores and alerts in your terminal. Add ``--web`` to open the web dashboard, or use ``--source data.csv`` for your own data.
-- :doc:`pysad.mcp <guides/mcp>` exposes detectors, drift meters, and explanations through the Model Context Protocol (MCP). Install ``pysad[mcp]``, then run ``pysad-mcp``. The server auto-discovers detectors from ``pysad.models.__all__`` and statistics from ``pysad.statistics.__all__``. Tool names use ``pysad_<lowercase_name>``. Each tool includes metadata for constructor parameters and defaults.
+   .. image:: images/applications-light.svg
+      :alt: Six real-world streaming anomaly detection domains powered by PySAD: Space & Satellite Telemetry, Financial Fraud & Payments, AIOps & Log Streams, Industrial IoT & Sensors, Network Security, and Traffic & Demand Spikes, each showing a live signal with highlighted anomaly alerts and a composable PySAD pipeline.
+      :class: only-light chart-wide
 
-Optional PyO3 kernels
-^^^^^^^^^^^^^^^^^^^^^
+   .. image:: images/applications-dark.svg
+      :alt: Six real-world streaming anomaly detection domains powered by PySAD: Space & Satellite Telemetry, Financial Fraud & Payments, AIOps & Log Streams, Industrial IoT & Sensors, Network Security, and Traffic & Demand Spikes, each showing a live signal with highlighted anomaly alerts and a composable PySAD pipeline.
+      :class: only-dark chart-wide
 
-Install the optional PyO3 Rust kernels with PySAD:
+   .. image:: images/applications-narrow-light.svg
+      :alt: Six real-world streaming anomaly detection domains powered by PySAD: Space & Satellite Telemetry, Financial Fraud & Payments, AIOps & Log Streams, Industrial IoT & Sensors, Network Security, and Traffic & Demand Spikes, each showing a live signal with highlighted anomaly alerts and a composable PySAD pipeline.
+      :class: only-light chart-narrow
 
-.. code-block:: console
+   .. image:: images/applications-narrow-dark.svg
+      :alt: Six real-world streaming anomaly detection domains powered by PySAD: Space & Satellite Telemetry, Financial Fraud & Payments, AIOps & Log Streams, Industrial IoT & Sensors, Network Security, and Traffic & Demand Spikes, each showing a live signal with highlighted anomaly alerts and a composable PySAD pipeline.
+      :class: only-dark chart-narrow
 
-   $ pip install "pysad[kernels]"
+.. container:: domain-cards
 
-The extension provides kernels for four detectors:
+   .. container:: domain-card
 
-* :class:`~pysad.models.HalfSpaceTrees` and :class:`~pysad.models.RobustRandomCutForest` use the available tree kernels automatically.
-* :class:`~pysad.models.LODA` uses NumPy by default. Set ``use_rust=True`` to use the density kernel.
-* :class:`~pysad.models.StreamKMPlusPlus` uses NumPy by default. Set ``use_rust=True`` to use the weighted Lloyd kernel. Sampling stays in Python. Floating-point rounding can change cluster assignments.
+      .. rst-class:: domain-badge badge-coral
 
-If a kernel is unavailable, the detector uses NumPy. Pickles store the option and model arrays, so they also work without the extension.
+         Space Telemetry
 
-See :doc:`benchmarks/kernels` for the traversal timings of the optional kernels.
+      .. rst-class:: domain-title
 
-Migration guides
-----------------
+         :ref:`Space & satellite telemetry <use-case-space-telemetry>`
 
-Use these guides to map your existing workflow to PySAD:
+      .. rst-class:: domain-desc
 
-- :doc:`Azure AI Anomaly Detector and Metrics Advisor <guides/migrate_azure>`
-- :doc:`AWS Lookout for Equipment and Kinesis RCF <guides/migrate_aws>`
-- :doc:`Darts <guides/migrate_darts>`
-- :doc:`Salesforce Merlion <guides/migrate_merlion>`
-- :doc:`StatsForecast and Nixtla <guides/migrate_statsforecast>`
-- :doc:`Alibi Detect <guides/migrate_alibi_detect>`
-- :doc:`ADTK <guides/migrate_adtk>`
-- :doc:`PyOD <guides/migrate_pyod>`
-- :doc:`River <guides/migrate_river>`
+         Catch orbital sensor excursions and subsystem faults across changing mission modes with NASA Telemanom dynamic thresholding.
+
+      .. rst-class:: domain-pipeline
+
+         ``StandardScaler() | RobustRandomCutForest() | NonparametricDynamicThresholdPostprocessor()``
+
+      .. rst-class:: domain-meta
+
+         Built-in NASA SMAP (54 channels) & MSL Curiosity (27 channels) · :doc:`Dataset inventory <guides/dataset_inventory>`
+
+   .. container:: domain-card
+
+      .. rst-class:: domain-badge
+
+         FinTech & Fraud
+
+      .. rst-class:: domain-title
+
+         :ref:`Financial fraud & payments <use-case-financial-fraud>`
+
+      .. rst-class:: domain-desc
+
+         Score high-rate transactions in sub-milliseconds with calibrated alert budgets and per-feature ``explain_partial()`` attribution.
+
+      .. rst-class:: domain-pipeline
+
+         ``StandardScaler() | LODA() | ConformalProbabilityCalibrator() | ThresholdFilter(0.99)``
+
+      .. rst-class:: domain-meta
+
+         Built-in OpenML credit-card fraud loader · :doc:`Calibration & alerts <guides/alerts>`
+
+   .. container:: domain-card
+
+      .. rst-class:: domain-badge
+
+         AIOps & Logs
+
+      .. rst-class:: domain-title
+
+         :ref:`AIOps, server metrics & logs <use-case-aiops-logs>`
+
+      .. rst-class:: domain-desc
+
+         Parse unstructured log lines into streaming templates with Drain and flag unseen incident bursts alongside host telemetry.
+
+      .. rst-class:: domain-pipeline
+
+         ``DrainLogParser() | ShingleTransformer(4) | LODA() | ConformalProbabilityCalibrator() | ThresholdFilter(0.98)``
+
+      .. rst-class:: domain-meta
+
+         Built-in SMD (28 hosts) · :doc:`Live dashboard <guides/live_dashboard>` · :doc:`Serving <guides/serving>`
+
+   .. container:: domain-card
+
+      .. rst-class:: domain-badge
+
+         Industrial IoT
+
+      .. rst-class:: domain-title
+
+         :ref:`Industrial IoT & predictive maintenance <use-case-industrial-iot>`
+
+      .. rst-class:: domain-desc
+
+         Adapt automatically when machines shift operating regimes or wear down, without manual offline retraining.
+
+      .. rst-class:: domain-pipeline
+
+         ``DriftAdaptiveDetector(LODA, PageHinkleyMeter()) | ConformalProbabilityCalibrator()``
+
+      .. rst-class:: domain-meta
+
+         Built-in SWaT (51 sensors) & TSB-drift · :doc:`Drift-aware pipelines <guides/drift_aware_composition>`
+
+   .. container:: domain-card
+
+      .. rst-class:: domain-badge
+
+         Cybersecurity
+
+      .. rst-class:: domain-title
+
+         :ref:`Network security & graph bursts <use-case-network-security>`
+
+      .. rst-class:: domain-desc
+
+         Detect DDoS, port scans, and lateral movement in constant memory over connection graphs or high-dimensional packet flows.
+
+      .. rst-class:: domain-pipeline
+
+         ``MIDAS() | ConformalProbabilityCalibrator() | ThresholdFilter(0.99)``
+
+      .. rst-class:: domain-meta
+
+         Built-in KDD Cup 99 HTTP stream · ``KitNet`` & ``xStream`` · :doc:`Choose a detector <guides/choose_detector>`
+
+   .. container:: domain-card
+
+      .. rst-class:: domain-badge
+
+         Demand & Traffic
+
+      .. rst-class:: domain-title
+
+         :ref:`Traffic, demand & seasonal spikes <use-case-traffic-demand>`
+
+      .. rst-class:: domain-desc
+
+         Spot outages and surges against strong daily or weekly cycles where static thresholds miss off-peak anomalies.
+
+      .. rst-class:: domain-pipeline
+
+         ``SeasonalHybridESD(period=24, direction="both")``
+
+      .. rst-class:: domain-meta
+
+         Built-in NAB (NYC Taxi) & Yahoo S5 · :doc:`Seasonal guide <guides/seasonal>` · :doc:`Example Gallery <examples>`
+
+.. container:: use-cases-cta
+
+   Every card links to a self-contained, copy-pasteable streaming blueprint with tested outputs and production deployment guides.
+
+   :doc:`Explore all real-world blueprints → <use_cases>`
+
+Used in research and industry
+-----------------------------
+
+.. rst-class:: section-lead
+
+   PySAD powers published evaluations and open-source deployments across aerospace telemetry, cloud databases, industrial maintenance, energy wells, and live network security—cited in `60+ publications <https://scholar.google.com/scholar?cites=3884618599898298487>`_.
+
+.. container:: research-grid
+
+   .. container:: research-card
+
+      .. rst-class:: domain-badge badge-coral
+
+         Space & Satellite Telemetry
+
+      .. rst-class:: research-title
+
+         `StrAD: Comprehensive Benchmark of Anomaly Detection in Streams <https://inria.hal.science/hal-05654228>`_
+
+      .. rst-class:: research-venue
+
+         Parrino et al. (CNRS, Inria, ENS-PSL, EDF R&D) · KDD 2026 · `Code <https://github.com/magaliparrino/StrAD>`_
+
+      .. rst-class:: research-summary
+
+         Directly runs PySAD's ``RobustRandomCutForest``, ``HalfSpaceTrees``, ``RSHash``, and ``LODA`` across NASA SMAP satellite telemetry, NASA MSL Curiosity rover channels, SMD servers, SWaT water treatment, and credit-card fraud.
+
+   .. container:: research-card
+
+      .. rst-class:: domain-badge
+
+         Cloud & Database Telemetry
+
+      .. rst-class:: research-title
+
+         `SEAD: Unsupervised Ensemble of Streaming Anomaly Detectors <https://proceedings.mlr.press/v267/shah25c.html>`_
+
+      .. rst-class:: research-venue
+
+         Shah, Sankararaman, Narayanaswamy & Singh (Amazon Web Services) · ICML 2025
+
+      .. rst-class:: research-summary
+
+         Uses PySAD's ``IForestASD``, ``xStream``, and ``RobustRandomCutForest`` as base streaming detectors evaluated on 14 public streams and an internal AWS multiserver database cloud telemetry stream.
+
+   .. container:: research-card
+
+      .. rst-class:: domain-badge
+
+         Live Network Intrusion
+
+      .. rst-class:: research-title
+
+         `AutoZeekWatch: Real-Time Zeek Network Intrusion Detector <https://github.com/NYU-HSRN-Network-Data-Science-Group/AutoZeekWatch>`_
+
+      .. rst-class:: research-venue
+
+         NYU High Speed Research Network (HSRN) · Open-Source Deployment
+
+      .. rst-class:: research-summary
+
+         Embeds ``pysad.models.KitNet`` in a deployable, multiprocessed intrusion-detection pipeline scoring live Zeek network traffic logs.
+
+   .. container:: research-card
+
+      .. rst-class:: domain-badge
+
+         Industrial Maintenance
+
+      .. rst-class:: research-title
+
+         `Dynamic Classifier Auditing in Packaging Industry Predictive Maintenance <https://arxiv.org/abs/2405.11960>`_
+
+      .. rst-class:: research-venue
+
+         Mateo et al. (University of Valencia) · Applied Sciences 2025
+
+      .. rst-class:: research-summary
+
+         Uses PySAD's sliding-window streaming framework to audit predictive-maintenance classifier decisions in real time on industrial packaging-machine sensor streams.
+
+.. container:: use-cases-cta
+
+   See all verified deployments—including supercomputer logs (PVLDB 2023), natural gas wells (ADMA 2024), IoT data quality (SBrT 2024), and spacecraft telemetry literature (SPIE 2026).
+
+   :ref:`View all published uses → <used-in-research-and-industry>`
+
+How a streaming detector works
+------------------------------
 
 .. container:: stream-figure
 
@@ -175,6 +384,12 @@ Streaming detectors update as points arrive. They can process an ongoing stream 
       :doc:`getting_started`
 
       Run your first streaming detector in ten minutes: score, measure and alert.
+
+   .. container:: card
+
+      :doc:`Real-world applications <use_cases>`
+
+      Copy-pasteable streaming blueprints for space telemetry, fraud, AIOps logs, industrial IoT, network security, and seasonal demand.
 
    .. container:: card
 
@@ -258,6 +473,52 @@ What PySAD contains
 - :class:`~pysad.integrations.PySADToCapyMoaAdapter` exposes any PySAD detector through CapyMoa's streaming interface (`partial_fit`, `score`, `predict`, `predict_proba`, `reset`) without importing CapyMoa or needing Java.
 - :doc:`benchmarks/run` shows how to compare PySAD detectors with River's streaming detectors through :class:`~pysad.integrations.PySADToRiverAdapter` using ``benchmarks/compare_river_adapter.py``.
 
+Live dashboard, MCP, and optional kernels
+-----------------------------------------
+
+If you use uv, run the live dashboard with ``uvx``:
+
+.. code-block:: console
+
+   $ uvx --from pysad pysad-live --source synthetic
+
+- The :doc:`live dashboard <api/live>` displays streaming scores and alerts in your terminal. Add ``--web`` to open the web dashboard, or use ``--source data.csv`` for your own data.
+- :doc:`pysad.mcp <guides/mcp>` exposes detectors, drift meters, and explanations through the Model Context Protocol (MCP). Install ``pysad[mcp]``, then run ``pysad-mcp``. The server auto-discovers detectors from ``pysad.models.__all__`` and statistics from ``pysad.statistics.__all__``. Tool names use ``pysad_<lowercase_name>``. Each tool includes metadata for constructor parameters and defaults.
+
+Optional PyO3 kernels
+^^^^^^^^^^^^^^^^^^^^^
+
+Install the optional PyO3 Rust kernels with PySAD:
+
+.. code-block:: console
+
+   $ pip install "pysad[kernels]"
+
+The extension provides kernels for four detectors:
+
+* :class:`~pysad.models.HalfSpaceTrees` and :class:`~pysad.models.RobustRandomCutForest` use the available tree kernels automatically.
+* :class:`~pysad.models.LODA` uses NumPy by default. Set ``use_rust=True`` to use the density kernel.
+* :class:`~pysad.models.StreamKMPlusPlus` uses NumPy by default. Set ``use_rust=True`` to use the weighted Lloyd kernel. Sampling stays in Python. Floating-point rounding can change cluster assignments.
+
+If a kernel is unavailable, the detector uses NumPy. Pickles store the option and model arrays, so they also work without the extension.
+
+See :doc:`benchmarks/kernels` for the traversal timings of the optional kernels.
+
+Migration guides
+----------------
+
+Use these guides to map your existing workflow to PySAD:
+
+- :doc:`Azure AI Anomaly Detector and Metrics Advisor <guides/migrate_azure>`
+- :doc:`AWS Lookout for Equipment and Kinesis RCF <guides/migrate_aws>`
+- :doc:`Darts <guides/migrate_darts>`
+- :doc:`Salesforce Merlion <guides/migrate_merlion>`
+- :doc:`StatsForecast and Nixtla <guides/migrate_statsforecast>`
+- :doc:`Alibi Detect <guides/migrate_alibi_detect>`
+- :doc:`ADTK <guides/migrate_adtk>`
+- :doc:`PyOD <guides/migrate_pyod>`
+- :doc:`River <guides/migrate_river>`
+
 PySAD is free software under the BSD 3-Clause License. If you use it in research, see :ref:`citing-pysad`.
 
 .. container:: mascot
@@ -273,6 +534,7 @@ PySAD is free software under the BSD 3-Clause License. If you use it in research
    :caption: Learn
 
    getting_started
+   use_cases
    cheatsheet
    installation
    examples

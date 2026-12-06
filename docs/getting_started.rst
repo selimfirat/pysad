@@ -149,7 +149,7 @@ After warm-up, the detector finds 15 of 36 anomalies. Lowering the threshold can
 Try real data
 -------------
 
-:class:`~pysad.utils.Data` provides |num_datasets| labeled benchmark datasets. It downloads each on first use and caches it in ``~/.cache/pysad``.
+:class:`~pysad.utils.Data` provides |num_datasets| labeled ODDS benchmark datasets alongside real-world domain loaders including NASA SMAP and MSL spacecraft telemetry, credit-card fraud, Server Machine Dataset (SMD), SWaT industrial sensors, KDD Cup 99 network traffic, and NAB demand streams (see :doc:`guides/dataset_inventory` and :doc:`use_cases`). It downloads each on first use and caches it in ``~/.cache/pysad``.
 
 .. code-block:: python
 
@@ -173,6 +173,7 @@ The same stream, score, evaluate and alert workflow works with every PySAD detec
 Next steps
 ----------
 
+- :doc:`use_cases` provides end-to-end streaming blueprints for space telemetry, financial fraud, AIOps logs, industrial IoT, network security, and seasonal demand, plus verified published uses of PySAD.
 - :doc:`guides/choose_detector` helps you choose a detector for your data.
 - :doc:`guides/stream_data` connects PySAD to CSV files, DataFrames and message queues.
 - :doc:`concepts` explains the streaming model, prequential evaluation and calibration.

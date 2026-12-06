@@ -2,6 +2,10 @@
 
 The full guide is in the [documentation](https://pysad.readthedocs.io/en/latest/contributing.html). It explains the setup, the branch names, the review checklist and the rules for AI tools. We aim to reply to new issues and pull requests within a few days.
 
+## Star the repository
+
+If PySAD helps your work, [star the repository on GitHub](https://github.com/selimfirat/pysad) before opening an issue or pull request to support the project and help others discover it.
+
 ## Ask or report
 
 - If you found a bug, open a [bug report](https://github.com/selimfirat/pysad/issues/new/choose).

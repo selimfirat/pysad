@@ -8,6 +8,7 @@ Code is not the only way to help. We aim to reply to new issues and pull request
 Help without code
 -----------------
 
+- Star `the repository <https://github.com/selimfirat/pysad>`_ on GitHub so other people can find PySAD.
 - Answer questions in `Discussions <https://github.com/selimfirat/pysad/discussions>`_.
 - Report a bug that you found.
 - Tell us about a part of the documentation that is not clear.
@@ -33,7 +34,7 @@ You need git, Python 3.11 or newer, and pip 25.1 or newer.
 Set up once
 ~~~~~~~~~~~
 
-#. Fork `the repository <https://github.com/selimfirat/pysad>`_ on GitHub.
+#. Star and fork `the repository <https://github.com/selimfirat/pysad>`_ on GitHub.
 #. Clone your fork. Replace ``<user>`` with your GitHub user name:
 
    .. code-block:: console

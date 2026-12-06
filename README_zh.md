@@ -50,6 +50,10 @@
 </p>
 
 <p align="center">
+  如果 PySAD 对你有帮助，欢迎在 GitHub 上<a href="https://github.com/selimfirat/pysad"><b>为本仓库点亮 Star</b></a>——这有助于更多人发现该项目并支持持续维护。
+</p>
+
+<p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/selimfirat/pysad/master/docs/images/stream-dark.svg">
     <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/selimfirat/pysad/master/docs/images/stream-light.svg">

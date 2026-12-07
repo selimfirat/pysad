@@ -218,13 +218,13 @@ class LODA(BaseModel):
     def explain_partial(self, X: NDArray[np.float64]) -> NDArray[np.float64]:
         """Ranks the features of the next instance by their contribution to its score, with Eq. (4) of the paper.
 
-        For each feature, the one-tailed two-sample t statistic compares the negative log densities of the projections that use the feature with those of the projections that do not. A higher value means that the feature contributes more to the anomalousness of the instance. Like ``score_partial``, it does not update the model.
+        For each feature, the one-tailed two-sample t statistic compares the negative log densities of the projections that use the feature with those of the projections that do not. A projection whose histogram has seen a single value has no density and is left out of both groups. A higher value means that the feature contributes more to the anomalousness of the instance. Like ``score_partial``, it does not update the model.
 
         Args:
             X (np.float64 array of shape (num_features,)): The instance to explain.
 
         Returns:
-            np.float64 array of shape (num_features,): The t statistic of each feature. It is NaN for a feature that fewer than two projections use, or that fewer than two projections leave out, for example when the instance has a single feature.
+            np.float64 array of shape (num_features,): The t statistic of each feature. It is NaN for a feature that fewer than two projections with a density use, or that fewer than two of them leave out, for example when the instance has a single feature.
         """
         if self.to_init:
             self._init_model(X.shape[0])
@@ -233,15 +233,18 @@ class LODA(BaseModel):
         scoring = self._scoring()
         # (num_random_cuts, 1)
         neg_log = self._neg_log_densities(self._bin_indices(projected, scoring), scoring)[:, None]
-        uses = self.projections_ != 0.0  # (num_random_cuts, num_features)
+        # A projection with bin width 0 has no density, so it is left out of both groups.
+        ready = (self.bin_widths_[scoring] > 0.0)[:, None]  # (num_random_cuts, 1)
+        uses = (self.projections_ != 0.0) & ready  # (num_random_cuts, num_features)
+        leaves_out = (self.projections_ == 0.0) & ready
         n_with = uses.sum(axis=0)
-        n_without = self.n_random_cuts - n_with
+        n_without = leaves_out.sum(axis=0)
 
         with np.errstate(divide="ignore", invalid="ignore"):
             mean_with = (neg_log * uses).sum(axis=0) / n_with
-            mean_without = (neg_log * ~uses).sum(axis=0) / n_without
+            mean_without = (neg_log * leaves_out).sum(axis=0) / n_without
             var_with = ((neg_log - mean_with) ** 2 * uses).sum(axis=0) / (n_with - 1)
-            var_without = ((neg_log - mean_without) ** 2 * ~uses).sum(axis=0) / (n_without - 1)
+            var_without = ((neg_log - mean_without) ** 2 * leaves_out).sum(axis=0) / (n_without - 1)
             t_stats: NDArray[np.float64] = (mean_with - mean_without) / np.sqrt(
                 var_with / n_with + var_without / n_without
             )

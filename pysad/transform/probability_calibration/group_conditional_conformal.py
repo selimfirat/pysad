@@ -11,6 +11,7 @@ from numpy.typing import NDArray
 from pysad.core.base_postprocessor import BasePostprocessor
 from pysad.transform.probability_calibration.conformal_prediction import (
     _conformal_fit_transform_1d,
+    _transform_conformal_1d,
 )
 from pysad.utils.window import Window
 
@@ -89,15 +90,6 @@ class GroupConditionalConformalCalibrator(BasePostprocessor):
             self._regimes[regime] = entry
         self._regimes.move_to_end(regime)
         return entry
-
-    def _validate_score(self, score: float) -> float:
-        """Convert score to float, raising TypeError if not possible."""
-        try:
-            return float(score)
-        except (TypeError, ValueError):
-            raise TypeError(
-                f"score must be convertible to float, got {type(score).__name__}: {score!r}"
-            ) from None
 
     def fit_partial(self, score: float, regime: Any = None) -> GroupConditionalConformalCalibrator:
         """Adds the score to its regime's window without transforming it.
@@ -183,23 +175,11 @@ class GroupConditionalConformalCalibrator(BasePostprocessor):
         arr = np.asarray(scores, dtype=np.float64)
         if arr.ndim != 1:
             return super().transform(scores)
-        n_out = len(arr)
-        if n_out == 0:
-            return np.empty(0, dtype=np.float64)
         entry = self._regimes.get(None)
-        if entry is None or len(entry[0]) == 0 or not entry[1]:
-            return np.zeros(n_out, dtype=np.float64)
+        if entry is None:
+            return np.zeros(len(arr), dtype=np.float64)
         window, sorted_vals = entry
-        n = len(window)
-        sorted_arr = np.asarray(sorted_vals, dtype=np.float64)
-        nan_mask = np.isnan(arr)
-        if nan_mask.any():
-            safe = np.where(nan_mask, 0.0, arr)
-            out = np.searchsorted(sorted_arr, safe, side="left") / n
-            out[nan_mask] = 0.0
-        else:
-            out = np.searchsorted(sorted_arr, arr, side="left") / n
-        return out
+        return _transform_conformal_1d(arr, len(window), sorted_vals)
 
     def fit_transform(self, scores: NDArray[Any]) -> NDArray[Any]:
         """Fits and calibrates a 1-D score batch in ``O(N log W)`` time for the default regime.

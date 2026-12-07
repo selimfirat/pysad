@@ -81,15 +81,6 @@ class SPOTProbabilityCalibrator(BasePostprocessor):
         """float: The alarm threshold :math:`z_q` on the scale of the raw scores."""
         return self.z_q_ + self._baseline()
 
-    def _validate_score(self, score: float) -> float:
-        """Convert score to float, raising TypeError if not possible."""
-        try:
-            return float(score)
-        except (TypeError, ValueError):
-            raise TypeError(
-                f"score must be convertible to float, got {type(score).__name__}: {score!r}"
-            ) from None
-
     def fit_partial(self, score: float) -> SPOTProbabilityCalibrator:
         """Fits particular (next) timestep's score to train the postprocessor.
 

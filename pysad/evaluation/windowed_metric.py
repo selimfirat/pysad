@@ -20,6 +20,13 @@ class WindowedMetric(BaseMetric):
         window_size (int): The window size.
         ignore_nonempty_last (bool): Whether to ignore the score of the nonempty last window. The empty last window is always ignored (Default=True).
         **kwargs: Keyword arguments passed to ``metric_cls`` for every window, e.g. ``threshold`` for :class:`pysad.evaluation.PrecisionMetric`.
+
+    Examples:
+        >>> from pysad.evaluation import AUROCMetric, WindowedMetric
+        >>> metric = WindowedMetric(AUROCMetric, window_size=2)
+        >>> _ = metric.update_batch([1, 0, 1, 0], [0.9, 0.1, 0.8, 0.2])
+        >>> metric.get()
+        1.0
     """
 
     def __init__(

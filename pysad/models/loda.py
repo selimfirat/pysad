@@ -5,6 +5,7 @@ from numpy.typing import NDArray
 from sklearn.utils import check_random_state
 
 from pysad import _kernels
+from pysad.core._arrow import maybe_arrow_to_numpy
 from pysad.core.base_model import BaseModel
 
 
@@ -30,7 +31,7 @@ class LODA(BaseModel):
         num_random_cuts (int): The number of random projections, i.e. histograms (Default=100).
         window_size (int): Number of points after which the active and scoring histograms swap. The paper uses 256 (Default=256).
         random_state (int, np.random.RandomState or None): Seed or random number generator for the projections. None draws from NumPy's global random state, which `pysad.utils.fix_seed` seeds (Default=None).
-        use_rust (bool): Use the optional density kernel when available. Otherwise, use NumPy (Default=False).
+        use_rust (bool or None): Whether to use the Rust engine when available. None follows the active PySAD backend (Default=None).
     """
 
     def __init__(
@@ -39,7 +40,7 @@ class LODA(BaseModel):
         num_random_cuts: int = 100,
         window_size: int = 256,
         random_state: int | np.random.RandomState | None = None,
-        use_rust: bool = False,
+        use_rust: bool | None = None,
     ) -> None:
         if window_size <= 0:
             raise ValueError("window_size must be a positive integer.")
@@ -49,6 +50,43 @@ class LODA(BaseModel):
         self.window_size = window_size
         self.random_state = random_state
         self.use_rust = use_rust
+        self._rust_engine = (
+            _kernels.LodaEngine(
+                num_bins=int(num_bins),
+                num_random_cuts=int(num_random_cuts),
+                window_size=int(window_size),
+                seed=0,
+            )
+            if (
+                _kernels.should_use_rust(use_rust, _kernels.LodaEngine)
+                and _kernels.loda_neg_log_densities is _kernels._ORIG_LODA_NEG_LOG_DENSITIES
+            )
+            else None
+        )
+        self._rng_synced = False
+        if self._rust_engine is not None and random_state is not None:
+            self._rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(random_state))
+            self._rng_synced = True
+
+    def _sync_from_rust(self) -> None:
+        if self._rust_engine is None:
+            return
+        self.to_init = not bool(self._rust_engine.initialized)
+        if not self.to_init:
+            self.num_features = int(self._rust_engine.num_features)
+            self.projections_ = np.asarray(self._rust_engine.projections(), dtype=np.float64)
+            self.histograms_ = np.asarray(self._rust_engine.histograms(), dtype=np.float64).reshape(
+                2, self.n_random_cuts, self.n_bins
+            )
+            self.bin_lows_ = np.asarray(self._rust_engine.bin_lows(), dtype=np.float64).reshape(
+                2, self.n_random_cuts
+            )
+            self.bin_widths_ = np.asarray(self._rust_engine.bin_widths(), dtype=np.float64).reshape(
+                2, self.n_random_cuts
+            )
+            self.num_seen_ = np.asarray(self._rust_engine.num_seen(), dtype=np.int64)
+            self.active_idx_ = int(self._rust_engine.active_idx)
+            self.points_in_active_ = int(self._rust_engine.points_in_active)
 
     def _init_model(self, num_features: int) -> None:
         self.num_features = num_features
@@ -193,6 +231,14 @@ class LODA(BaseModel):
         Returns:
             object: The model itself.
         """
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            if not self._rng_synced:
+                self._rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(None))
+                self._rng_synced = True
+            if not np.all(np.isfinite(X)):
+                return self
+            self._rust_engine.fit_partial(np.asarray(X, dtype=np.float64).ravel())
+            return self
         if self.to_init:
             self._init_model(X.shape[0])
 
@@ -215,6 +261,8 @@ class LODA(BaseModel):
         Returns:
             float: The anomalousness score of the input instance.
         """
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return float(self._rust_engine.score_partial(np.asarray(X, dtype=np.float64).ravel()))
         if self.to_init:
             self._init_model(X.shape[0])
 
@@ -233,7 +281,18 @@ class LODA(BaseModel):
         Returns:
             np.float64 array of shape (num_features,): The t statistic of each feature. It is NaN for a feature that fewer than two projections with a density use, or that fewer than two of them leave out, for example when the instance has a single feature.
         """
-        if self.to_init:
+        if self._rust_engine is not None:
+            self._sync_from_rust()
+            if self.to_init:
+                self._init_model(X.shape[0])
+                self._rust_engine = _kernels.LodaEngine(
+                    num_bins=int(self.n_bins),
+                    num_random_cuts=int(self.n_random_cuts),
+                    window_size=int(self.window_size),
+                    seed=_kernels.seed_from_random_state(self.random_state),
+                    projections=self.projections_,
+                )
+        elif self.to_init:
             self._init_model(X.shape[0])
 
         projected = self.projections_.dot(X.reshape(-1))
@@ -267,6 +326,14 @@ class LODA(BaseModel):
         Returns:
             float: The anomalousness score of the input instance.
         """
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            if not self._rng_synced:
+                self._rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(None))
+                self._rng_synced = True
+            arr = np.asarray(X, dtype=np.float64).ravel()
+            if not np.all(np.isfinite(X)):
+                return float(self._rust_engine.score_partial(arr))
+            return float(self._rust_engine.fit_score_partial(arr))
         if self.to_init:
             self._init_model(X.shape[0])
 
@@ -280,6 +347,29 @@ class LODA(BaseModel):
             self._maybe_swap_histograms()
 
         return score
+
+    def fit_score(self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None) -> NDArray[np.float64]:
+        X = maybe_arrow_to_numpy(X)
+        if (
+            self._rust_engine is not None
+            and not _kernels.is_verify_mode()
+            and isinstance(X, np.ndarray)
+            and X.ndim == 2
+            and X.dtype.kind in "fiu"
+            and bool(np.isfinite(X).all())
+        ):
+            if y is not None and len(X) != len(y):
+                raise ValueError("X and y must have the same length.")
+            if not self._rng_synced:
+                self._rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(None))
+                self._rng_synced = True
+            if X.dtype == np.float32:
+                return np.asarray(self._rust_engine.fit_score_batch_f32(X), dtype=np.float64)
+            return np.asarray(
+                self._rust_engine.fit_score_batch(np.asarray(X, dtype=np.float64)),
+                dtype=np.float64,
+            )
+        return super().fit_score(X, y)
 
     def score_explain_partial(self, X: NDArray[np.float64]) -> tuple[float, NDArray[np.float64]]:
         """Returns the anomaly score and per-feature t-statistic explanation for the next instance.

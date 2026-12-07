@@ -90,7 +90,7 @@ _ORIG_LODA_NEG_LOG_DENSITIES = loda_neg_log_densities
 _ORIG_STREAMKM_LLOYD = streamkm_lloyd
 
 # Stateful Rust engine classes (version 0.2.0+)
-LodaEngine: Any = None
+LodaEngine = _load_kernel(_mod, "LodaEngine")
 HalfSpaceTreesEngine = _load_kernel(_mod, "HalfSpaceTreesEngine")
 RrcfEngine = _load_kernel(_mod, "RrcfEngine")
 StreamKmPlusPlusEngine = _load_kernel(_mod, "StreamKmPlusPlusEngine")
@@ -99,9 +99,9 @@ PewmaEngine = _load_kernel(_mod, "PewmaEngine")
 MadEngine = _load_kernel(_mod, "MadEngine")
 SadEngine: Any = None
 KnnCadEngine = _load_kernel(_mod, "KnnCadEngine")
-RsHashEngine: Any = None
-XStreamEngine: Any = None
-OnlineIsolationForestEngine: Any = None
+RsHashEngine = _load_kernel(_mod, "RsHashEngine")
+XStreamEngine = _load_kernel(_mod, "XStreamEngine")
+OnlineIsolationForestEngine = _load_kernel(_mod, "OnlineIsolationForestEngine")
 DampEngine: Any = None
 SandEngine: Any = None
 ExposeEngine: Any = None

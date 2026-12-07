@@ -19,6 +19,7 @@ fn pysad_kernels(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(legacy::rrcf_route_to_leaf, module)?)?;
     module.add_function(wrap_pyfunction!(legacy::rrcf_codisp_sum, module)?)?;
 
+    module.add_class::<models::loda::PyLodaEngine>()?;
     module.add_class::<models::half_space_trees::PyHalfSpaceTreesEngine>()?;
     module.add_class::<models::rrcf::PyRrcfEngine>()?;
     module.add_class::<models::stream_km_plusplus::PyStreamKmPlusPlusEngine>()?;
@@ -26,5 +27,8 @@ fn pysad_kernels(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<models::pewma::PyPewmaEngine>()?;
     module.add_class::<models::mad::PyMadEngine>()?;
     module.add_class::<models::knn_cad::PyKnnCadEngine>()?;
+    module.add_class::<models::rs_hash::PyRsHashEngine>()?;
+    module.add_class::<models::xstream::PyXStreamEngine>()?;
+    module.add_class::<models::online_isolation_forest::PyOnlineIsolationForestEngine>()?;
     Ok(())
 }

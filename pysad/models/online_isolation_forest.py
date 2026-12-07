@@ -31,6 +31,8 @@ import numpy as np
 from numpy.typing import NDArray
 from sklearn.utils import check_random_state
 
+from pysad import _kernels
+from pysad.core._arrow import maybe_arrow_to_numpy
 from pysad.core.base_model import BaseModel
 from pysad.explainability import treeshap_ensemble
 
@@ -465,6 +467,23 @@ class OnlineIsolationForest(BaseModel):
         self._p_right = np.zeros((num_trees, cap), dtype=np.intp)
         self._p_leaf_pl = np.zeros((num_trees, cap), dtype=np.float64)
         self._p_max_depth = 0
+        self._rust_engine = (
+            _kernels.OnlineIsolationForestEngine(
+                num_trees=int(num_trees),
+                max_leaf_samples=int(max_leaf_samples),
+                window_size=int(window_size),
+                growth_criterion=str(growth_criterion),
+                subsample=float(subsample),
+                branching_factor=int(branching_factor),
+                seed=0,
+            )
+            if _kernels.should_use_rust(None, _kernels.OnlineIsolationForestEngine)
+            else None
+        )
+        self._rng_synced = False
+        if self._rust_engine is not None and random_state is not None:
+            self._rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(random_state))
+            self._rng_synced = True
 
     def __getstate__(self) -> dict[str, Any]:
         state = self.__dict__.copy()
@@ -591,6 +610,12 @@ class OnlineIsolationForest(BaseModel):
         Returns:
             OnlineIsolationForest: self.
         """
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            if not self._rng_synced:
+                self._rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(None))
+                self._rng_synced = True
+            self._rust_engine.fit_partial(np.asarray(X, dtype=np.float64).ravel())
+            return self
         x = np.array(X, dtype=np.float64, copy=True)
         selected = np.empty(self.num_trees, dtype=bool) if self.subsample < 1.0 else None
         binary = self.branching_factor == 2
@@ -627,6 +652,8 @@ class OnlineIsolationForest(BaseModel):
             float: Anomaly score in [0, 1], or 0.0 before learning. Higher scores
                 represent more anomalous instances.
         """
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return float(self._rust_engine.score_partial(np.asarray(X, dtype=np.float64).ravel()))
         if not self.window_:
             return 0.0
         if self.branching_factor == 2:
@@ -734,6 +761,12 @@ class OnlineIsolationForest(BaseModel):
         if x.dtype.kind in "fc" and bool(np.isnan(x).any()):
             raise ValueError(f"{type(self).__name__} does not accept NaN values.")
 
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return np.asarray(
+                self._rust_engine.explain_partial(x.astype(np.float64, copy=False).ravel()),
+                dtype=np.float64,
+            )
+
         if not self.window_ or self.branching_factor != 2:
             # TreeSHAP currently only supports binary trees.
             return np.zeros(x.shape[0], dtype=np.float64)
@@ -753,3 +786,32 @@ class OnlineIsolationForest(BaseModel):
             num_features,
             trees_left_fractions=trees_fracs,
         )
+
+    def fit_score_partial(self, X: NDArray[Any], y: int | None = None) -> float:
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            if not self._rng_synced:
+                self._rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(None))
+                self._rng_synced = True
+            return float(self._rust_engine.fit_score_partial(np.asarray(X, dtype=np.float64).ravel()))
+        return super().fit_score_partial(X, y)
+
+    def fit_score(self, X: NDArray[Any], y: NDArray[Any] | None = None) -> NDArray[Any]:
+        X = maybe_arrow_to_numpy(X)
+        if (
+            self._rust_engine is not None
+            and not _kernels.is_verify_mode()
+            and isinstance(X, np.ndarray)
+            and X.ndim == 2
+            and X.dtype.kind in "fiu"
+            and not np.isnan(X).any()
+        ):
+            if y is not None and len(X) != len(y):
+                raise ValueError("X and y must have the same length.")
+            if not self._rng_synced:
+                self._rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(None))
+                self._rng_synced = True
+            return np.asarray(
+                self._rust_engine.fit_score_batch(np.asarray(X, dtype=np.float64)),
+                dtype=np.float64,
+            )
+        return super().fit_score(X, y)

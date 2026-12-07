@@ -6,6 +6,8 @@ import numpy as np
 from numpy.typing import NDArray
 from sklearn.utils import check_random_state
 
+from pysad import _kernels
+from pysad.core._arrow import maybe_arrow_to_numpy
 from pysad.core.base_model import BaseModel
 from pysad.utils.validation import _finite_float, _int_at_least, check_feature_bounds
 
@@ -110,6 +112,24 @@ class RSHash(BaseModel):
             self._hash_params.append((a, b))
 
         self.index = 1
+        self._rust_engine = (
+            _kernels.RsHashEngine.from_components(
+                self.minimum,
+                self.maximum,
+                float(self.decay),
+                int(self.m),
+                int(self.num_hash),
+                int(self.hash_range),
+                self._V_flat.astype(np.uintp).tolist(),
+                self._alpha_flat.astype(np.float64).tolist(),
+                self._f_flat.astype(np.float64).tolist(),
+                [0, *ends],
+                [int(a) for a, _ in self._hash_params],
+                [int(b) for _, b in self._hash_params],
+            )
+            if _kernels.should_use_rust(None, _kernels.RsHashEngine)
+            else None
+        )
 
     def fit_partial(self, X: NDArray[np.float64], y: int | None = None) -> RSHash:
         """Updates the model with the next instance.
@@ -121,6 +141,12 @@ class RSHash(BaseModel):
         Returns:
             object: The model itself.
         """
+        if self._rust_engine is not None:
+            self._rust_engine.fit_partial(np.asarray(X, dtype=np.float64).ravel())
+            if not _kernels.is_verify_mode():
+                self.index += 1
+                return self
+
         self._fit_slots([self._cell_slots(key) for key in self._cell_keys(X)])
 
         return self
@@ -134,6 +160,8 @@ class RSHash(BaseModel):
         Returns:
             float: The anomalousness score of the input instance. Higher scores represent more anomalous instances.
         """
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return float(self._rust_engine.score_partial(np.asarray(X, dtype=np.float64).ravel()))
         return self._score_slots([self._cell_slots(key) for key in self._cell_keys(X)])
 
     def fit_score_partial(self, X: NDArray[np.float64], y: int | None = None) -> float:
@@ -148,11 +176,35 @@ class RSHash(BaseModel):
         Returns:
             float: The anomalousness score of the input instance.
         """
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            s = float(self._rust_engine.fit_score_partial(np.asarray(X, dtype=np.float64).ravel()))
+            self.index += 1
+            return s
         slots = [self._cell_slots(key) for key in self._cell_keys(X)]
         score = self._score_slots(slots)
         self._fit_slots(slots)
 
         return score
+
+    def fit_score(self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None) -> NDArray[np.float64]:
+        X = maybe_arrow_to_numpy(X)
+        if (
+            self._rust_engine is not None
+            and not _kernels.is_verify_mode()
+            and isinstance(X, np.ndarray)
+            and X.ndim == 2
+            and X.dtype.kind in "fiu"
+            and not np.isnan(X).any()
+        ):
+            if y is not None and len(X) != len(y):
+                raise ValueError("X and y must have the same length.")
+            out = np.asarray(
+                self._rust_engine.fit_score_batch(np.asarray(X, dtype=np.float64)),
+                dtype=np.float64,
+            )
+            self.index += len(X)
+            return out
+        return super().fit_score(X, y)
 
     def _fit_slots(self, slots: list[list[int]]) -> None:
         """Updates the sketches at the given slot indices of an instance."""

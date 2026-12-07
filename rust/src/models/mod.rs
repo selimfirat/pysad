@@ -8,10 +8,14 @@ use pyo3::prelude::*;
 pub mod exact_storm;
 pub mod half_space_trees;
 pub mod knn_cad;
+pub mod loda;
 pub mod mad;
+pub mod online_isolation_forest;
 pub mod pewma;
 pub mod rrcf;
+pub mod rs_hash;
 pub mod stream_km_plusplus;
+pub mod xstream;
 
 /// Common trait implemented by all stateful streaming anomaly detectors.
 pub trait StreamingDetector: Send + Sync {

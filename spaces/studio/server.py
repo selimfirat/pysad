@@ -32,10 +32,20 @@ from pysad.utils import Data, generate_stream
 
 try:
     from spaces.studio.app import build_demo
-    from spaces.studio.engine import parse_csv_stream
+    from spaces.studio.engine import (
+        DOMAIN_PRESETS,
+        DOMAIN_PRESETS_BY_ID,
+        load_domain_stream,
+        parse_csv_stream,
+    )
 except ImportError:
     from app import build_demo  # Deployed standalone at Hugging Face Space root.
-    from engine import parse_csv_stream  # Deployed standalone at Hugging Face Space root.
+    from engine import (  # Deployed standalone at Hugging Face Space root.
+        DOMAIN_PRESETS,
+        DOMAIN_PRESETS_BY_ID,
+        load_domain_stream,
+        parse_csv_stream,
+    )
 
 SPACE_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SPACE_DIR.parents[1] if len(SPACE_DIR.parents) > 1 else SPACE_DIR
@@ -75,6 +85,14 @@ def _load_source_arrays(
     if source == "synthetic":
         X, y = generate_stream(num_instances=n, num_features=4, random_state=42)
         return X.astype(np.float64), y.astype(int), [f"sensor_{i + 1}" for i in range(X.shape[1])]
+    if source in DOMAIN_PRESETS_BY_ID:
+        stream = load_domain_stream(DOMAIN_PRESETS_BY_ID[source]["stream_name"], max_points=n)
+        if stream is not None:
+            return (
+                stream.X.astype(np.float64),
+                stream.y.astype(int) if stream.y is not None else None,
+                list(stream.feature_names),
+            )
     if source == "nyc_taxi":
         local_dir = _local_data_dir("nab/realKnownCause/nyc_taxi.csv")
         loader = Data(local_dir) if local_dir else Data()
@@ -143,9 +161,21 @@ def catalog() -> dict[str, Any]:
         "calibrators": available_calibrators(),
         "sources": [
             {"id": "synthetic", "label": "Synthetic Drift + Spikes (4 sensors)"},
+            *[{"id": p["id"], "label": p["stream_name"]} for p in DOMAIN_PRESETS],
             {"id": "nyc_taxi", "label": "NYC Taxi Demand (NAB, univariate)"},
             {"id": "arrhythmia", "label": "Arrhythmia (ODDS, 274 features)"},
             {"id": "creditcard", "label": "ULB Credit Card Fraud (30 features)"},
+        ],
+        "presets": [
+            {
+                "id": p["id"],
+                "title": p["title"],
+                "summary": p["summary"],
+                "detector": p["detectors"][0],
+                "calibrator": p["calibrator"],
+                "threshold": p["threshold"],
+            }
+            for p in DOMAIN_PRESETS
         ],
     }
 

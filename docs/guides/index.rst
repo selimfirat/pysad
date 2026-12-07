@@ -7,6 +7,12 @@ Choose a guide for the task you need to complete. These guides assume familiarit
 
    .. container:: card
 
+      :doc:`Real-world applications </use_cases>`
+
+      End-to-end streaming blueprints for space telemetry, financial fraud, AIOps logs, industrial IoT, network security, and seasonal demand, plus published uses.
+
+   .. container:: card
+
       :doc:`quickstart`
 
       Score a stream point by point, measure AUROC, and raise alerts.
@@ -124,12 +130,6 @@ Choose a guide for the task you need to complete. These guides assume familiarit
       :doc:`mcp`
 
       Run, monitor, and harden the PySAD MCP server to expose detectors and drift meters to AI assistants.
-
-   .. container:: card
-
-      :doc:`configuration`
-
-      Configure pysad-live, pysad.mcp, and the optional PyO3 kernels in one place.
 
    .. container:: card
 

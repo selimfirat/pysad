@@ -86,8 +86,8 @@ Compare the average score of the normal points and of the anomalies:
 
 .. code-block:: text
 
-   normal: 1.50
-   anomalies: 2.63
+   normal: 1.49
+   anomalies: 2.60
 
 The anomalies have a higher average score, although the detector learned without labels.
 
@@ -113,7 +113,7 @@ Update the metric after each score:
 
 .. code-block:: text
 
-   AUROC: 0.960
+   AUROC: 0.961
 
 Scoring before learning measures performance on unseen points. This is prequential evaluation. See :doc:`concepts`.
 
@@ -140,7 +140,7 @@ Raw score scales differ: 2.5 can be high for one detector and low for another. C
 
 .. code-block:: text
 
-   20 alerts, 15 of them true anomalies
+   19 alerts, 15 of them true anomalies
 
 A value of 0.99 means that 99% of the window’s scores are lower. The window holds up to 500 scores, including the current score. This rank is not an anomaly probability. We skip alerts for a 200-point warm-up. Choose a suitable warm-up, threshold and window for your data using :doc:`guides/alerts`.
 
@@ -149,7 +149,7 @@ After warm-up, the detector finds 15 of 36 anomalies. Lowering the threshold can
 Try real data
 -------------
 
-:class:`~pysad.utils.Data` provides |num_datasets| labeled benchmark datasets. It downloads each on first use and caches it in ``~/.cache/pysad``.
+:class:`~pysad.utils.Data` provides |num_datasets| labeled ODDS benchmark datasets alongside real-world domain loaders including NASA SMAP and MSL spacecraft telemetry, credit-card fraud, Server Machine Dataset (SMD), SWaT industrial sensors, KDD Cup 99 network traffic, and NAB demand streams (see :doc:`guides/dataset_inventory` and :doc:`use_cases`). It downloads each on first use and caches it in ``~/.cache/pysad``.
 
 .. code-block:: python
 
@@ -166,13 +166,14 @@ Try real data
 
 .. code-block:: text
 
-   AUROC on cardio: 0.946
+   AUROC on cardio: 0.936
 
 The same stream, score, evaluate and alert workflow works with every PySAD detector.
 
 Next steps
 ----------
 
+- :doc:`use_cases` provides end-to-end streaming blueprints for space telemetry, financial fraud, AIOps logs, industrial IoT, network security, and seasonal demand, plus verified published uses of PySAD.
 - :doc:`guides/choose_detector` helps you choose a detector for your data.
 - :doc:`guides/stream_data` connects PySAD to CSV files, DataFrames and message queues.
 - :doc:`concepts` explains the streaming model, prequential evaluation and calibration.

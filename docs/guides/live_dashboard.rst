@@ -89,7 +89,7 @@ Press Ctrl+C to stop the server and the stream worker cleanly.
 Customize display, output, and colors
 -------------------------------------
 
-Configure what appears and how the dashboard runs with CLI options (see :doc:`/guides/configuration` for the full option list and :doc:`/guides/production` for JSON logging setups):
+Configure what appears and how the dashboard runs with CLI options (see :doc:`../api/live` for the complete CLI reference and :doc:`/guides/production` for JSON logging setups):
 
 - ``--max-features`` (default 4) sets how many feature cards appear, and ``--history`` (default 100) sets how many points sparklines and ribbons retain.
 - ``--no-labels`` hides ground truth labels, ``--no-ribbon`` hides the conformal ribbon, and ``--width`` / ``--height`` (defaults 80 by 24) set terminal size.
@@ -101,6 +101,5 @@ The web dashboard uses a dark theme defined in ``DASHBOARD_HTML`` inside ``pysad
 Next steps
 ----------
 
-- :doc:`configuration` lists every ``pysad-live`` option.
 - :doc:`alerts` explains thresholds and probability calibration.
 - :doc:`../api/live` documents the ``pysad-live`` command and its options.

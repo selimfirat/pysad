@@ -209,6 +209,8 @@ def test_examples_gallery_autodiscovers_all_notebooks_and_visuals() -> None:
 @pytest.mark.parametrize("notebook", NOTEBOOKS, ids=NOTEBOOKS)
 def test_example_notebook_runs(notebook: str) -> None:
     code = notebook_code(EXAMPLES_DIR / notebook)
+    assert code.strip()
     if not _should_run_example(f"examples/{notebook}", code):
         pytest.skip(f"No changes affecting {notebook} since {os.environ['PYSAD_EXAMPLES_SINCE']}")
-    _run_in_process(code=code, name=notebook)
+    output = _run_in_process(code=code, name=notebook)
+    assert isinstance(output, str)

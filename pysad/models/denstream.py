@@ -382,7 +382,7 @@ class DenStream(BaseModel):
 
         # Initialization phase: buffer points until we have init_samples
         if not self.initialized_:
-            self._init_buffer.append(X)
+            self._init_buffer.append(X.copy())
             if len(self._init_buffer) >= self.init_samples:
                 self._initialize_clusters()
                 self.initialized_ = True

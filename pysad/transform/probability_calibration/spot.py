@@ -39,6 +39,12 @@ class SPOTProbabilityCalibrator(BasePostprocessor):
     Raises:
         ValueError: If q is not between 0 and 1 - level.
         TypeError: If ``score`` is not convertible to float.
+
+    Examples:
+        >>> from pysad.transform.probability_calibration import SPOTProbabilityCalibrator
+        >>> cal = SPOTProbabilityCalibrator(q=0.05, num_init=5, level=0.8)
+        >>> [round(float(cal.fit_transform_partial(x)), 4) for x in [0.1, 0.2, 0.3, 0.4, 1.0, 2.0]]
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.9908]
     """
 
     _output_kind: ClassVar[Literal["score", "probability", "decision"]] = "probability"

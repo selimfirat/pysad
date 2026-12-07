@@ -1101,6 +1101,54 @@
     }
     .copy-box.is-wrap pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 
+    /* Real-world domain preset strip */
+    .preset-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 8px;
+    }
+    @media (max-width: 1080px) { .preset-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 600px) { .preset-grid { grid-template-columns: 1fr; } }
+    .preset-card {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      background: var(--surface);
+      color: var(--ink);
+      padding: 9px 11px;
+      text-align: left;
+      cursor: pointer;
+      font-family: var(--font-sans);
+      min-width: 0;
+      transition: border-color 140ms var(--ease), background-color 140ms var(--ease);
+    }
+    .preset-card:hover { border-color: var(--accent); background: var(--surface-code); }
+    .preset-card.is-active {
+      border: 2px solid var(--accent);
+      padding: 8px 10px;
+      background: var(--accent-soft);
+    }
+    .preset-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .preset-card-title {
+      font-size: 0.84rem;
+      font-weight: 700;
+      line-height: 1.25;
+      color: var(--ink);
+    }
+    .preset-card-meta {
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      line-height: 1.3;
+      color: var(--accent);
+    }
+    .preset-card-desc {
+      font-size: 0.76rem;
+      line-height: 1.35;
+      color: var(--ink-secondary);
+    }
+
     /* Notebooks tab */
     .notebook-cards {
       display: grid;
@@ -1678,6 +1726,10 @@
               </div>
               <select id="streamSelect" aria-label="Data stream" disabled>
                 <option value="Synthetic Drift + Spikes (4 sensors)" selected>Synthetic Drift + Spikes (4 sensors)</option>
+                <option value="Spacecraft Telemetry (4 channels)">Spacecraft Telemetry (4 channels)</option>
+                <option value="Financial Fraud (card stream, 4 features)">Financial Fraud (card stream, 4 features)</option>
+                <option value="AIOps &amp; Server Logs (4 metrics)">AIOps &amp; Server Logs (4 metrics)</option>
+                <option value="Industrial IoT (turbine sensors, 4 channels)">Industrial IoT (turbine sensors, 4 channels)</option>
                 <option value="NYC Taxi Demand (NAB, univariate)">NYC Taxi Demand (NAB, univariate)</option>
                 <option value="Arrhythmia (ODDS, 274 features)">Arrhythmia (ODDS, 274 features)</option>
                 <option value="Upload CSV">Upload CSV</option>
@@ -1858,6 +1910,38 @@
             <section id="statusCard" class="panel status-strip" aria-live="polite">
               <span id="statusText">Loading playground preview and client-side Python runtime...</span>
               <span id="runningTag" class="running-tag">Updating...</span>
+            </section>
+
+            <section id="presetBarPanel" class="panel" aria-labelledby="presetBarTitle">
+              <div class="panel-head">
+                <div>
+                  <h2 id="presetBarTitle" class="panel-title">Real-world streaming presets</h2>
+                  <span class="panel-meta">1-click scenarios: loads domain telemetry, recommended detectors, calibration, and copyable Python pipeline.</span>
+                </div>
+                <button id="presetCopyBtn" type="button" class="btn btn-sm">Copy pipeline</button>
+              </div>
+              <div id="presetCards" class="preset-grid" role="group" aria-label="Real-world streaming presets">
+                <button type="button" class="preset-card" data-preset="spacecraft" aria-pressed="false">
+                  <span class="preset-card-title">Spacecraft Telemetry</span>
+                  <span class="preset-card-meta">HST + RSHash · SPOT</span>
+                  <span class="preset-card-desc">Orbital bus voltage, solar current, gyro, and wheel RPM with faults.</span>
+                </button>
+                <button type="button" class="preset-card" data-preset="fraud" aria-pressed="false">
+                  <span class="preset-card-title">Financial Fraud</span>
+                  <span class="preset-card-meta">LoOP + RSHash · Conformal</span>
+                  <span class="preset-card-desc">Card amount, velocity, geo distance, and merchant risk with fraud bursts.</span>
+                </button>
+                <button type="button" class="preset-card" data-preset="aiops" aria-pressed="false">
+                  <span class="preset-card-title">AIOps &amp; Server Logs</span>
+                  <span class="preset-card-meta">LODA + HST · Conformal</span>
+                  <span class="preset-card-desc">Latency, error rate, CPU, and Drain log entropy across deploy drift.</span>
+                </button>
+                <button type="button" class="preset-card" data-preset="iot" aria-pressed="false">
+                  <span class="preset-card-title">Industrial IoT</span>
+                  <span class="preset-card-meta">RSHash + SmartSifter · SPOT</span>
+                  <span class="preset-card-desc">Turbine vibration, bearing temperature, current, and acoustics wear.</span>
+                </button>
+              </div>
             </section>
 
             <section class="panel" aria-labelledby="liveTitle">
@@ -2122,7 +2206,53 @@
     const DEFAULT_DETECTORS = ["LocalOutlierProbability", "RSHash", "LODA"];
     const CALIBRATOR_CONFORMAL = "Conformal (ConformalProbabilityCalibrator)";
     const CALIBRATOR_SPOT = "SPOT / EVT (SPOTProbabilityCalibrator)";
-    const PLAYGROUND_PARAMS = ["stream", "detectors", "calibrator", "threshold", "calWindow", "points", "feature", "injected", "inspect"];
+    const PLAYGROUND_PARAMS = ["preset", "stream", "detectors", "calibrator", "threshold", "calWindow", "points", "feature", "injected", "inspect"];
+    const DOMAIN_PRESETS = {
+      spacecraft: {
+        id: "spacecraft",
+        title: "Spacecraft Telemetry",
+        stream: "Spacecraft Telemetry (4 channels)",
+        detectors: ["HalfSpaceTrees", "RSHash", "LODA"],
+        calibrator: CALIBRATOR_SPOT,
+        threshold: 0.985,
+        calWindow: 350,
+        points: 900,
+        feature: "bus_voltage",
+      },
+      fraud: {
+        id: "fraud",
+        title: "Financial Fraud",
+        stream: "Financial Fraud (card stream, 4 features)",
+        detectors: ["LocalOutlierProbability", "RSHash", "LODA"],
+        calibrator: CALIBRATOR_CONFORMAL,
+        threshold: 0.985,
+        calWindow: 350,
+        points: 900,
+        feature: "amount_usd",
+      },
+      aiops: {
+        id: "aiops",
+        title: "AIOps & Server Logs",
+        stream: "AIOps & Server Logs (4 metrics)",
+        detectors: ["LODA", "HalfSpaceTrees", "RSHash"],
+        calibrator: CALIBRATOR_CONFORMAL,
+        threshold: 0.985,
+        calWindow: 300,
+        points: 900,
+        feature: "req_latency_ms",
+      },
+      iot: {
+        id: "iot",
+        title: "Industrial IoT",
+        stream: "Industrial IoT (turbine sensors, 4 channels)",
+        detectors: ["RSHash", "SmartSifter", "LODA"],
+        calibrator: CALIBRATOR_SPOT,
+        threshold: 0.985,
+        calWindow: 350,
+        points: 900,
+        feature: "vibration_rms",
+      },
+    };
     const THEME_STORAGE_KEY = "pysad-space-theme";
 
     const LIGHT_PLOT = {
@@ -2466,6 +2596,7 @@
         if (Array.from(streamSel.options).some((o) => o.value === opts.streamName)) {
           streamSel.value = opts.streamName;
           $("csvUploadWrap").classList.toggle("hidden", opts.streamName !== "Upload CSV");
+          syncPresetCards();
         }
       }
       if (opts.calibratorChoice) {
@@ -3644,6 +3775,7 @@
         // Ignore malformed injections so shared links can still open.
       }
       return {
+        preset: (params.get("preset") || "").toLowerCase() || null,
         stream: params.get("stream") || null,
         detectors: params.get("detectors") ? params.get("detectors").split(",") : null,
         calibrator: params.get("calibrator") || null,
@@ -3654,6 +3786,54 @@
         injected,
         inspect: params.get("inspect") ? Number(params.get("inspect")) : null,
       };
+    }
+
+    function syncPresetCards() {
+      const currentStream = $("streamSelect")?.value || "";
+      document.querySelectorAll("#presetCards .preset-card").forEach((btn) => {
+        const preset = DOMAIN_PRESETS[btn.dataset.preset];
+        const active = Boolean(preset && preset.stream === currentStream);
+        btn.classList.toggle("is-active", active);
+        btn.setAttribute("aria-pressed", active ? "true" : "false");
+      });
+    }
+
+    function applyDomainPreset(presetId, { run = true, updateUrl = true } = {}) {
+      const preset = DOMAIN_PRESETS[presetId];
+      if (!preset) return;
+      const streamSelect = $("streamSelect");
+      if (Array.from(streamSelect.options).some((opt) => opt.value === preset.stream)) {
+        streamSelect.value = preset.stream;
+        $("csvUploadWrap").classList.add("hidden");
+      }
+      for (const detName of preset.detectors) {
+        ensureDetectorCheckbox(detName);
+      }
+      document.querySelectorAll('#detectorGroup input[type="checkbox"]').forEach((cb) => {
+        cb.checked = preset.detectors.includes(cb.value);
+      });
+      enforceDetectorBounds();
+      const radio = document.querySelector(`input[name="calibrator"][value="${CSS.escape(preset.calibrator)}"]`);
+      if (radio) radio.checked = true;
+      syncCalibrationControls();
+      $("thresholdSlider").value = String(preset.threshold);
+      $("thresholdValue").textContent = preset.threshold.toFixed(3);
+      $("calWindowSlider").value = String(preset.calWindow);
+      $("calWindowValue").textContent = String(preset.calWindow);
+      $("numPointsSlider").value = String(preset.points);
+      $("numPointsValue").textContent = String(preset.points);
+      state.initialFeature = preset.feature;
+      state.injected = [];
+      state.inspectStep = null;
+      updateInjectedSummary();
+      syncPresetCards();
+      renderTray();
+      if (DATA) renderSelector(false);
+      if (run) {
+        evaluate();
+        if (updateUrl) updateUrlParams();
+        showToast(`Loaded ${preset.title} preset`);
+      }
     }
 
     function buildPlaygroundSearchParams() {
@@ -3701,7 +3881,12 @@
     }
 
     function applyUrlParams(urlParams) {
-      state.initialFeature = urlParams.feature;
+      if (urlParams.preset && DOMAIN_PRESETS[urlParams.preset]) {
+        applyDomainPreset(urlParams.preset, { run: false, updateUrl: false });
+      }
+      if (urlParams.feature) {
+        state.initialFeature = urlParams.feature;
+      }
       if (urlParams.stream) {
         const streamSelect = $("streamSelect");
         const optionExists = Array.from(streamSelect.options).some((opt) => opt.value === urlParams.stream);
@@ -3744,6 +3929,7 @@
         $("inspectStepSlider").value = String(urlParams.inspect);
         $("inspectStepValue").textContent = String(urlParams.inspect);
       }
+      syncPresetCards();
       renderTray();
     }
 
@@ -4019,7 +4205,7 @@
           mode: "markers",
           x: stream.labeled_indices.map((i) => xAxis[i]),
           y: stream.labeled_primary_values,
-          name: "Labeled anomaly",
+          name: "Anomaly",
           xaxis: "x",
           yaxis: "y",
           marker: { color: pal.alert, size: 6, symbol: "circle-open", line: { width: 1.8 } },
@@ -4076,12 +4262,12 @@
       const annotations = [
         {
           text: compact ? "Stream values" : `Stream values: ${stream.name}`,
-          xref: "paper", yref: "paper", x: 0.0, xanchor: "left", y: compact ? 0.99 : 1.015,
+          xref: "paper", yref: "paper", x: 0.01, xanchor: "left", align: "left", y: compact ? 0.99 : 1.015,
           showarrow: false, font: { size: compact ? 12 : 12.5, color: pal.ink, weight: 600 },
         },
         {
-          text: compact ? "Calibrated scores" : `Calibrated anomaly scores: ${calibrator_name}`,
-          xref: "paper", yref: "paper", x: 0.0, xanchor: "left", y: compact ? 0.455 : 0.465,
+          text: compact ? "Calibrated scores" : `Calibrated scores: ${calibrator_name}`,
+          xref: "paper", yref: "paper", x: 0.01, xanchor: "left", align: "left", y: compact ? 0.455 : 0.465,
           showarrow: false, font: { size: compact ? 12 : 12.5, color: pal.ink, weight: 600 },
         },
         {
@@ -4104,8 +4290,16 @@
         paper_bgcolor: pal.paper,
         plot_bgcolor: pal.paper,
         font: { family: "Source Sans 3, ui-sans-serif, sans-serif", color: pal.ink, size: 12 },
-        legend: { orientation: "h", yanchor: "bottom", y: compact ? 1.05 : 1.07, x: 0.0, font: { size: compact ? 10.5 : 11 } },
-        margin: { l: compact ? 44 : 52, r: compact ? 10 : 16, t: compact ? 132 : 90, b: 44 },
+        legend: {
+          orientation: "h",
+          yanchor: "bottom",
+          y: compact ? 1.05 : 1.07,
+          x: 0.0,
+          itemwidth: 24,
+          tracegroupgap: 4,
+          font: { size: compact ? 10 : 10.5 },
+        },
+        margin: { l: compact ? 48 : 58, r: compact ? 14 : 24, t: compact ? 136 : 96, b: 44 },
         xaxis: { matches: "x2", showticklabels: false, gridcolor: pal.grid, zeroline: false },
         yaxis: { title: "Value", domain: compact ? [0.56, 0.94] : [0.57, 0.97], gridcolor: pal.grid, zerolinecolor: pal.zero },
         xaxis2: { title: stream.timestamps ? "Timestamp" : "Stream step", anchor: "y2", gridcolor: pal.grid, zeroline: false },
@@ -4153,6 +4347,8 @@
         constraintext: "none",
       };
 
+      const maxNameLen = names.reduce((acc, n) => Math.max(acc, String(n).length), 8);
+      const leftMargin = Math.min(compact ? 142 : 172, Math.max(compact ? 90 : 114, Math.round(maxNameLen * 7.6 + 18)));
       const layout = {
         title: {
           text: compact
@@ -4174,7 +4370,7 @@
         paper_bgcolor: pal.paper,
         plot_bgcolor: pal.paper,
         font: { family: "Source Sans 3, ui-sans-serif, sans-serif", color: pal.ink, size: 12 },
-        margin: { l: compact ? 84 : 112, r: compact ? 20 : 36, t: 42, b: 42 },
+        margin: { l: leftMargin, r: compact ? 20 : 36, t: 42, b: 42 },
       };
 
       $("explainSkeleton").classList.add("hidden");
@@ -4449,20 +4645,24 @@
       const box = $("pipelineCopyBox");
       const pill = $("pipelineCopyPill");
       const btn = $("copyCodeBtn");
+      const presetBtn = $("presetCopyBtn");
       box.classList.add("is-copied");
       if (pill) pill.textContent = "Copied!";
       btn.textContent = "Copied";
+      if (presetBtn) presetBtn.textContent = "Copied";
       showToast("Copied Python pipeline to clipboard");
       clearTimeout(boxResetTimer);
       boxResetTimer = setTimeout(() => {
         box.classList.remove("is-copied");
         if (pill) pill.textContent = "Click to copy";
         btn.textContent = "Copy Python pipeline";
+        if (presetBtn) presetBtn.textContent = "Copy pipeline";
       }, 1500);
       const ok = await copyPlainText(text);
       if (!ok) {
         if (pill) pill.textContent = "Select text";
         btn.textContent = "Select manually";
+        if (presetBtn) presetBtn.textContent = "Select manually";
         showToast("Clipboard blocked; press Ctrl/Cmd+C");
       }
     }
@@ -4562,10 +4762,18 @@
         state.inspectStep = null;
         const isCsv = $("streamSelect").value === "Upload CSV";
         $("csvUploadWrap").classList.toggle("hidden", !isCsv);
+        syncPresetCards();
         updateInjectedSummary();
         evaluate();
         updateUrlParams();
       });
+
+      document.querySelectorAll("#presetCards .preset-card").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          applyDomainPreset(btn.dataset.preset);
+        });
+      });
+      $("presetCopyBtn").addEventListener("click", () => copyPipelineFromBox());
 
       $("csvFileInput").addEventListener("change", async (e) => {
         const file = e.target.files?.[0];
@@ -4980,6 +5188,10 @@
         renderActiveBenchPlots(currentBenchSubtab);
         document.fonts?.ready?.then(() => {
           if (currentTopTab === "benchmarks") renderActiveBenchPlots(currentBenchSubtab);
+          if (currentTopTab === "playground" && state.lastPayload && typeof Plotly !== "undefined") {
+            renderStreamPlot(state.lastPayload);
+            renderExplanationPlot(state.lastPayload.explanation);
+          }
         });
       } catch (err) {
         $("kpiStrip").innerHTML = `<div class="panel error-banner">Failed to load benchmark data: ${escapeHtml(err.message)}</div>`;

@@ -58,6 +58,12 @@ class ConformalTSFMCalibrator(BasePostprocessor):
         alpha_t (float): Current adaptive miscoverage level ``alpha_t``.
         threshold_ (float): Current adaptive threshold ``qhat_t``, the
             ``(1 - alpha_t)``-quantile of the window.
+
+    Examples:
+        >>> from pysad.transform.probability_calibration import ConformalTSFMCalibrator
+        >>> cal = ConformalTSFMCalibrator(alpha=0.1, gamma=0.05)
+        >>> [round(float(cal.fit_transform_partial(x)), 4) for x in [0.1, 0.2, 0.3, 0.9]]
+        [0.0, 1.0, 1.0, 1.0]
     """
 
     __bibtex__ = """

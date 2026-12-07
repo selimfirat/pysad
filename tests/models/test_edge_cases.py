@@ -8,6 +8,8 @@ of the right shape, the per-instance methods agree with the batch methods, decis
 models return 0 or 1, and no NumPy floating-point error is raised.
 """
 
+import warnings
+
 import numpy as np
 import pytest
 
@@ -194,3 +196,18 @@ def test_fit_partial_then_predict_partial_on_single_instance(name):
         decision = model.predict_partial(xi)
 
     assert decision in (0, 1)
+
+
+def test_streaming_rhf_shifted_stream_avoids_warnings_and_matches_unshifted():
+    """StreamingRHF stays shift-invariant with zero warnings on large-offset streams."""
+    from pysad.models import StreamingRHF
+
+    X_base = np.random.default_rng(0).normal(0.0, 1.0, size=(100, 3))
+    kw = {"window_size": 20, "num_trees": 20, "height": 4, "random_state": 42}
+    with warnings.catch_warnings(record=True) as caught, np.errstate(all="raise"):
+        warnings.simplefilter("always")
+        base_scores = StreamingRHF(**kw).fit_score(X_base)
+        shifted_scores = StreamingRHF(**kw).fit_score(1e6 + X_base)
+    assert caught == [] and shifted_scores.shape == (len(X_base),)
+    assert np.all(np.isfinite(shifted_scores))
+    np.testing.assert_allclose(shifted_scores, base_scores, atol=1e-10)

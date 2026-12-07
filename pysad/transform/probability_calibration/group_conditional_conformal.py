@@ -54,6 +54,15 @@ class GroupConditionalConformalCalibrator(BasePostprocessor):
     Attributes:
         window_size (int): Scores kept per regime.
         max_regimes (int): Maximum number of regimes tracked at once.
+
+    Examples:
+        >>> from pysad.transform.probability_calibration import (
+        ...     GroupConditionalConformalCalibrator,
+        ... )
+        >>> cal = GroupConditionalConformalCalibrator()
+        >>> stream = [(0.1, "day"), (0.5, "night"), (0.2, "day"), (0.3, "night")]
+        >>> [round(float(cal.fit_transform_partial(s, regime=r)), 4) for s, r in stream]
+        [0.0, 0.0, 0.5, 0.0]
     """
 
     _output_kind: ClassVar[Literal["score", "probability", "decision"]] = "probability"

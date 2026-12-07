@@ -1,0 +1,237 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 472" width="960" height="472" role="img" aria-labelledby="t d">
+<title id="t">Real-world streaming anomaly detection with PySAD</title>
+<desc id="d">Six real-world streaming anomaly detection domains powered by PySAD: Space &amp; Satellite Telemetry, Financial Fraud &amp; Payments, AIOps &amp; Log Streams, Industrial IoT &amp; Sensors, Network Security, and Traffic &amp; Demand Spikes, each showing a live signal with highlighted anomaly alerts and a composable PySAD pipeline.</desc>
+<style>
+text{font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif}
+.hdr-title{fill:#edf5f6;font-size:16px;font-weight:700;letter-spacing:-0.02em}
+.hdr-legend{fill:#99b0b6;font-size:11.5px;font-weight:500}
+.card{fill:#0f1f26;stroke:#1e343d;stroke-width:1.25}
+.icon-box{fill:#122a31;stroke:#1d424d;stroke-width:1}
+.icon-stroke{fill:none;stroke:#2dd4bf;stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round}
+.icon-fill{fill:#2dd4bf;stroke:none}
+.card-title{fill:#edf5f6;font-size:13.5px;font-weight:700;letter-spacing:-0.015em}
+.card-sub{fill:#99b0b6;font-size:11px;font-weight:400}
+.card-num{fill:#5b7983;font-family:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:10px;font-weight:500}
+.plot-well{fill:#081217;stroke:#162a33;stroke-width:1}
+.grid-line{stroke:#13262f;stroke-width:0.85}
+.baseline{stroke:#13262f;stroke-width:1}
+.trace-pri{fill:none;stroke:#2dd4bf;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+.trace-sec{fill:none;stroke:#14807e;stroke-width:1.25;stroke-linecap:round;stroke-linejoin:round;opacity:0.85}
+.trace-coral{fill:none;stroke:#f45b69;stroke-width:1.85;stroke-linecap:round;stroke-linejoin:round}
+.teal-bar{fill:#2dd4bf;opacity:0.65}
+.coral-bar{fill:#f45b69;opacity:0.92}
+.teal-tick{stroke:#5eead4;stroke-width:1.3;opacity:0.45}
+.coral-tick{stroke:#f45b69;stroke-width:1.5;opacity:0.9}
+.seasonal-env{fill:#2dd4bf;opacity:0.12;stroke:none}
+.thresh{stroke:#f45b69;stroke-width:1;stroke-dasharray:4 3;opacity:0.55}
+.drift-line{stroke:#2dd4bf;stroke-width:1;stroke-dasharray:3 3;opacity:0.6}
+.drift-lbl{fill:#2dd4bf;font-family:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:9px;font-weight:500;opacity:0.85}
+.coral-band{fill:#f45b69;opacity:0.15}
+.coral-halo{fill:#f45b69;opacity:0.26}
+.coral-dot{fill:#f45b69}
+.plot-tag{fill:#99b0b6;font-family:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:9.5px;font-weight:500}
+.alert-tag{fill:#f45b69;font-family:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:9.5px;font-weight:600}
+.pill{fill:#0b1920;stroke:#1b333d;stroke-width:1}
+.pipe-text{font-family:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:9.8px;text-anchor:middle}
+.pipe-cls{fill:#e2eff1;font-weight:500}
+.pipe-op{fill:#2dd4bf;font-weight:700}
+</style>
+<defs>
+<linearGradient id="ag-dark-space" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#2dd4bf" stop-opacity="0.20"/><stop offset="100%" stop-color="#2dd4bf" stop-opacity="0"/></linearGradient><linearGradient id="ag-dark-fraud" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#2dd4bf" stop-opacity="0.20"/><stop offset="100%" stop-color="#2dd4bf" stop-opacity="0"/></linearGradient><linearGradient id="ag-dark-aiops" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#2dd4bf" stop-opacity="0.20"/><stop offset="100%" stop-color="#2dd4bf" stop-opacity="0"/></linearGradient><linearGradient id="ag-dark-iot" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#2dd4bf" stop-opacity="0.20"/><stop offset="100%" stop-color="#2dd4bf" stop-opacity="0"/></linearGradient><linearGradient id="ag-dark-network" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#2dd4bf" stop-opacity="0.20"/><stop offset="100%" stop-color="#2dd4bf" stop-opacity="0"/></linearGradient><linearGradient id="ag-dark-traffic" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#2dd4bf" stop-opacity="0.20"/><stop offset="100%" stop-color="#2dd4bf" stop-opacity="0"/></linearGradient>
+</defs>
+<text class="hdr-title" x="8" y="24">Real-world streaming anomaly detection</text>
+<g>
+  <path d="M730,20 C734,15 738,25 742,20 C746,15 749,22 752,19" class="trace-pri"/>
+  <text class="hdr-legend" x="759" y="23.5">Normal stream</text>
+  <circle cx="864" cy="19.5" r="5.8" class="coral-halo"/>
+  <circle cx="864" cy="19.5" r="2.9" class="coral-dot"/>
+  <text class="hdr-legend" x="952" y="23.5" text-anchor="end">Anomaly alert</text>
+</g>
+<g>
+  <rect class="card" x="6" y="44" width="306" height="202" rx="12"/>
+  <rect class="icon-box" x="22" y="60" width="28" height="28" rx="7"/>
+  <g transform="translate(27.0,65.0) scale(0.900)" class="icon-stroke"><rect x="7.8" y="7.8" width="4.4" height="4.4" rx="0.8" transform="rotate(-45 10 10)"/><rect x="2.2" y="4.2" width="4.4" height="2.8" rx="0.6" transform="rotate(-45 4.4 5.6)"/><rect x="13.4" y="13.0" width="4.4" height="2.8" rx="0.6" transform="rotate(-45 15.6 14.4)"/><line x1="6.4" y1="6.8" x2="7.7" y2="8.1"/><line x1="12.3" y1="11.9" x2="13.6" y2="13.2"/><path d="M13.2 4.2 A4.6 4.6 0 0 1 16.5 7.5" opacity="0.75"/><circle cx="15.8" cy="4.2" r="0.9" class="icon-fill"/></g>
+  <text class="card-title" x="60" y="72">Space &amp; Satellite Telemetry</text>
+  <text class="card-sub" x="60" y="88">NASA SMAP &amp; MSL spacecraft streams</text>
+  <text class="card-num" x="296" y="71" text-anchor="end">01</text>
+  <rect class="plot-well" x="22" y="104" width="274" height="86" rx="8"/>
+  <line class="grid-line" x1="28" y1="146.9" x2="290" y2="146.9"/>
+  <line class="grid-line" x1="28" y1="166.9" x2="290" y2="166.9"/>
+  <text class="plot-tag" x="31" y="117.5">orbital channels</text>
+  <text class="alert-tag" x="287" y="117.5" text-anchor="end">fault alert</text>
+  <rect x="190.0" y="126.5" width="38.7" height="57.0" rx="3" class="coral-band"/>
+<line x1="30.0" y1="141.0" x2="288.0" y2="141.0" class="thresh"/>
+<path d="M30.0,182.0 L30.0,150.9 L34.5,150.4 L39.1,151.8 L43.6,147.9 L48.1,149.2 L52.6,149.5 L57.2,145.7 L61.7,148.5 L66.2,147.3 L70.7,144.7 L75.3,148.4 L79.8,145.8 L84.3,145.2 L88.8,148.7 L93.4,145.4 L97.9,147.0 L102.4,149.5 L106.9,146.3 L111.5,149.6 L116.0,150.6 L120.5,148.3 L125.1,152.5 L129.6,151.9 L134.1,151.1 L138.6,155.1 L143.2,153.3 L147.7,154.1 L152.2,156.8 L156.7,154.6 L161.3,156.5 L165.8,157.6 L170.3,155.8 L174.8,157.8 L179.4,157.3 L183.9,156.3 L188.4,157.7 L192.9,156.2 L197.5,156.1 L202.0,174.4 L206.5,131.2 L211.1,131.2 L215.6,137.7 L220.1,137.7 L224.6,153.0 L229.2,151.0 L233.7,151.2 L238.2,150.5 L242.7,148.5 L247.3,149.7 L251.8,147.8 L256.3,146.9 L260.8,148.5 L265.4,145.8 L269.9,146.5 L274.4,147.7 L278.9,144.7 L283.5,147.2 L288.0,147.4 L288.0,182.0 Z" fill="url(#ag-dark-space)"/>
+<path d="M30.0,164.6 L34.5,165.5 L39.1,165.5 L43.6,163.2 L48.1,163.3 L52.6,164.0 L57.2,161.9 L61.7,160.9 L66.2,162.0 L70.7,160.7 L75.3,158.9 L79.8,160.0 L84.3,159.9 L88.8,157.8 L93.4,158.4 L97.9,159.4 L102.4,157.7 L106.9,157.6 L111.5,159.3 L116.0,158.5 L120.5,157.7 L125.1,159.7 L129.6,160.1 L134.1,158.9 L138.6,160.5 L143.2,162.0 L147.7,160.9 L152.2,161.7 L156.7,163.9 L161.3,163.3 L165.8,163.1 L170.3,165.4 L174.8,165.6 L179.4,164.5 L183.9,166.2 L188.4,167.3 L192.9,165.8 L197.5,166.4 L202.0,169.0 L206.5,170.7 L211.1,173.1 L215.6,172.7 L220.1,170.2 L224.6,164.9 L229.2,166.0 L233.7,166.0 L238.2,163.7 L242.7,163.8 L247.3,164.5 L251.8,162.4 L256.3,161.4 L260.8,162.5 L265.4,161.2 L269.9,159.4 L274.4,160.4 L278.9,160.2 L283.5,158.1 L288.0,158.6" class="trace-sec"/>
+<path d="M30.0,150.9 L34.5,150.4 L39.1,151.8 L43.6,147.9 L48.1,149.2 L52.6,149.5 L57.2,145.7 L61.7,148.5 L66.2,147.3 L70.7,144.7 L75.3,148.4 L79.8,145.8 L84.3,145.2 L88.8,148.7 L93.4,145.4 L97.9,147.0 L102.4,149.5 L106.9,146.3 L111.5,149.6 L116.0,150.6 L120.5,148.3 L125.1,152.5 L129.6,151.9 L134.1,151.1 L138.6,155.1 L143.2,153.3 L147.7,154.1 L152.2,156.8 L156.7,154.6 L161.3,156.5 L165.8,157.6 L170.3,155.8 L174.8,157.8 L179.4,157.3 L183.9,156.3 L188.4,157.7 L192.9,156.2 L197.5,156.1 L202.0,174.4 L206.5,131.2 L211.1,131.2 L215.6,137.7 L220.1,137.7 L224.6,153.0 L229.2,151.0 L233.7,151.2 L238.2,150.5 L242.7,148.5 L247.3,149.7 L251.8,147.8 L256.3,146.9 L260.8,148.5 L265.4,145.8 L269.9,146.5 L274.4,147.7 L278.9,144.7 L283.5,147.2 L288.0,147.4" class="trace-pri"/>
+<circle cx="206.5" cy="131.2" r="6.2" class="coral-halo"/>
+<circle cx="206.5" cy="131.2" r="3.1" class="coral-dot"/>
+  <rect class="pill" x="22" y="200" width="274" height="30" rx="6"/>
+  <text class="pipe-text" xml:space="preserve" x="159.0" y="218.5"><tspan class="pipe-cls">RobustRandomCutForest</tspan><tspan class="pipe-op"> | </tspan><tspan class="pipe-cls">ThresholdFilter</tspan></text>
+</g><g>
+  <rect class="card" x="327" y="44" width="306" height="202" rx="12"/>
+  <rect class="icon-box" x="343" y="60" width="28" height="28" rx="7"/>
+  <g transform="translate(348.0,65.0) scale(0.900)" class="icon-stroke"><rect x="2.2" y="4.5" width="15.6" height="11" rx="2"/><line x1="2.2" y1="8.2" x2="17.8" y2="8.2"/><line x1="5" y1="12.2" x2="9.2" y2="12.2"/><circle cx="14.5" cy="12.2" r="1.1" class="icon-fill"/></g>
+  <text class="card-title" x="381" y="72">Financial Fraud &amp; Payments</text>
+  <text class="card-sub" x="381" y="88">Card velocity &amp; spend outliers</text>
+  <text class="card-num" x="617" y="71" text-anchor="end">02</text>
+  <rect class="plot-well" x="343" y="104" width="274" height="86" rx="8"/>
+  <line class="grid-line" x1="349" y1="146.9" x2="611" y2="146.9"/>
+  <line class="grid-line" x1="349" y1="166.9" x2="611" y2="166.9"/>
+  <text class="plot-tag" x="352" y="117.5">txn stream</text>
+  <text class="alert-tag" x="608" y="117.5" text-anchor="end">p ≥ 0.99</text>
+  <rect x="439.6" y="126.5" width="14.4" height="57.0" rx="3" class="coral-band"/>
+<rect x="542.8" y="126.5" width="14.4" height="57.0" rx="3" class="coral-band"/>
+<line x1="351.0" y1="143.1" x2="609.0" y2="143.1" class="thresh"/>
+<line x1="351.0" y1="182.0" x2="609.0" y2="182.0" class="baseline"/>
+<rect x="349.3" y="161.6" width="3.4" height="20.4" rx="1.3" class="teal-bar"/>
+<rect x="356.7" y="153.8" width="3.4" height="28.2" rx="1.3" class="teal-bar"/>
+<rect x="364.0" y="167.6" width="3.4" height="14.4" rx="1.3" class="teal-bar"/>
+<rect x="371.4" y="155.3" width="3.4" height="26.7" rx="1.3" class="teal-bar"/>
+<rect x="378.8" y="164.4" width="3.4" height="17.6" rx="1.3" class="teal-bar"/>
+<rect x="386.1" y="159.9" width="3.4" height="22.1" rx="1.3" class="teal-bar"/>
+<rect x="393.5" y="162.8" width="3.4" height="19.2" rx="1.3" class="teal-bar"/>
+<rect x="400.9" y="165.4" width="3.4" height="16.6" rx="1.3" class="teal-bar"/>
+<rect x="408.3" y="158.5" width="3.4" height="23.5" rx="1.3" class="teal-bar"/>
+<rect x="415.6" y="167.5" width="3.4" height="14.5" rx="1.3" class="teal-bar"/>
+<rect x="423.0" y="155.0" width="3.4" height="27.0" rx="1.3" class="teal-bar"/>
+<rect x="430.4" y="164.4" width="3.4" height="17.6" rx="1.3" class="teal-bar"/>
+<rect x="437.7" y="154.8" width="3.4" height="27.2" rx="1.3" class="teal-bar"/>
+<rect x="445.1" y="137.7" width="3.4" height="44.3" rx="1.4" class="coral-bar"/>
+<circle cx="446.8" cy="137.7" r="5.8" class="coral-halo"/>
+<circle cx="446.8" cy="137.7" r="2.9" class="coral-dot"/>
+<rect x="452.5" y="158.1" width="3.4" height="23.9" rx="1.3" class="teal-bar"/>
+<rect x="459.9" y="156.0" width="3.4" height="26.0" rx="1.3" class="teal-bar"/>
+<rect x="467.2" y="164.1" width="3.4" height="17.9" rx="1.3" class="teal-bar"/>
+<rect x="474.6" y="156.3" width="3.4" height="25.7" rx="1.3" class="teal-bar"/>
+<rect x="482.0" y="170.1" width="3.4" height="11.9" rx="1.3" class="teal-bar"/>
+<rect x="489.3" y="159.6" width="3.4" height="22.4" rx="1.3" class="teal-bar"/>
+<rect x="496.7" y="166.4" width="3.4" height="15.6" rx="1.3" class="teal-bar"/>
+<rect x="504.1" y="160.5" width="3.4" height="21.5" rx="1.3" class="teal-bar"/>
+<rect x="511.5" y="159.3" width="3.4" height="22.7" rx="1.3" class="teal-bar"/>
+<rect x="518.8" y="162.1" width="3.4" height="19.9" rx="1.3" class="teal-bar"/>
+<rect x="526.2" y="154.7" width="3.4" height="27.3" rx="1.3" class="teal-bar"/>
+<rect x="533.6" y="165.8" width="3.4" height="16.2" rx="1.3" class="teal-bar"/>
+<rect x="540.9" y="153.5" width="3.4" height="28.5" rx="1.3" class="teal-bar"/>
+<rect x="548.3" y="132.3" width="3.4" height="49.7" rx="1.4" class="coral-bar"/>
+<circle cx="550.0" cy="132.3" r="5.8" class="coral-halo"/>
+<circle cx="550.0" cy="132.3" r="2.9" class="coral-dot"/>
+<rect x="555.7" y="155.8" width="3.4" height="26.2" rx="1.3" class="teal-bar"/>
+<rect x="563.1" y="159.7" width="3.4" height="22.3" rx="1.3" class="teal-bar"/>
+<rect x="570.4" y="161.4" width="3.4" height="20.6" rx="1.3" class="teal-bar"/>
+<rect x="577.8" y="158.9" width="3.4" height="23.1" rx="1.3" class="teal-bar"/>
+<rect x="585.2" y="169.1" width="3.4" height="12.9" rx="1.3" class="teal-bar"/>
+<rect x="592.5" y="159.1" width="3.4" height="22.9" rx="1.3" class="teal-bar"/>
+<rect x="599.9" y="169.1" width="3.4" height="12.9" rx="1.3" class="teal-bar"/>
+<rect x="607.3" y="157.0" width="3.4" height="25.0" rx="1.3" class="teal-bar"/>
+  <rect class="pill" x="343" y="200" width="274" height="30" rx="6"/>
+  <text class="pipe-text" xml:space="preserve" x="480.0" y="218.5"><tspan class="pipe-cls">StandardScaler</tspan><tspan class="pipe-op"> | </tspan><tspan class="pipe-cls">LODA</tspan><tspan class="pipe-op"> | </tspan><tspan class="pipe-cls">QuantileFilter</tspan></text>
+</g><g>
+  <rect class="card" x="648" y="44" width="306" height="202" rx="12"/>
+  <rect class="icon-box" x="664" y="60" width="28" height="28" rx="7"/>
+  <g transform="translate(669.0,65.0) scale(0.900)" class="icon-stroke"><rect x="2.2" y="3.5" width="15.6" height="13" rx="2"/><polyline points="5.5,8.2 8.2,10.2 5.5,12.2"/><line x1="10.2" y1="12.2" x2="14.5" y2="12.2"/></g>
+  <text class="card-title" x="702" y="72">AIOps &amp; Log Streams</text>
+  <text class="card-sub" x="702" y="88">Unseen log templates &amp; error bursts</text>
+  <text class="card-num" x="938" y="71" text-anchor="end">03</text>
+  <rect class="plot-well" x="664" y="104" width="274" height="86" rx="8"/>
+  <line class="grid-line" x1="670" y1="146.9" x2="932" y2="146.9"/>
+  <line class="grid-line" x1="670" y1="166.9" x2="932" y2="166.9"/>
+  <text class="plot-tag" x="673" y="117.5">template rate</text>
+  <text class="alert-tag" x="929" y="117.5" text-anchor="end">err burst</text>
+  <rect x="833.2" y="126.5" width="32.2" height="57.0" rx="3" class="coral-band"/>
+<line x1="672.0" y1="146.4" x2="930.0" y2="146.4" class="thresh"/>
+<path d="M672.0,182.0 L672.0,169.0 L682.8,169.0 L682.8,168.0 L693.5,168.0 L693.5,170.1 L704.2,170.1 L704.2,166.9 L715.0,166.9 L715.0,168.5 L725.8,168.5 L725.8,165.8 L736.5,165.8 L736.5,169.0 L747.2,169.0 L747.2,167.4 L758.0,167.4 L758.0,169.6 L768.8,169.6 L768.8,166.3 L779.5,166.3 L779.5,168.5 L790.2,168.5 L790.2,169.0 L801.0,169.0 L801.0,165.3 L811.8,165.3 L811.8,168.0 L822.5,168.0 L822.5,169.0 L833.2,169.0 L833.2,135.6 L844.0,135.6 L844.0,131.8 L854.8,131.8 L854.8,138.8 L865.5,138.8 L865.5,163.6 L876.2,163.6 L876.2,166.9 L887.0,166.9 L887.0,168.5 L897.8,168.5 L897.8,167.4 L908.5,167.4 L908.5,169.0 L919.2,169.0 L919.2,168.0 L930.0,168.0 L930.0,182.0 Z" fill="url(#ag-dark-aiops)"/>
+<path d="M672.0,169.0 L682.8,169.0 L682.8,168.0 L693.5,168.0 L693.5,170.1 L704.2,170.1 L704.2,166.9 L715.0,166.9 L715.0,168.5 L725.8,168.5 L725.8,165.8 L736.5,165.8 L736.5,169.0 L747.2,169.0 L747.2,167.4 L758.0,167.4 L758.0,169.6 L768.8,169.6 L768.8,166.3 L779.5,166.3 L779.5,168.5 L790.2,168.5 L790.2,169.0 L801.0,169.0 L801.0,165.3 L811.8,165.3 L811.8,168.0 L822.5,168.0 L822.5,169.0 L833.2,169.0 L833.2,135.6 L844.0,135.6 L844.0,131.8 L854.8,131.8 L854.8,138.8 L865.5,138.8 L865.5,163.6 L876.2,163.6 L876.2,166.9 L887.0,166.9 L887.0,168.5 L897.8,168.5 L897.8,167.4 L908.5,167.4 L908.5,169.0 L919.2,169.0 L919.2,168.0 L930.0,168.0" class="trace-pri"/>
+<path d="M833.2,135.6 L844.0,135.6 L844.0,131.8 L854.8,131.8 L854.8,138.8 L865.5,138.8" class="trace-coral"/>
+<line x1="677.4" y1="180.0" x2="677.4" y2="183.5" class="teal-tick"/>
+<line x1="688.1" y1="180.0" x2="688.1" y2="183.5" class="teal-tick"/>
+<line x1="698.9" y1="180.0" x2="698.9" y2="183.5" class="teal-tick"/>
+<line x1="709.6" y1="180.0" x2="709.6" y2="183.5" class="teal-tick"/>
+<line x1="720.4" y1="180.0" x2="720.4" y2="183.5" class="teal-tick"/>
+<line x1="731.1" y1="180.0" x2="731.1" y2="183.5" class="teal-tick"/>
+<line x1="741.9" y1="180.0" x2="741.9" y2="183.5" class="teal-tick"/>
+<line x1="752.6" y1="180.0" x2="752.6" y2="183.5" class="teal-tick"/>
+<line x1="763.4" y1="180.0" x2="763.4" y2="183.5" class="teal-tick"/>
+<line x1="774.1" y1="180.0" x2="774.1" y2="183.5" class="teal-tick"/>
+<line x1="784.9" y1="180.0" x2="784.9" y2="183.5" class="teal-tick"/>
+<line x1="795.6" y1="180.0" x2="795.6" y2="183.5" class="teal-tick"/>
+<line x1="806.4" y1="180.0" x2="806.4" y2="183.5" class="teal-tick"/>
+<line x1="817.1" y1="180.0" x2="817.1" y2="183.5" class="teal-tick"/>
+<line x1="827.9" y1="180.0" x2="827.9" y2="183.5" class="teal-tick"/>
+<line x1="838.6" y1="180.0" x2="838.6" y2="183.5" class="coral-tick"/>
+<line x1="849.4" y1="180.0" x2="849.4" y2="183.5" class="coral-tick"/>
+<line x1="860.1" y1="180.0" x2="860.1" y2="183.5" class="coral-tick"/>
+<line x1="870.9" y1="180.0" x2="870.9" y2="183.5" class="teal-tick"/>
+<line x1="881.6" y1="180.0" x2="881.6" y2="183.5" class="teal-tick"/>
+<line x1="892.4" y1="180.0" x2="892.4" y2="183.5" class="teal-tick"/>
+<line x1="903.1" y1="180.0" x2="903.1" y2="183.5" class="teal-tick"/>
+<line x1="913.9" y1="180.0" x2="913.9" y2="183.5" class="teal-tick"/>
+<line x1="924.6" y1="180.0" x2="924.6" y2="183.5" class="teal-tick"/>
+<circle cx="849.4" cy="131.8" r="6.2" class="coral-halo"/>
+<circle cx="849.4" cy="131.8" r="3.1" class="coral-dot"/>
+  <rect class="pill" x="664" y="200" width="274" height="30" rx="6"/>
+  <text class="pipe-text" xml:space="preserve" x="801.0" y="218.5"><tspan class="pipe-cls">DrainLogParser</tspan><tspan class="pipe-op"> | </tspan><tspan class="pipe-cls">LODA</tspan><tspan class="pipe-op"> | </tspan><tspan class="pipe-cls">ThresholdFilter</tspan></text>
+</g><g>
+  <rect class="card" x="6" y="262" width="306" height="202" rx="12"/>
+  <rect class="icon-box" x="22" y="278" width="28" height="28" rx="7"/>
+  <g transform="translate(27.0,283.0) scale(0.900)" class="icon-stroke"><circle cx="10" cy="10" r="7.2" opacity="0.35"/><polyline points="3.5,10.5 6.8,10.5 8.5,6.2 11.2,13.8 13,10.5 16.5,10.5"/></g>
+  <text class="card-title" x="60" y="290">Industrial IoT &amp; Sensors</text>
+  <text class="card-sub" x="60" y="306">Drifting sensors &amp; machine faults</text>
+  <text class="card-num" x="296" y="289" text-anchor="end">04</text>
+  <rect class="plot-well" x="22" y="322" width="274" height="86" rx="8"/>
+  <line class="grid-line" x1="28" y1="364.9" x2="290" y2="364.9"/>
+  <line class="grid-line" x1="28" y1="384.9" x2="290" y2="384.9"/>
+  <text class="plot-tag" x="31" y="335.5">vibration</text>
+  <text class="alert-tag" x="287" y="335.5" text-anchor="end">bearing spike</text>
+  <rect x="223.5" y="344.5" width="25.8" height="57.0" rx="3" class="coral-band"/>
+<line x1="138.4" y1="345.0" x2="138.4" y2="401.0" class="drift-line"/>
+<path d="M30.0,370.8 L133.2,370.8 L153.8,357.9 L288.0,357.9" class="thresh" fill="none"/>
+<path d="M30.0,400.0 L30.0,384.2 L34.4,383.8 L38.7,383.6 L43.1,389.2 L47.5,385.6 L51.9,384.3 L56.2,382.4 L60.6,388.4 L65.0,386.6 L69.4,385.2 L73.7,381.7 L78.1,387.1 L82.5,387.1 L86.8,386.4 L91.2,381.5 L95.6,385.5 L100.0,386.8 L104.3,387.2 L108.7,381.6 L113.1,383.4 L117.5,385.0 L121.8,386.3 L126.2,380.3 L130.6,379.2 L134.9,379.8 L139.3,381.7 L143.7,376.3 L148.1,373.3 L152.4,373.4 L156.8,376.8 L161.2,374.1 L165.6,370.8 L169.9,370.3 L174.3,374.4 L178.7,374.3 L183.1,370.9 L187.4,369.3 L191.8,372.7 L196.2,374.8 L200.5,371.9 L204.9,369.3 L209.3,371.1 L213.7,374.8 L218.0,373.0 L222.4,369.9 L226.8,369.7 L231.2,362.2 L235.5,349.8 L239.9,349.8 L244.3,362.2 L248.6,373.2 L253.0,374.1 L257.4,372.6 L261.8,368.4 L266.1,372.0 L270.5,373.8 L274.9,374.0 L279.3,368.8 L283.6,370.9 L288.0,372.9 L288.0,400.0 Z" fill="url(#ag-dark-iot)"/>
+<path d="M30.0,384.2 L34.4,383.8 L38.7,383.6 L43.1,389.2 L47.5,385.6 L51.9,384.3 L56.2,382.4 L60.6,388.4 L65.0,386.6 L69.4,385.2 L73.7,381.7 L78.1,387.1 L82.5,387.1 L86.8,386.4 L91.2,381.5 L95.6,385.5 L100.0,386.8 L104.3,387.2 L108.7,381.6 L113.1,383.4 L117.5,385.0 L121.8,386.3 L126.2,380.3 L130.6,379.2 L134.9,379.8 L139.3,381.7 L143.7,376.3 L148.1,373.3 L152.4,373.4 L156.8,376.8 L161.2,374.1 L165.6,370.8 L169.9,370.3 L174.3,374.4 L178.7,374.3 L183.1,370.9 L187.4,369.3 L191.8,372.7 L196.2,374.8 L200.5,371.9 L204.9,369.3 L209.3,371.1 L213.7,374.8 L218.0,373.0 L222.4,369.9 L226.8,369.7 L231.2,362.2 L235.5,349.8 L239.9,349.8 L244.3,362.2 L248.6,373.2 L253.0,374.1 L257.4,372.6 L261.8,368.4 L266.1,372.0 L270.5,373.8 L274.9,374.0 L279.3,368.8 L283.6,370.9 L288.0,372.9" class="trace-pri"/>
+<circle cx="235.5" cy="349.8" r="6.2" class="coral-halo"/>
+<circle cx="235.5" cy="349.8" r="3.1" class="coral-dot"/>
+<text x="133.4" y="356.0" text-anchor="end" class="drift-lbl">drift</text>
+  <rect class="pill" x="22" y="418" width="274" height="30" rx="6"/>
+  <text class="pipe-text" xml:space="preserve" x="159.0" y="436.5"><tspan class="pipe-cls">DriftAdaptiveDetector</tspan><tspan class="pipe-op">(</tspan><tspan class="pipe-cls">LODA</tspan><tspan class="pipe-op">)</tspan></text>
+</g><g>
+  <rect class="card" x="327" y="262" width="306" height="202" rx="12"/>
+  <rect class="icon-box" x="343" y="278" width="28" height="28" rx="7"/>
+  <g transform="translate(348.0,283.0) scale(0.900)" class="icon-stroke"><path d="M10 2.5 L16.2 5.2 V10.2 C16.2 13.8 13.5 16.4 10 17.6 C6.5 16.4 3.8 13.8 3.8 10.2 V5.2 Z"/><polyline points="7.2,10.2 9.2,12.2 13.2,8.2"/></g>
+  <text class="card-title" x="381" y="290">Network Security</text>
+  <text class="card-sub" x="381" y="306">Packet floods &amp; graph edge bursts</text>
+  <text class="card-num" x="617" y="289" text-anchor="end">05</text>
+  <rect class="plot-well" x="343" y="322" width="274" height="86" rx="8"/>
+  <line class="grid-line" x1="349" y1="364.9" x2="611" y2="364.9"/>
+  <line class="grid-line" x1="349" y1="384.9" x2="611" y2="384.9"/>
+  <text class="plot-tag" x="352" y="335.5">edge bursts</text>
+  <text class="alert-tag" x="608" y="335.5" text-anchor="end">SPOT alert</text>
+  <rect x="518.7" y="344.5" width="28.4" height="57.0" rx="3" class="coral-band"/>
+<line x1="351.0" y1="366.5" x2="609.0" y2="366.5" class="thresh"/>
+<path d="M351.0,400.0 L351.0,386.0 L355.1,382.3 L359.2,384.3 L363.3,385.9 L367.4,382.4 L371.5,380.7 L375.6,385.9 L379.7,386.2 L383.8,380.5 L387.9,381.7 L392.0,388.0 L396.0,383.9 L400.1,381.1 L404.2,384.8 L408.3,383.8 L412.4,383.8 L416.5,375.7 L420.6,375.7 L424.7,381.4 L428.8,385.8 L432.9,386.6 L437.0,380.7 L441.1,381.5 L445.2,388.5 L449.3,383.8 L453.4,380.3 L457.5,383.9 L461.6,385.7 L465.7,382.9 L469.8,382.5 L473.9,384.8 L478.0,382.5 L482.0,384.5 L486.1,386.5 L490.2,381.4 L494.3,381.6 L498.4,388.2 L502.5,384.1 L506.6,380.0 L510.7,383.2 L514.8,387.7 L518.9,382.3 L523.0,381.3 L527.1,360.9 L531.2,350.9 L535.3,352.1 L539.4,363.3 L543.5,382.5 L547.6,382.2 L551.7,386.2 L555.8,384.6 L559.9,380.2 L564.0,383.0 L568.0,389.6 L572.1,382.1 L576.2,380.5 L580.3,385.7 L584.4,385.7 L588.5,381.9 L592.6,383.2 L596.7,383.9 L600.8,383.1 L604.9,384.3 L609.0,385.4 L609.0,400.0 Z" fill="url(#ag-dark-network)"/>
+<path d="M351.0,386.0 L355.1,382.3 L359.2,384.3 L363.3,385.9 L367.4,382.4 L371.5,380.7 L375.6,385.9 L379.7,386.2 L383.8,380.5 L387.9,381.7 L392.0,388.0 L396.0,383.9 L400.1,381.1 L404.2,384.8 L408.3,383.8 L412.4,383.8 L416.5,375.7 L420.6,375.7 L424.7,381.4 L428.8,385.8 L432.9,386.6 L437.0,380.7 L441.1,381.5 L445.2,388.5 L449.3,383.8 L453.4,380.3 L457.5,383.9 L461.6,385.7 L465.7,382.9 L469.8,382.5 L473.9,384.8 L478.0,382.5 L482.0,384.5 L486.1,386.5 L490.2,381.4 L494.3,381.6 L498.4,388.2 L502.5,384.1 L506.6,380.0 L510.7,383.2 L514.8,387.7 L518.9,382.3 L523.0,381.3 L527.1,360.9 L531.2,350.9 L535.3,352.1 L539.4,363.3 L543.5,382.5 L547.6,382.2 L551.7,386.2 L555.8,384.6 L559.9,380.2 L564.0,383.0 L568.0,389.6 L572.1,382.1 L576.2,380.5 L580.3,385.7 L584.4,385.7 L588.5,381.9 L592.6,383.2 L596.7,383.9 L600.8,383.1 L604.9,384.3 L609.0,385.4" class="trace-pri"/>
+<path d="M523.0,381.3 L527.1,360.9 L531.2,350.9 L535.3,352.1 L539.4,363.3 L543.5,382.5" class="trace-coral"/>
+<circle cx="531.2" cy="350.9" r="6.2" class="coral-halo"/>
+<circle cx="531.2" cy="350.9" r="3.1" class="coral-dot"/>
+  <rect class="pill" x="343" y="418" width="274" height="30" rx="6"/>
+  <text class="pipe-text" xml:space="preserve" x="480.0" y="436.5"><tspan class="pipe-cls">KitNet</tspan><tspan class="pipe-op"> | </tspan><tspan class="pipe-cls">SPOTProbabilityCalibrator</tspan></text>
+</g><g>
+  <rect class="card" x="648" y="262" width="306" height="202" rx="12"/>
+  <rect class="icon-box" x="664" y="278" width="28" height="28" rx="7"/>
+  <g transform="translate(669.0,283.0) scale(0.900)" class="icon-stroke"><path d="M2.5 13 C4.5 6.5 6.5 6.5 8.5 11.5 C10 15 11.5 15 13 8.5 C14.2 3.8 15.8 5.2 17.5 11"/><line x1="2.5" y1="16" x2="17.5" y2="16" opacity="0.45"/></g>
+  <text class="card-title" x="702" y="290">Traffic &amp; Demand Spikes</text>
+  <text class="card-sub" x="702" y="306">Seasonal surges &amp; demand drops</text>
+  <text class="card-num" x="938" y="289" text-anchor="end">06</text>
+  <rect class="plot-well" x="664" y="322" width="274" height="86" rx="8"/>
+  <line class="grid-line" x1="670" y1="364.9" x2="932" y2="364.9"/>
+  <line class="grid-line" x1="670" y1="384.9" x2="932" y2="384.9"/>
+  <text class="plot-tag" x="673" y="335.5">daily cycle</text>
+  <text class="alert-tag" x="929" y="335.5" text-anchor="end">surge alert</text>
+  <rect x="842.3" y="344.5" width="25.8" height="57.0" rx="3" class="coral-band"/>
+<path d="M672.0,378.9 L675.9,375.5 L679.7,371.8 L683.6,368.1 L687.4,364.7 L691.3,362.0 L695.1,360.2 L699.0,359.5 L702.8,359.9 L706.7,361.5 L710.5,364.0 L714.4,367.2 L718.2,370.9 L722.1,374.6 L725.9,378.1 L729.8,381.1 L733.6,383.2 L737.5,384.2 L741.3,384.2 L745.2,382.9 L749.0,380.7 L752.9,377.7 L756.7,374.1 L760.6,370.3 L764.4,366.7 L768.3,363.6 L772.1,361.2 L776.0,359.8 L779.8,359.5 L783.7,360.4 L787.5,362.3 L791.4,365.1 L795.2,368.6 L799.1,372.3 L802.9,376.0 L806.8,379.4 L810.6,382.0 L814.5,383.7 L818.3,384.3 L822.2,383.8 L826.0,382.2 L829.9,379.6 L833.7,376.4 L837.6,372.7 L841.4,368.9 L845.3,365.4 L849.1,362.6 L853.0,360.5 L856.8,359.6 L860.7,359.7 L864.5,361.0 L868.4,363.3 L872.2,366.4 L876.1,370.0 L879.9,373.8 L883.8,377.4 L887.6,380.5 L891.5,382.8 L895.3,384.1 L899.2,384.3 L903.0,383.3 L906.9,381.3 L910.7,378.4 L914.6,375.0 L918.4,371.2 L922.3,367.5 L926.1,364.2 L930.0,361.7 L930.0,373.5 L926.1,376.1 L922.3,379.4 L918.4,383.1 L914.6,386.9 L910.7,390.3 L906.9,393.2 L903.0,395.2 L899.2,396.2 L895.3,396.0 L891.5,394.7 L887.6,392.4 L883.8,389.3 L879.9,385.7 L876.1,381.9 L872.2,378.3 L868.4,375.2 L864.5,372.9 L860.7,371.6 L856.8,371.5 L853.0,372.4 L849.1,374.4 L845.3,377.3 L841.4,380.8 L837.6,384.6 L833.7,388.2 L829.9,391.5 L826.0,394.1 L822.2,395.7 L818.3,396.2 L814.5,395.6 L810.6,393.9 L806.8,391.2 L802.9,387.9 L799.1,384.2 L795.2,380.5 L791.4,377.0 L787.5,374.2 L783.7,372.3 L779.8,371.4 L776.0,371.7 L772.1,373.1 L768.3,375.5 L764.4,378.6 L760.6,382.2 L756.7,386.0 L752.9,389.6 L749.0,392.6 L745.2,394.8 L741.3,396.0 L737.5,396.1 L733.6,395.1 L729.8,393.0 L725.9,390.0 L722.1,386.5 L718.2,382.8 L714.4,379.1 L710.5,375.9 L706.7,373.4 L702.8,371.8 L699.0,371.4 L695.1,372.1 L691.3,373.9 L687.4,376.6 L683.6,380.0 L679.7,383.7 L675.9,387.4 L672.0,390.8 Z" class="seasonal-env"/>
+<path d="M672.0,383.5 L675.9,382.2 L679.7,378.4 L683.6,372.7 L687.4,371.4 L691.3,368.6 L695.1,364.8 L699.0,366.2 L702.8,366.5 L706.7,366.1 L710.5,370.7 L714.4,373.8 L718.2,375.5 L722.1,381.3 L725.9,384.7 L729.8,385.7 L733.6,389.9 L737.5,390.7 L741.3,388.8 L745.2,389.7 L749.0,387.2 L752.9,382.3 L756.7,380.9 L760.6,376.8 L764.4,371.3 L768.3,370.4 L772.1,367.6 L776.0,364.4 L779.8,366.3 L783.7,366.8 L787.5,366.9 L791.4,372.0 L795.2,375.0 L799.1,376.9 L802.9,382.9 L806.8,385.7 L810.6,386.6 L814.5,390.6 L818.3,390.7 L822.2,388.4 L826.0,389.1 L829.9,386.0 L833.7,381.0 L837.6,379.5 L841.4,375.2 L845.3,367.8 L849.1,358.2 L853.0,349.2 L856.8,349.2 L860.7,353.4 L864.5,364.3 L868.4,368.0 L872.2,373.3 L876.1,376.3 L879.9,378.4 L883.8,384.3 L887.6,386.7 L891.5,387.4 L895.3,391.0 L899.2,390.5 L903.0,388.0 L906.9,388.3 L910.7,384.6 L914.6,379.6 L918.4,378.2 L922.3,373.7 L926.1,368.9 L930.0,368.7" class="trace-pri"/>
+<circle cx="853.0" cy="349.2" r="6.2" class="coral-halo"/>
+<circle cx="853.0" cy="349.2" r="3.1" class="coral-dot"/>
+  <rect class="pill" x="664" y="418" width="274" height="30" rx="6"/>
+  <text class="pipe-text" xml:space="preserve" x="801.0" y="436.5"><tspan class="pipe-cls">OneShotSTL</tspan><tspan class="pipe-op"> | </tspan><tspan class="pipe-cls">FluxEV</tspan></text>
+</g>
+</svg>

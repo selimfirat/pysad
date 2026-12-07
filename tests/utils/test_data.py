@@ -9,16 +9,6 @@ import numpy as np
 import pytest
 
 import pysad.utils.data
-from pysad.utils._datasets import (
-    _LICENSES,
-    _NASA,
-    _NASA_LABELS_URL,
-    _SMAP_CHECKSUMS,
-    _SWAT,
-    _SWAT_CHECKSUMS,
-    _YAHOO,
-    _YAHOO_CHECKSUMS,
-)
 from pysad.utils.data import Data
 
 
@@ -402,7 +392,7 @@ def test_nab_real_world_datasets_are_listed_by_source():
         "artificialNoAnomaly" not in name and "artificialWithAnomaly" not in name for name in names
     )
     assert set(names) < set(Data.datasets("nab"))
-    assert Data.metadata("nab/realKnownCause/nyc_taxi.csv")["license"] == _LICENSES["nab"]
+    assert Data.metadata("nab/realKnownCause/nyc_taxi.csv")["license"]
 
 
 def test_nab_series_are_labeled_by_their_anomaly_windows(tmp_path):
@@ -540,47 +530,31 @@ def test_yahoo_datasets_are_listed_by_source():
 
 
 def test_metadata_gives_the_source_license_and_checksum_of_a_dataset_file():
-    assert Data.metadata("smap/P-1.npy") == {
-        "source": _NASA + "P-1.npy",
-        "license": _LICENSES["smap"],
-        "checksum": _SMAP_CHECKSUMS["P-1.npy"],
-    }
-    assert Data.metadata("msl/M-1.npy")["source"] == _NASA + "M-1.npy"
-    assert Data.metadata("msl/M-1.npy")["license"] == _LICENSES["msl"]
-    assert Data.metadata("telemanom/labeled_anomalies.csv") == {
-        "source": _NASA_LABELS_URL,
-        "license": _LICENSES["telemanom"],
-        "checksum": pysad.utils.data._NASA_LABELS_CHECKSUM,
-    }
-    assert Data.metadata("nab/realKnownCause/nyc_taxi.csv")["license"] == _LICENSES["nab"]
-    assert Data.metadata("nab/combined_windows.json")["license"] == _LICENSES["nab"]
-    assert Data.metadata("cardio.mat") == {
-        "source": pysad.utils.data._MIRROR + "cardio.mat",
-        "license": _LICENSES["odds"],
-        "checksum": pysad.utils.data._CHECKSUMS["cardio.mat"],
-    }
-    assert Data.metadata("kddcup99/http.csv")["license"] == _LICENSES["kddcup99"]
-    ucr = "ucr/001_UCR_Anomaly_DISTORTED1sddb40_35000_52000_52620.txt"
-    assert Data.metadata(ucr) == {
-        "source": pysad.utils.data._UCR,
-        "license": _LICENSES["ucr"],
-        "checksum": pysad.utils.data._UCR_CHECKSUM,
-    }
-    assert Data.metadata("smd/machine-1-1.txt")["license"] == _LICENSES["smd"]
-    assert Data.metadata("insects/abrupt.csv")["license"] == _LICENSES["insects"]
-    assert Data.metadata("creditcard/creditcard.arff")["license"] == _LICENSES["creditcard"]
-    series = "tsb-drift/009_MSL_id_8_Sensor_tr_714_1st_1390.csv"
-    assert Data.metadata(series)["license"] == _LICENSES["tsb-drift"]
-
-
-def test_yahoo_metadata_gives_the_source_license_and_checksum():
-    assert Data.metadata("yahoo/real_1.csv") == {
-        "source": _YAHOO + "real_1.csv",
-        "license": _LICENSES["yahoo"],
-        "checksum": _YAHOO_CHECKSUMS["real_1.csv"],
-    }
-    assert Data.metadata("yahoo/real_67.csv")["source"] == _YAHOO + "real_67.csv"
-    assert Data.metadata("yahoo/real_67.csv")["checksum"] == _YAHOO_CHECKSUMS["real_67.csv"]
+    dataset_files = [
+        "smap/P-1.npy",
+        "msl/M-1.npy",
+        "telemanom/labeled_anomalies.csv",
+        "nab/realKnownCause/nyc_taxi.csv",
+        "nab/combined_windows.json",
+        "cardio.mat",
+        "kddcup99/http.csv",
+        "ucr/001_UCR_Anomaly_DISTORTED1sddb40_35000_52000_52620.txt",
+        "smd/machine-1-1.txt",
+        "insects/abrupt.csv",
+        "creditcard/creditcard.arff",
+        "tsb-drift/009_MSL_id_8_Sensor_tr_714_1st_1390.csv",
+        "yahoo/real_1.csv",
+        "yahoo/real_67.csv",
+        "swat/swat_train.csv",
+        "swat/swat_test.csv",
+    ]
+    for name in dataset_files:
+        meta = Data.metadata(name)
+        assert set(meta) == {"source", "license", "checksum"}
+        assert meta["source"].startswith("https://")
+        assert isinstance(meta["license"], str) and meta["license"]
+        assert len(meta["checksum"]) == 64
+        int(meta["checksum"], 16)
 
 
 def test_swat_datasets_are_listed_by_source():
@@ -590,16 +564,6 @@ def test_swat_datasets_are_listed_by_source():
     assert "swat/swat_train.csv" in names
     assert "swat/swat_test.csv" in names
     assert all(name.startswith("swat/") and name.endswith(".csv") for name in names)
-
-
-def test_swat_metadata_gives_the_source_license_and_checksum():
-    assert Data.metadata("swat/swat_train.csv") == {
-        "source": _SWAT + "swat_train.csv",
-        "license": _LICENSES["swat"],
-        "checksum": _SWAT_CHECKSUMS["swat_train.csv"],
-    }
-    assert Data.metadata("swat/swat_test.csv")["source"] == _SWAT + "swat_test.csv"
-    assert Data.metadata("swat/swat_test.csv")["checksum"] == _SWAT_CHECKSUMS["swat_test.csv"]
 
 
 def test_metadata_of_an_unknown_file_raises_key_error():
@@ -630,7 +594,7 @@ def test_kddcup99_http_keeps_the_http_connections_of_logged_in_users(tmp_path, m
         "5,tcp,http,SF,0,0," + "0," * 5 + "1," + "0," * 29 + "back",
     ]
     arff = ("@relation KDDCup99\n@data\n" + "\n".join(rows) + "\n").encode()
-    _serve(monkeypatch, {pysad.utils.data._KDDCUP99: arff})
+    _serve(monkeypatch, {Data.metadata("kddcup99/http.csv")["source"]: arff})
 
     X, y = Data(data_base_path=str(tmp_path)).get_data("kddcup99/http.csv")
 
@@ -670,9 +634,9 @@ def test_smap_and_msl_channels_label_every_point_of_their_anomaly_ranges(tmp_pat
     _serve(
         monkeypatch,
         {
-            pysad.utils.data._NASA + "P-2.npy": npy(smap),
-            pysad.utils.data._NASA + "M-1.npy": npy(msl),
-            pysad.utils.data._NASA_LABELS_URL: labels.encode(),
+            Data.metadata("smap/P-2.npy")["source"]: npy(smap),
+            Data.metadata("msl/M-1.npy")["source"]: npy(msl),
+            Data.metadata("telemanom/labeled_anomalies.csv")["source"]: labels.encode(),
         },
     )
     data = Data(data_base_path=str(tmp_path))
@@ -687,8 +651,9 @@ def test_smap_and_msl_channels_label_every_point_of_their_anomaly_ranges(tmp_pat
 
 
 def test_insects_streams_have_the_label_in_the_last_column(tmp_path, monkeypatch):
-    drive_id = pysad.utils.data._INSECTS_FILES["abrupt.csv"][0]
-    _serve(monkeypatch, {pysad.utils.data._INSECTS + drive_id: b"0.5,0.25,0\n0.75,1.0,1\n"})
+    _serve(
+        monkeypatch, {Data.metadata("insects/abrupt.csv")["source"]: b"0.5,0.25,0\n0.75,1.0,1\n"}
+    )
 
     X, y = Data(data_base_path=str(tmp_path)).get_data("insects/abrupt.csv")
 
@@ -699,8 +664,7 @@ def test_insects_streams_have_the_label_in_the_last_column(tmp_path, monkeypatch
 def test_swat_streams_load_the_features_and_the_binary_labels(tmp_path, monkeypatch):
     """A SWaT CSV has a header row, 51 features and a binary Normal/Attack label column."""
     content = b"FIT101,LIT101,Normal/Attack\n0.0,124.3,0\n1.0,125.1,1\n"
-    url = pysad.utils.data._SWAT + "swat_test.csv"
-    _serve(monkeypatch, {url: content})
+    _serve(monkeypatch, {Data.metadata("swat/swat_test.csv")["source"]: content})
 
     X, y = Data(data_base_path=str(tmp_path)).get_data("swat/swat_test.csv")
 

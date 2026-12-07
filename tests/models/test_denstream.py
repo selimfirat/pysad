@@ -137,3 +137,31 @@ def test_pruning_skips_outlier_rule_when_denominator_vanishes() -> None:
     # Repeated inserts merge into the cluster at 0.0 and promote it to a
     # p-micro-cluster once its weight passes the core threshold.
     assert model.score_partial(np.array([0.0])) == 0.0
+
+
+def test_reused_input_buffer_matches_distinct_rows() -> None:
+    rng = np.random.default_rng(0)
+    stream = np.vstack(
+        [
+            rng.normal(0.0, 0.3, size=(14, 3)),
+            np.array([[10.0, 10.0, 10.0]]),
+            rng.normal(0.0, 0.3, size=(20, 3)),
+            rng.normal(5.0, 0.3, size=(10, 3)),
+        ]
+    )
+    direct = DenStream(decaying_factor=0.05, epsilon=1.5, beta=0.5, mu=3.0, init_samples=15)
+    reused = DenStream(decaying_factor=0.05, epsilon=1.5, beta=0.5, mu=3.0, init_samples=15)
+
+    direct_scores = [direct.fit_score_partial(row.copy()) for row in stream]
+
+    buf = np.empty(stream.shape[1], dtype=np.float64)
+    reused_scores = []
+    for row in stream:
+        buf[:] = row
+        reused_scores.append(reused.fit_score_partial(buf))
+
+    np.testing.assert_array_equal(reused_scores, direct_scores)
+    assert direct.score_partial(np.zeros(3)) == reused.score_partial(np.zeros(3))
+    assert direct.score_partial(np.array([10.0, 10.0, 10.0])) == reused.score_partial(
+        np.array([10.0, 10.0, 10.0])
+    )

@@ -1,12 +1,14 @@
 Optional PyO3 traversal kernels
 ===============================
 
-PySAD ships with optional PyO3 Rust kernels via the ``pysad[kernels]`` extra. These kernels speed up the tree traversal hot path of two detectors:
+PySAD ships with optional PyO3 Rust kernels via the ``pysad[kernels]`` extra. These kernels accelerate hot paths in four detectors:
 
-- :class:`~pysad.models.HalfSpaceTrees` routes each point down its trees.
-- :class:`~pysad.models.RobustRandomCutForest` routes each point to a leaf and computes CoDisp.
+- :class:`~pysad.models.HalfSpaceTrees` routes each point down its trees automatically.
+- :class:`~pysad.models.RobustRandomCutForest` routes each point to a leaf and computes CoDisp automatically.
+- :class:`~pysad.models.LODA` uses the density kernel when you pass ``use_rust=True`` (NumPy by default).
+- :class:`~pysad.models.StreamKMPlusPlus` uses the weighted Lloyd kernel when you pass ``use_rust=True`` (NumPy by default).
 
-Without the extension, both detectors use NumPy. The benchmarks in ``benchmarks/bench_hst_kernels.py`` and ``benchmarks/bench_rrcf_kernels.py`` time the traversal only. They do not time tree updates or anomaly scoring.
+Without the extension, all four detectors use NumPy. The scripts ``benchmarks/bench_hst_kernels.py`` and ``benchmarks/bench_rrcf_kernels.py`` time tree traversal only. ``benchmarks/bench_detector_paths.py`` times end-to-end NumPy and Rust detector paths.
 
 Install the extension to run the Rust path:
 
@@ -45,6 +47,6 @@ The table shows the NumPy traversal time per point, measured on this machine. Yo
 |                                  | tree size 256     |                        |
 +----------------------------------+-------------------+------------------------+
 
-The PyO3 kernels replace the NumPy loops with Rust code. When ``pysad[kernels]`` is installed, the detectors use the Rust path automatically. The same benchmarks then print the Rust time and the speedup over NumPy.
+The PyO3 kernels replace the NumPy loops with Rust code. When ``pysad[kernels]`` is installed, ``HalfSpaceTrees`` and ``RobustRandomCutForest`` use Rust automatically. Pass ``use_rust=True`` to enable Rust in ``LODA`` and ``StreamKMPlusPlus``. The benchmarks then print the Rust time and the speedup over NumPy.
 
 Traversal cost stays bounded. The cost of routing one point does not grow with the stream length, because each tree holds a fixed window of instances.

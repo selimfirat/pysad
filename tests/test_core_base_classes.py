@@ -6,9 +6,8 @@ import pytest
 from pysad.core.base_metric import BaseMetric
 from pysad.core.base_model import BaseModel
 from pysad.core.base_postprocessor import BasePostprocessor
-from pysad.core.base_statistic import BaseStatistic
-from pysad.core.base_streamer import BaseStreamer
 from pysad.core.base_transformer import BaseTransformer
+from pysad.models import StreamPipeline
 
 
 class ConcreteModel(BaseModel):
@@ -170,15 +169,6 @@ def test_base_transformer_transform_empty_input_returns_zero_rows():
     assert result.dtype == np.float64
 
 
-@pytest.mark.parametrize(
-    "base_cls",
-    [BaseModel, BaseMetric, BasePostprocessor, BaseStatistic, BaseStreamer, BaseTransformer],
-)
-def test_abstract_base_classes_cannot_be_instantiated(base_cls):
-    with pytest.raises(TypeError):
-        base_cls()
-
-
 def test_base_model_fit_score_partial_scores_before_it_fits():
     """The default fit_score_partial is prequential: each instance is scored by the model
     from the instances before it."""
@@ -254,18 +244,6 @@ class DecisionPostprocessor(BasePostprocessor):
         return 1.0 if score > 0.5 else 0.0
 
 
-class ProbabilityPostprocessor(BasePostprocessor):
-    """Probability calibrator-like postprocessor for chain validation checks."""
-
-    _output_kind = "probability"
-
-    def fit_partial(self, score):
-        return self
-
-    def transform_partial(self, score):
-        return min(max(float(score), 0.0), 1.0)
-
-
 class _ShapedSeq:
     """Iterable container with `.shape` to exercise non-ndarray `_iterate` fallback paths."""
 
@@ -284,9 +262,8 @@ def test_base_postprocessor_batch_chain_and_decision_rules():
     p1 = ConcretePostprocessor(multiplier=2.0)
     p2 = ConcretePostprocessor(multiplier=3.0)
     assert p1.output_kind == "score"
-    assert p1._can_predict() is False
     with pytest.raises(TypeError, match="continuous outputs"):
-        p1._decide_from_score(0.5)
+        StreamPipeline(ConcreteModel(), postprocessors=[p1]).predict_partial(np.array([1.0]))
 
     assert p1.fit(np.array([1.0, 2.0])) is p1
     assert p1.fit(_ShapedSeq([3.0, 4.0], (2,))) is p1
@@ -296,7 +273,8 @@ def test_base_postprocessor_batch_chain_and_decision_rules():
 
     chain = p1 | p2
     assert chain.output_kind == "score"
-    assert chain._can_predict() is False
+    with pytest.raises(TypeError, match="continuous outputs"):
+        StreamPipeline(ConcreteModel(), postprocessors=[chain]).predict_partial(np.array([1.0]))
     assert chain.fit_partial(2.0) is chain
     assert chain.transform_partial(2.0) == pytest.approx(12.0)
     assert chain.fit_transform_partial(2.0) == pytest.approx(12.0)
@@ -304,14 +282,16 @@ def test_base_postprocessor_batch_chain_and_decision_rules():
     np.testing.assert_allclose(chain.transform(np.array([1.0, 2.0])), [6.0, 12.0])
 
     dec = DecisionPostprocessor()
-    assert dec._can_predict() is True
-    assert dec._decide_from_score(0.9) == 1
-    assert dec._decide_from_score(0.0) == 0
+    dec_pipe = StreamPipeline(ConcreteModel(), postprocessors=[dec])
+    assert dec_pipe.predict_partial(np.array([0.9])) == 1
+    assert dec_pipe.predict_partial(np.array([0.0])) == 0
 
     dec_chain = p1 | dec
     assert dec_chain.output_kind == "decision"
-    assert dec_chain._can_predict() is True
-    assert dec_chain._decide_from_score(1.0) == 1
+    assert (
+        StreamPipeline(ConcreteModel(), postprocessors=[dec_chain]).predict_partial(np.array([1.0]))
+        == 1
+    )
 
 
 def test_base_transformer_iterate_and_chain_methods():

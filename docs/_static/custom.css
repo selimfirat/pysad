@@ -10,6 +10,16 @@
   background: radial-gradient(rgb(0 117 122 / 7%) 1px, transparent 1.3px) 0 0 / 9px 9px;
 }
 
+body[data-theme="dark"] .hero {
+  background: radial-gradient(rgb(45 212 191 / 9%) 1px, transparent 1.3px) 0 0 / 9px 9px;
+}
+
+@media (prefers-color-scheme: dark) {
+  body:not([data-theme="light"]) .hero {
+    background: radial-gradient(rgb(45 212 191 / 9%) 1px, transparent 1.3px) 0 0 / 9px 9px;
+  }
+}
+
 .hero img {
   margin-inline: auto;
 }
@@ -267,8 +277,29 @@ body[data-theme="dark"] .terminal .highlight pre::after {
 }
 
 .card:hover {
+  border-color: var(--color-brand-primary);
   box-shadow: 0 6px 18px rgb(13 27 34 / 12%);
   transform: translateY(-2px);
+}
+
+body[data-theme="dark"] .card.container {
+  background: #0f1d23;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 35%);
+}
+
+body[data-theme="dark"] .card.container:hover {
+  box-shadow: 0 8px 22px rgb(0 0 0 / 45%);
+}
+
+@media (prefers-color-scheme: dark) {
+  body:not([data-theme="light"]) .card.container {
+    background: #0f1d23;
+    box-shadow: 0 1px 3px rgb(0 0 0 / 35%);
+  }
+
+  body:not([data-theme="light"]) .card.container:hover {
+    box-shadow: 0 8px 22px rgb(0 0 0 / 45%);
+  }
 }
 
 .card p {
@@ -620,4 +651,483 @@ section#examples .literal-block-wrapper .code-block-caption {
 
 section#examples .literal-block-wrapper div.highlight {
   border-radius: 0;
+}
+
+/* ==========================================================================
+   Real-World Applications Showcase (Landing Page + Dedicated Use Cases Page)
+   ========================================================================== */
+
+/* Theme-aware transparent SVG showcase for applications-light/dark.svg */
+.applications-figure.container {
+  margin: 1.25rem 0 1.75rem;
+  padding: 0;
+  overflow: visible;
+}
+
+.applications-figure img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 0.5rem;
+}
+
+.applications-figure .caption {
+  font-size: 0.82rem;
+  color: var(--color-foreground-secondary);
+  text-align: center;
+  margin-top: 0.6rem;
+  line-height: 1.45;
+}
+
+/* Section lead subtitle */
+.section-lead {
+  font-size: 1rem;
+  color: var(--color-foreground-secondary);
+  margin: -0.25rem 0 1.25rem;
+  line-height: 1.55;
+}
+
+/* 2x3 Domain Cards Grid (symmetric 6 domains on desktop, 1 column on mobile) */
+.domain-cards.container {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+  margin: 1.25rem 0 1.75rem;
+  padding: 0;
+  overflow: visible;
+}
+
+.domain-card.container {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  margin: 0;
+  padding: 1.15rem 1.25rem 1.1rem;
+  border: 1px solid var(--color-background-border);
+  border-radius: 0.9rem;
+  background: var(--color-background-primary);
+  box-shadow: 0 1px 3px rgb(13 27 34 / 6%);
+  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+  overflow: visible;
+}
+
+.domain-card.container:hover {
+  transform: translateY(-2px);
+  border-color: var(--color-brand-primary);
+  box-shadow: 0 8px 22px rgb(13 27 34 / 11%);
+}
+
+.domain-card.container:focus-within {
+  outline: 2px solid var(--color-brand-primary);
+  outline-offset: 2px;
+}
+
+.domain-card p {
+  margin: 0;
+}
+
+/* Eyebrow domain badge */
+.domain-badge {
+  display: inline-block;
+  align-self: flex-start;
+  padding: 0.18rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #00565a;
+  background: #e4f3f3;
+  border: 1px solid #c5e3e3;
+  line-height: 1.35;
+}
+
+.domain-badge.badge-coral {
+  color: #b42331;
+  background: #fdebec;
+  border-color: #f7c7cb;
+}
+
+/* Card title with stretched link overlay */
+.domain-title {
+  font-size: 1.05rem;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+
+.domain-title a {
+  color: var(--color-foreground-primary);
+  text-decoration: none;
+}
+
+.domain-title a::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  z-index: 1;
+}
+
+.domain-title a::after {
+  content: "\00a0→";
+  color: var(--color-brand-primary);
+  transition: transform 0.15s ease;
+}
+
+.domain-desc {
+  font-size: 0.88rem;
+  color: var(--color-foreground-secondary);
+  line-height: 1.5;
+}
+
+/* Monospace pipeline preview pill */
+.domain-pipeline {
+  margin-top: auto !important;
+  padding: 0.45rem 0.65rem;
+  border-radius: 0.5rem;
+  background: var(--color-code-background);
+  border: 1px solid var(--color-background-border);
+  font-family: var(--font-stack--monospace);
+  font-size: 0.71rem;
+  color: var(--color-brand-content);
+  line-height: 1.5;
+  overflow-x: auto;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+.domain-pipeline code.docutils.literal,
+.domain-pipeline code.literal,
+.domain-pipeline code {
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  font-size: inherit !important;
+  color: inherit !important;
+  white-space: normal;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+.domain-meta {
+  font-size: 0.78rem;
+  color: var(--color-foreground-muted);
+  padding-top: 0.25rem;
+  line-height: 1.4;
+}
+
+.domain-meta a {
+  position: relative;
+  z-index: 2;
+  color: var(--color-brand-content);
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.domain-meta a:hover {
+  color: var(--color-brand-primary);
+}
+
+/* Used in Research & Industry cards */
+.research-grid.container {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+  margin: 1.25rem 0 1.75rem;
+  padding: 0;
+  overflow: visible;
+}
+
+.research-card.container {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 1.05rem 1.2rem;
+  border: 1px solid var(--color-background-border);
+  border-left: 3px solid var(--color-brand-primary);
+  border-radius: 0.75rem;
+  background: var(--color-background-primary);
+  box-shadow: 0 1px 2px rgb(13 27 34 / 5%);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.research-card.container:hover {
+  border-color: var(--color-brand-primary);
+  box-shadow: 0 6px 18px rgb(13 27 34 / 10%);
+}
+
+.research-card p {
+  margin: 0;
+}
+
+.research-title {
+  font-size: 0.96rem;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.research-title a {
+  color: var(--color-foreground-primary);
+  text-decoration: none;
+}
+
+.research-title a:hover {
+  color: var(--color-brand-primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.research-venue {
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--color-foreground-muted);
+  line-height: 1.35;
+}
+
+.research-summary {
+  font-size: 0.86rem;
+  color: var(--color-foreground-secondary);
+  line-height: 1.5;
+  margin-top: 0.15rem !important;
+}
+
+/* Use Cases Page: Jump Nav Grid */
+.use-case-jump.container {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.7rem;
+  margin: 1.25rem 0 2rem;
+  padding: 0;
+  overflow: visible;
+}
+
+.use-case-jump-item.container {
+  position: relative;
+  margin: 0;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--color-background-border);
+  border-left: 3px solid var(--color-brand-primary);
+  border-radius: 0.6rem;
+  background: var(--color-background-primary);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+}
+
+.use-case-jump-item.container:hover {
+  border-color: var(--color-brand-primary);
+  box-shadow: 0 4px 12px rgb(13 27 34 / 10%);
+  transform: translateY(-1px);
+}
+
+.use-case-jump-item p {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--color-foreground-secondary);
+  line-height: 1.35;
+}
+
+.use-case-jump-item p:first-child {
+  font-size: 0.9rem;
+  font-weight: 600;
+  margin-bottom: 0.2rem;
+}
+
+.use-case-jump-item a {
+  color: var(--color-foreground-primary);
+  text-decoration: none;
+}
+
+.use-case-jump-item a::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+.use-case-jump-item a::after {
+  content: "\00a0↓";
+  color: var(--color-brand-primary);
+}
+
+/* Blueprint Metadata Strip inside each domain section on use_cases.rst */
+.blueprint-meta.container {
+  display: grid;
+  grid-template-columns: 1fr 1.75fr 1fr;
+  gap: 0.9rem;
+  margin: 0.85rem 0 1.25rem;
+  padding: 0.9rem 1.05rem;
+  border: 1px solid var(--color-background-border);
+  border-radius: 0.75rem;
+  background: var(--color-background-secondary);
+}
+
+.blueprint-meta-col.container {
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.blueprint-meta-col p {
+  margin: 0;
+  font-size: 0.84rem;
+  color: var(--color-foreground-primary);
+  line-height: 1.45;
+}
+
+.blueprint-meta-col code.docutils.literal,
+.blueprint-meta-col code.xref,
+.blueprint-meta-col code {
+  font-size: 0.69rem;
+  padding: 0.05em 0.25em;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+.blueprint-meta-label {
+  font-size: 0.68rem !important;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-brand-primary) !important;
+  margin-bottom: 0.25rem !important;
+}
+
+/* Callout CTA banner linking to full Use Cases page */
+.use-cases-cta.container {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1.25rem;
+  margin: 0.75rem 0 2rem;
+  padding: 0.95rem 1.2rem;
+  border: 1px solid var(--color-background-border);
+  border-left: 4px solid var(--color-brand-primary);
+  border-radius: 0.75rem;
+  background: var(--color-background-secondary);
+}
+
+.use-cases-cta p {
+  margin: 0;
+  font-size: 0.92rem;
+  color: var(--color-foreground-secondary);
+}
+
+.use-cases-cta a {
+  font-weight: 600;
+  color: var(--color-brand-content);
+}
+
+/* Dark theme tokens for new components */
+body[data-theme="dark"] .domain-card.container,
+body[data-theme="dark"] .research-card.container,
+body[data-theme="dark"] .use-case-jump-item.container {
+  background: #0f1d23;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 35%);
+}
+
+body[data-theme="dark"] .domain-card.container:hover,
+body[data-theme="dark"] .research-card.container:hover,
+body[data-theme="dark"] .use-case-jump-item.container:hover {
+  box-shadow: 0 8px 24px rgb(0 0 0 / 48%);
+}
+
+body[data-theme="dark"] .domain-badge {
+  color: #5eead4;
+  background: #0e2c32;
+  border-color: #194851;
+}
+
+body[data-theme="dark"] .domain-badge.badge-coral {
+  color: #fda4af;
+  background: #35161c;
+  border-color: #5c232d;
+}
+
+body[data-theme="dark"] .domain-pipeline {
+  background: #071014;
+  border-color: #1d353e;
+  color: #99f6e4;
+}
+
+body[data-theme="dark"] .blueprint-meta.container,
+body[data-theme="dark"] .use-cases-cta.container {
+  background: #0c191f;
+  border-color: #1b2f37;
+}
+
+@media (prefers-color-scheme: dark) {
+  body:not([data-theme="light"]) .domain-card.container,
+  body:not([data-theme="light"]) .research-card.container,
+  body:not([data-theme="light"]) .use-case-jump-item.container {
+    background: #0f1d23;
+    box-shadow: 0 1px 3px rgb(0 0 0 / 35%);
+  }
+
+  body:not([data-theme="light"]) .domain-card.container:hover,
+  body:not([data-theme="light"]) .research-card.container:hover,
+  body:not([data-theme="light"]) .use-case-jump-item.container:hover {
+    box-shadow: 0 8px 24px rgb(0 0 0 / 48%);
+  }
+
+  body:not([data-theme="light"]) .domain-badge {
+    color: #5eead4;
+    background: #0e2c32;
+    border-color: #194851;
+  }
+
+  body:not([data-theme="light"]) .domain-badge.badge-coral {
+    color: #fda4af;
+    background: #35161c;
+    border-color: #5c232d;
+  }
+
+  body:not([data-theme="light"]) .domain-pipeline {
+    background: #071014;
+    border-color: #1d353e;
+    color: #99f6e4;
+  }
+
+  body:not([data-theme="light"]) .blueprint-meta.container,
+  body:not([data-theme="light"]) .use-cases-cta.container {
+    background: #0c191f;
+    border-color: #1b2f37;
+  }
+}
+
+/* Responsive breakpoints for tablet and mobile */
+@media (max-width: 48em) {
+  .use-case-jump.container {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .blueprint-meta.container {
+    grid-template-columns: 1fr;
+    gap: 0.65rem;
+  }
+}
+
+@media (max-width: 42em) {
+  .domain-cards.container,
+  .research-grid.container {
+    grid-template-columns: 1fr;
+  }
+
+  .use-case-jump.container {
+    grid-template-columns: 1fr;
+  }
+
+  .hero .tagline {
+    font-size: 1.75rem;
+  }
+
+  .hero .lead {
+    font-size: 1.02rem;
+  }
 }

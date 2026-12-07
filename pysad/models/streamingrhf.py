@@ -47,9 +47,9 @@ class StreamingRHF(BaseModel):
       current instance is not yet recorded), which is the prequential convention of :class:`BaseModel`.
       The paper scores the first ``window_size`` instances after building the forest on them; PySAD
       returns ``0.0`` for those instances because no forest exists yet.
-    - The reference implementation recomputes the kurtosis of a node incrementally as the new
-      instance passes through it. This class recomputes the kurtosis of a node from the points it
-      currently holds, which gives the same split decision while keeping the code simpler.
+    - Each internal node updates central moments incrementally with the Pebay (2008) online
+      recurrence instead of raw power sums. This avoids floating-point cancellation on shifted
+      features while matching batch kurtosis.
 
     Higher scores mean more anomalous instances. The output is a continuous score; pipe the model
     into :class:`~pysad.transform.postprocessing.ThresholdFilter` or
@@ -144,10 +144,10 @@ class StreamingRHF(BaseModel):
         """Allocates the rolling buffer of point values once the feature dimension is known."""
         self.num_features_ = int(num_features)
         self.window_buffer_ = np.empty((self.buffer_size, self.num_features_), dtype=np.float64)
-        # Incremental raw moments for each internal node: count, sum_x, sum_x2, sum_x3, sum_x4.
-        # Shape: (num_trees, num_splits, num_features, 5)
+        # Incremental central moments for each internal node: count, mean, M2, M3, M4.
+        # Shape: (num_trees, num_splits, 5, num_features)
         self.node_moments_ = np.zeros(
-            (self.num_trees, self.num_splits, self.num_features_, 5), dtype=np.float64
+            (self.num_trees, self.num_splits, 5, self.num_features_), dtype=np.float64
         )
 
     def _feature_log_kurtosis(self, vals: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -169,27 +169,15 @@ class StreamingRHF(BaseModel):
         return np.log(kurtosis + 1.0)
 
     def _log_kurtosis_from_moments(self, moments: NDArray[np.float64]) -> NDArray[np.float64]:
-        """Returns ``log(kurtosis + 1)`` from raw moments (count, sum_x, sum_x2, sum_x3, sum_x4).
-
-        moments shape: (num_features, 5) where 5 = [n, sum_x, sum_x2, sum_x3, sum_x4].
-        """
-        n = moments[..., 0]
-        sum_x = moments[..., 1]
-        sum_x2 = moments[..., 2]
-        sum_x3 = moments[..., 3]
-        sum_x4 = moments[..., 4]
-        # Central moments from raw moments
-        mean = sum_x / n
-        m2 = sum_x2 - sum_x * mean
-        m4 = (
-            sum_x4
-            - 4 * mean * sum_x3
-            + 6 * mean * mean * sum_x2
-            - 3 * n * mean * mean * mean * mean
-        )
+        """Returns ``log(kurtosis + 1)`` from central moments ``(n, mean, M2, M3, M4)``."""
+        n, m2, m4 = float(moments[0, 0]), moments[2], moments[4]
         kurtosis = np.zeros(self.num_features_, dtype=np.float64)
-        nonzero = m2 > 0.0
-        kurtosis[nonzero] = (n[nonzero] * m4[nonzero]) / (m2[nonzero] * m2[nonzero])
+        denom = m2 * m2
+        valid = (m2 > 0.0) & (m4 > 0.0) & (denom > 0.0) & np.isfinite(denom) & np.isfinite(m4)
+        if n > 0.0:
+            np.divide(m4, denom, out=kurtosis, where=valid)
+            kurtosis *= n
+            kurtosis[~np.isfinite(kurtosis)] = 0.0
         return np.log(kurtosis + 1.0)
 
     def _select_split(
@@ -284,7 +272,7 @@ class StreamingRHF(BaseModel):
 
         log_kurt = self._feature_log_kurtosis(vals)
         ks = float(log_kurt.sum())
-        if ks <= 0.0:
+        if not np.isfinite(ks) or ks <= 0.0:
             if internal:
                 split_atts[node_id] = -1
             self._fill_leaf(tree, node_id, depth, slots)
@@ -313,15 +301,17 @@ class StreamingRHF(BaseModel):
         self._rht(tree, 2 * node_id + 1, depth + 1, left_slots)
         self._rht(tree, 2 * node_id + 2, depth + 1, right_slots)
 
-        # After building children, compute raw moments for this internal node from its slots.
+        # After building children, compute central moments for this internal node from its slots.
         if internal:
-            x = vals  # (npts, d)
+            mean = vals.mean(axis=0)
+            diff = vals - mean  # (npts, d)
+            diff2 = diff * diff  # (npts, d)
             moments = self.node_moments_[tree, node_id]
-            moments[..., 0] = npts  # count
-            moments[..., 1] = x.sum(axis=0)  # sum_x
-            moments[..., 2] = (x * x).sum(axis=0)  # sum_x2
-            moments[..., 3] = (x * x * x).sum(axis=0)  # sum_x3
-            moments[..., 4] = (x * x * x * x).sum(axis=0)  # sum_x4
+            moments[0, 0] = npts  # count
+            moments[1] = mean  # mean
+            moments[2] = diff2.sum(axis=0)  # M2
+            moments[3] = (diff2 * diff).sum(axis=0)  # M3
+            moments[4] = (diff2 * diff2).sum(axis=0)  # M4
 
     def _build_forest(self) -> None:
         """Builds the initial forest on the first ``window_size`` stream points."""
@@ -353,7 +343,7 @@ class StreamingRHF(BaseModel):
             return fallback
         log_kurt = self._log_kurtosis_from_moments(moments)
         ks = float(log_kurt.sum())
-        if ks <= 0.0:
+        if not np.isfinite(ks) or ks <= 0.0:
             return fallback
         r_a = self.r_seeds_[tree, node_id, 0] * ks
         cumul = 0.0
@@ -364,19 +354,24 @@ class StreamingRHF(BaseModel):
         return fallback
 
     def _add_point_to_moments(self, tree: int, node_id: int, x: NDArray[np.float64]) -> None:
-        """Update the raw moments of `node_id` in `tree` with a new point `x`."""
+        """Update the central moments of `node_id` in `tree` with a new point `x`."""
         moments = self.node_moments_[tree, node_id]
-        moments[..., 0] += 1.0  # count
-        moments[..., 1] += x  # sum_x
-        x2 = x * x
-        moments[..., 2] += x2  # sum_x2
-        moments[..., 3] += x2 * x  # sum_x3
-        moments[..., 4] += x2 * x2  # sum_x4
+        n1 = float(moments[0, 0])
+        n = n1 + 1.0
+        mean, m2, m3 = moments[1], moments[2], moments[3]
+        delta = x - mean
+        delta_n = delta / n
+        term1 = delta * delta_n * n1
+        moments[0, 0] = n
+        mean += delta_n
+        moments[4] += delta_n * (delta_n * (term1 * (n * n - 3.0 * n + 3.0) + 6.0 * m2) - 4.0 * m3)
+        m3 += delta_n * (term1 * (n - 2.0) - 3.0 * m2)
+        m2 += term1
 
     def _insert(self, tree: int, x: NDArray[np.float64], slot: int) -> None:
         """Inserts one instance into one tree, rebuilding subtrees whose split attribute changes.
 
-        Uses incremental raw moments at each internal node to test whether the split feature
+        Uses incremental central moments at each internal node to test whether the split feature
         would change, avoiding the need to collect all subtree slots and recompute kurtosis.
         """
         node_id = 0

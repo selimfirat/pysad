@@ -56,6 +56,14 @@ def _write_markdown_report(
     output_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+_SUFFIX_FORMATS = {
+    ".json": "json",
+    ".csv": "csv",
+    ".md": "markdown",
+    ".markdown": "markdown",
+}
+
+
 def export_report(
     results: dict[str, float | None],
     path: str | Path,
@@ -76,21 +84,28 @@ def export_report(
 
     Args:
         results (dict[str, float or None]): Metric names mapped to their final values.
-        path (str or Path): Output file path. The extension is ignored; ``format``
-            decides the serialization.
-        format (str): One of ``"json"``, ``"csv"``, or ``"markdown"``
-            (Default="json").
+        path (str or Path): Output file path. The extension is ignored unless
+            ``format`` is ``"auto"``.
+        format (str): One of ``"json"``, ``"csv"``, ``"markdown"``, or ``"auto"``.
+            ``"auto"`` infers the format from the suffix of ``path``: ``.json``,
+            ``.csv``, ``.md``, or ``.markdown``, ignoring case (Default="json").
         model (str or None): Optional model name recorded in the report (Default=None).
         postprocessor (str or None): Optional postprocessor or calibrator name
             (Default=None).
         dataset (str or None): Optional dataset name (Default=None).
 
     Raises:
-        ValueError: If ``format`` is not one of ``"json"``, ``"csv"``, or
-            ``"markdown"``.
+        ValueError: If ``format`` is not supported, or if ``format`` is
+            ``"auto"`` and the suffix of ``path`` is not one of the above.
     """
     output_path = Path(path)
-    output_path.parent.mkdir(parents=True, exist_ok=True)
+    if format == "auto":
+        format = _SUFFIX_FORMATS.get(output_path.suffix.lower(), "")
+        if not format:
+            raise ValueError(
+                f"Cannot infer report format from suffix {output_path.suffix!r}. "
+                "Use .json, .csv, .md, or .markdown, or pass format explicitly."
+            )
 
     metadata: dict[str, str | None] = {
         "model": model,
@@ -106,6 +121,7 @@ def export_report(
     writer = writers.get(format)
     if writer is None:
         raise ValueError(
-            f"Unsupported report format: {format!r}. Use 'json', 'csv', or 'markdown'."
+            f"Unsupported report format: {format!r}. Use 'json', 'csv', 'markdown', or 'auto'."
         )
+    output_path.parent.mkdir(parents=True, exist_ok=True)
     writer(output_path, metadata, results)

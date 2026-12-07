@@ -114,6 +114,35 @@ def evaluate_comparison(
     return res.status_note, rows, fig, res.pipeline_code
 
 
+def apply_domain_preset(
+    preset_id: str,
+) -> tuple[str, int, list[str], str, float, int, str, list[list[Any]], go.Figure, str]:
+    """Load a 1-click real-world domain preset and immediately run comparison evaluation."""
+    preset = engine.DOMAIN_PRESETS_BY_ID[preset_id]
+    status, rows, fig, code = evaluate_comparison(
+        stream_name=preset["stream_name"],
+        csv_file=None,
+        num_points=int(preset["max_points"]),
+        detectors=list(preset["detectors"]),
+        calibrator_name=preset["calibrator"],
+        threshold=float(preset["threshold"]),
+        calibrator_window=int(preset["calibrator_window"]),
+        primary_feature=preset["primary_feature"],
+    )
+    return (
+        preset["stream_name"],
+        int(preset["max_points"]),
+        list(preset["detectors"]),
+        preset["calibrator"],
+        float(preset["threshold"]),
+        int(preset["calibrator_window"]),
+        status,
+        rows,
+        fig,
+        code,
+    )
+
+
 def evaluate_explain(
     detector_name: str, stream_name: str, inspect_step: int
 ) -> tuple[str, go.Figure]:
@@ -211,6 +240,13 @@ def build_demo() -> gr.Blocks:
 
         with gr.Tabs():
             with gr.Tab("Detector Comparison & Calibration"):
+                gr.Markdown(
+                    "**1-click real-world presets:** load realistic telemetry, recommended detectors, calibration, and a copyable Python pipeline."
+                )
+                preset_buttons: list[tuple[str, gr.Button]] = []
+                with gr.Row():
+                    for preset in engine.DOMAIN_PRESETS:
+                        preset_buttons.append((preset["id"], gr.Button(preset["title"], size="sm")))
                 with gr.Row():
                     with gr.Column(scale=4):
                         stream_dd = gr.Dropdown(
@@ -279,6 +315,23 @@ def build_demo() -> gr.Blocks:
                     ],
                     outputs=[status_md, metrics_df, stream_plot, code_box],
                 )
+                for preset_id, preset_btn in preset_buttons:
+                    preset_btn.click(
+                        fn=lambda pid=preset_id: apply_domain_preset(pid),
+                        inputs=[],
+                        outputs=[
+                            stream_dd,
+                            num_points,
+                            detectors_dd,
+                            cal_dd,
+                            threshold_sl,
+                            cal_win_sl,
+                            status_md,
+                            metrics_df,
+                            stream_plot,
+                            code_box,
+                        ],
+                    )
                 demo.load(
                     fn=evaluate_comparison,
                     inputs=[
@@ -305,6 +358,10 @@ def build_demo() -> gr.Blocks:
                         label="Multivariate Stream",
                         choices=[
                             engine.STREAM_SYNTHETIC,
+                            engine.STREAM_SPACECRAFT,
+                            engine.STREAM_FRAUD,
+                            engine.STREAM_AIOPS,
+                            engine.STREAM_IOT,
                             engine.STREAM_ARRHYTHMIA,
                             engine.STREAM_CREDITCARD,
                         ],

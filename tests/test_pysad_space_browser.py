@@ -344,3 +344,48 @@ def test_combined_playground_split_buttons_sync_tray(page):
     page.locator("#trayOpenPlaygroundBtn").click()
     assert page.locator("#tab-playground").is_visible()
     assert not page.locator("#playgroundTrayBar").is_visible()
+
+
+def test_real_world_domain_presets_and_one_click_copy(page):
+    """Clicking domain preset cards configures Playground, supports deep links, and copies code."""
+    page.goto("https://space.test/?preset=fraud")
+    page.wait_for_function("window.__pysadPlaygroundReady")
+    assert page.locator("#tab-playground").is_visible()
+    assert (
+        page.locator('#presetCards .preset-card[data-preset="fraud"]').get_attribute("aria-pressed")
+        == "true"
+    )
+    first_opts = page.evaluate("window.requests.find(r => r.method === 'evaluate').options")
+    assert first_opts["stream_name"] == engine.STREAM_FRAUD
+    assert first_opts["detectors"] == ["LocalOutlierProbability", "RSHash", "LODA"]
+
+    # Switch via 1-click preset card to Spacecraft Telemetry (SPOT calibrator).
+    page.locator('#presetCards .preset-card[data-preset="spacecraft"]').click()
+    page.wait_for_function(
+        "window.requests.some(r => r.method === 'evaluate' && r.options.stream_name.includes('Spacecraft'))"
+    )
+    sc_opts = page.evaluate("window.requests.filter(r => r.method === 'evaluate').at(-1).options")
+    assert sc_opts["stream_name"] == engine.STREAM_SPACECRAFT
+    assert set(sc_opts["detectors"]) == {"HalfSpaceTrees", "RSHash", "LODA"}
+    assert sc_opts["calibrator_name"] == engine.CALIBRATOR_SPOT
+    assert (
+        page.locator('#presetCards .preset-card[data-preset="spacecraft"]').get_attribute(
+            "aria-pressed"
+        )
+        == "true"
+    )
+
+    # 1-click Copy pipeline button in the preset panel copies the active Python snippet.
+    page.locator("#presetCopyBtn").click()
+    assert page.evaluate("window.copied") == page.locator("#pipelineCode").text_content()
+    assert "fit_score_partial" in page.evaluate("window.copied")
+
+    # Verify zero horizontal overflow in preset cards on desktop and mobile.
+    for vp in ({"width": 1280, "height": 900}, {"width": 390, "height": 844}):
+        page.set_viewport_size(vp)
+        overflows = page.evaluate(
+            """() => Array.from(document.querySelectorAll('#presetBarPanel, .preset-card'))
+            .filter(el => el.scrollWidth > el.clientWidth + 1)
+            .map(el => ({id: el.id, preset: el.dataset.preset, sw: el.scrollWidth, cw: el.clientWidth}))"""
+        )
+        assert overflows == [], f"Preset card overflow at {vp}: {overflows}"

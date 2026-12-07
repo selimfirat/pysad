@@ -134,3 +134,16 @@ def test_loda_explanation_ranks_shifted_feature_first() -> None:
     anomaly[3] = 10.0
     attr = model.explain_partial(anomaly)
     assert int(np.argmax(attr)) == 3
+
+
+@pytest.mark.parametrize("scale", [2.0**-20, 2.0**20])
+def test_loda_explanation_does_not_depend_on_units(scale: float) -> None:
+    X = np.random.default_rng(0).normal(size=(512, 3))
+    # The projections on feature 0 see a single value in the window used for scoring.
+    X[256:, 0] = 1.0
+    x = np.array([1.0, 6.0, 0.0])
+    expected = pysad.models.LODA(random_state=0).fit(X).explain_partial(x)
+    t_stats = pysad.models.LODA(random_state=0).fit(scale * X).explain_partial(scale * x)
+
+    # A power of two scales exactly, so every bin stays the same and every density scales by 1 / scale.
+    np.testing.assert_allclose(t_stats, expected, rtol=1e-9)

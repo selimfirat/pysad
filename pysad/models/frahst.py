@@ -37,7 +37,7 @@ class FRAHST(BaseModel):
     - This class uses the direct solve in Figure 1. It omits the optional QR updates in Section 3.4, so the rank cost is cubic.
     - Initialization draws one normal vector and normalizes it. ``random_state`` controls this draw. The initial S-matrix uses sigma = 1e-4.
     - Zero inputs leave the model unchanged, as in Section 3.3. For nonzero inputs with zero residual, this class skips only the reflection. It still applies equations 13c and 13k-13u. Skipping the entire transition as Section 3.3 suggests locks the model at full rank.
-    - The reflection threshold is sqrt(machine epsilon) times max(1, input energy). Rank growth uses the same threshold. A second projection removes rounding error from the new direction before normalization.
+    - The reflection threshold is sqrt(machine epsilon) times the input energy, so that it does not depend on the unit of the input. Rank growth uses the same threshold. A second projection removes rounding error from the new direction before normalization.
     - If rounding leaves no residual direction after the basis update, the model skips rank growth. It does not append an arbitrary direction.
     - The paper reports alarms after fitting. This class predicts the same alarm before fitting to follow the PySAD score API. Before initialization, it returns zero.
 
@@ -91,7 +91,7 @@ class FRAHST(BaseModel):
         energy = float(X.dot(X))
         captured = float(h.dot(h))
         residual_energy = energy - captured
-        tolerance = np.sqrt(np.finfo(float).eps) * max(1.0, energy)
+        tolerance = np.sqrt(np.finfo(float).eps) * energy
         if energy == 0.0:
             return Q, self.s_, self.energy_, self.captured_energy_, False
 

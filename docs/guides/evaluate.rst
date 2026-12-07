@@ -92,7 +92,7 @@ For transformed scores, you can pass the calibrator or postprocessor directly to
    for name, metric in metrics.items():
        print(f"{name:>9}: {results[name]:.3f}")
 
-The AUROC of the calibrated scores is lower than the AUROC of the raw scores (0.951 in :doc:`/getting_started`). In ``cardio``, the 176 anomalies are the last points of the file. The calibrator compares each score with recent scores. During this final run of anomalies, most of the recent scores are from anomalies too.
+The AUROC of the calibrated scores is lower than the AUROC of the raw scores (0.936 in :doc:`/getting_started`). In ``cardio``, the 176 anomalies are the last points of the file. The calibrator compares each score with recent scores. During this final run of anomalies, most of the recent scores are from anomalies too.
 
 Evaluate a calibrator on pre-computed scores
 --------------------------------------------
@@ -145,7 +145,7 @@ Full-stream metrics can hide performance changes after drift. Evaluate consecuti
 
 .. code-block:: text
 
-   [0.89, 0.93, 0.92, 0.93, 0.92, 0.94]
+   [0.9, 0.92, 0.92, 0.94, 0.91, 0.94]
 
 The first window includes the detector’s warm-up and has the lowest AUROC. We shuffle ``cardio`` because its anomalies are all at the end. AUROC requires both classes in each window. Otherwise ``get`` raises an error.
 
@@ -213,7 +213,7 @@ For randomized detectors, report the mean and standard deviation over several ``
 
 .. code-block:: text
 
-   AUROC: 0.956 ± 0.008
+   AUROC: 0.935 ± 0.014
 
 Compare detectors on identical points in identical order. ``evaluate_stream`` scores before learning. See :doc:`/concepts`.
 

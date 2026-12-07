@@ -266,7 +266,7 @@ class xStream(BaseModel):
         # Sets the bin widths to half the range of the first window and counts the first window again with them.
         mn, mx = get_minmax_array(window)
         deltamax = (mx - mn) / 2.0
-        deltamax[np.abs(deltamax) <= 0.0001] = 1.0
+        deltamax[deltamax == 0.0] = 1.0
 
         self.hs_chains.set_deltamax(deltamax)
         self.hs_chains.counts_cur = Counter(self.hs_chains._bin_keys(window))

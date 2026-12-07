@@ -3,10 +3,15 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
+import json
 import signal
 import sys
 import time
+from collections.abc import Iterator
 from typing import Any
+
+from numpy.typing import NDArray
 
 from pysad.version import __version__
 
@@ -252,10 +257,10 @@ Examples:
     return parser
 
 
-def run_terminal_dashboard(args: argparse.Namespace) -> int:
-    """Run the terminal dashboard."""
-    import json
-
+def _create_live_components(
+    args: argparse.Namespace,
+) -> tuple[Any, Any, Iterator[tuple[NDArray[Any], int | None]]]:
+    """Create detector, calibrator, and data stream from CLI arguments."""
     # Parse additional kwargs
     detector_kwargs = json.loads(args.detector_kwargs)
     calibrator_kwargs = json.loads(args.calibrator_kwargs)
@@ -270,7 +275,7 @@ def run_terminal_dashboard(args: argparse.Namespace) -> int:
     )
 
     # Prepare CSV kwargs
-    csv_kwargs = {}
+    csv_kwargs: dict[str, Any] = {}
     if args.csv_target:
         csv_kwargs["target_column"] = args.csv_target
     if args.csv_timestamp:
@@ -299,6 +304,12 @@ def run_terminal_dashboard(args: argparse.Namespace) -> int:
 
     # Create data stream
     stream = create_data_stream(args.source, max_points=args.max_points, **csv_kwargs)
+    return detector, calibrator, stream
+
+
+def run_terminal_dashboard(args: argparse.Namespace) -> int:
+    """Run the terminal dashboard."""
+    detector, calibrator, stream = _create_live_components(args)
 
     # Configure terminal dashboard
     config = TerminalConfig(
@@ -328,12 +339,13 @@ def run_terminal_dashboard(args: argparse.Namespace) -> int:
     signal.signal(signal.SIGINT, signal_handler)
     signal.signal(signal.SIGTERM, signal_handler)
 
-    # Open log file if specified
-    log_file = None
-    if args.log_file:
-        log_file = open(args.log_file, "w")
-
-    try:
+    with contextlib.ExitStack() as stack, contextlib.suppress(KeyboardInterrupt):
+        log_file = (
+            stack.enter_context(open(args.log_file, "w", encoding="utf-8"))
+            if args.log_file
+            else None
+        )
+        stack.callback(dashboard.cleanup)
         for x, label in stream:
             if shutdown["flag"]:
                 break
@@ -378,13 +390,6 @@ def run_terminal_dashboard(args: argparse.Namespace) -> int:
             # Control refresh rate
             time.sleep(args.refresh_rate)
 
-    except KeyboardInterrupt:
-        pass
-    finally:
-        dashboard.cleanup()
-        if log_file:
-            log_file.close()
-
     return 0
 
 
@@ -402,51 +407,9 @@ def run_web_dashboard(args: argparse.Namespace) -> int:
 
 def run_json_output(args: argparse.Namespace) -> int:
     """Run headless with JSON output."""
-    import json
+    detector, calibrator, stream = _create_live_components(args)
 
-    # Parse additional kwargs
-    detector_kwargs = json.loads(args.detector_kwargs)
-    calibrator_kwargs = json.loads(args.calibrator_kwargs)
-
-    if "random_state" not in detector_kwargs:
-        detector_kwargs["random_state"] = args.detector_seed
-
-    calibrator_kwargs = calibrator_window_kwargs(
-        args.calibrator, args.calibrator_window, calibrator_kwargs
-    )
-
-    # Prepare CSV kwargs
-    csv_kwargs = {}
-    if args.csv_target:
-        csv_kwargs["target_column"] = args.csv_target
-    if args.csv_timestamp:
-        csv_kwargs["timestamp_column"] = args.csv_timestamp
-    csv_kwargs["delimiter"] = args.csv_delimiter
-    csv_kwargs["has_header"] = args.csv_header
-
-    # Compute feature bounds for detectors that need them
-    feature_mins = None
-    feature_maxes = None
-    if detector_needs_bounds(args.detector):
-        feature_mins, feature_maxes = compute_feature_bounds(
-            args.source,
-            max_points=args.max_points,
-            **csv_kwargs,
-        )
-
-    # Create detector and calibrator
-    detector = get_detector(
-        args.detector,
-        feature_mins=feature_mins,
-        feature_maxes=feature_maxes,
-        **detector_kwargs,
-    )
-    calibrator = get_calibrator(args.calibrator, **calibrator_kwargs)
-
-    stream = create_data_stream(args.source, max_points=args.max_points, **csv_kwargs)
-
-    step = 0
-    for x, label in stream:
+    for step, (x, label) in enumerate(stream):
         score = detector.fit_score_partial(x)
         calibrated = calibrator.fit_transform_partial(score)
         lower, upper = compute_conformal_bounds(calibrator, score)
@@ -464,7 +427,6 @@ def run_json_output(args: argparse.Namespace) -> int:
         }
         print(json.dumps(output))
         sys.stdout.flush()
-        step += 1
 
     return 0
 
@@ -482,10 +444,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.json_output:
         return run_json_output(args)
-    elif args.web:
+    if args.web:
         return run_web_dashboard(args)
-    else:
-        return run_terminal_dashboard(args)
+    return run_terminal_dashboard(args)
 
 
 if __name__ == "__main__":

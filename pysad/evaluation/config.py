@@ -22,6 +22,18 @@ class EvaluationConfig:
         postprocessor (BasePostprocessor or None): Optional calibrator or
             postprocessor applied to each score (Default=None).
         metrics (dict[str, BaseMetric]): The metrics to update, by name (Default={}).
+
+
+    Examples:
+        >>> from pysad.evaluation.config import EvaluationConfig
+        >>> class Model:
+        ...     def fit_score(self, X):
+        ...         return X
+        >>> config = EvaluationConfig(model=Model())
+        >>> config.postprocessor is None
+        True
+        >>> config.metrics
+        {}
     """
 
     model: BaseModel

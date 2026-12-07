@@ -74,6 +74,18 @@ def evaluate_stream(
 
     Raises:
         ValueError: If the inputs have unequal lengths. The model and metrics keep updates from earlier pairs.
+
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.evaluation import PrecisionMetric, evaluate_stream
+        >>> class SumModel:
+        ...     def fit_score(self, X):
+        ...         return np.array([float(np.sum(x)) for x in X])
+        >>> X = np.array([[1.0, 2.0], [2.0, 1.0], [8.0, 9.0], [9.0, 8.0]])
+        >>> y = np.array([0, 0, 1, 1])
+        >>> evaluate_stream(SumModel(), X, y, {"precision": PrecisionMetric(threshold=10.0)})
+        {'precision': 1.0}
     """
     if isinstance(X, np.ndarray) and isinstance(y, np.ndarray):
         if len(X) != len(y):
@@ -125,6 +137,16 @@ def evaluate_postprocessor(
     Raises:
         ValueError: If the inputs have unequal lengths. The postprocessor and metrics keep
             updates from earlier pairs.
+
+
+    Examples:
+        >>> from pysad.evaluation import PrecisionMetric, evaluate_postprocessor
+        >>> class Doubler:
+        ...     def fit_transform_partial(self, score):
+        ...         return score * 2.0
+        >>> scores, y = [1.0, 2.0, 8.0, 9.0], [0, 0, 1, 1]
+        >>> evaluate_postprocessor(scores, y, {"precision": PrecisionMetric(threshold=10.0)}, Doubler())
+        {'precision': 1.0}
     """
     if isinstance(scores, np.ndarray) and isinstance(y, np.ndarray):
         if len(scores) != len(y):

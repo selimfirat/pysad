@@ -19,7 +19,7 @@ class LODA(BaseModel):
 
     Following the paper (§3.4 and §4.2), two histograms per projection alternate: one histogram is updated for ``window_size`` points while the other is used for scoring, then they swap and the new active histogram is reset. Old windows are forgotten, so a single extreme point can only affect scores for a bounded number of updates instead of degrading the model forever. The default ``window_size=256`` follows the paper.
 
-    The score of an instance is the mean over the projections of the negative log of the estimated density ``(count + 1) / ((num_seen + num_bins) * bin_width)`` of its bin, so higher scores are more anomalous. Values outside the current range are treated as falling into an empty bin. Instances with non-finite values are not fitted.
+    The score of an instance is the mean over the projections of the negative log of the estimated density ``(count + 1) / ((num_seen + num_bins) * bin_width)`` of its bin, so higher scores are more anomalous. A projection whose histogram has seen a single value has no density and is left out of the mean, and the score is 0 while no projection has a density, as for the first two instances. Values outside the current range are treated as falling into an empty bin. Instances with non-finite values are not fitted.
 
     ``explain_partial`` ranks the features of an instance by the one-tailed two-sample t statistic of Section 3.3 of the paper. The variances in the statistic are sample variances, as in Welch's t-test. The paper does not say which variance it uses.     The `anlearn <https://github.com/gaussalgo/anlearn>`_ implementation of the statistic uses population variances instead, which gives larger absolute values, largest for features that few projections use.
 
@@ -167,6 +167,13 @@ class LODA(BaseModel):
 
         return neg_log_densities
 
+    def _score(self, inds: NDArray[np.float64], hist_idx: int) -> float:
+        # A projection with bin width 0 has no density, and a constant in the mean would make the ranking depend on the unit of the input.
+        ready = self.bin_widths_[hist_idx] > 0.0
+        if not ready.any():
+            return 0.0
+        return float(self._neg_log_densities(inds, hist_idx)[ready].mean())
+
     def _maybe_swap_histograms(self) -> None:
         self.points_in_active_ += 1
         if self.points_in_active_ >= self.window_size:
@@ -213,7 +220,7 @@ class LODA(BaseModel):
 
         projected = self.projections_.dot(X.reshape(-1))
         scoring = self._scoring()
-        return float(self._neg_log_densities(self._bin_indices(projected, scoring), scoring).mean())
+        return self._score(self._bin_indices(projected, scoring), scoring)
 
     def explain_partial(self, X: NDArray[np.float64]) -> NDArray[np.float64]:
         """Ranks the features of the next instance by their contribution to its score, with Eq. (4) of the paper.
@@ -266,7 +273,7 @@ class LODA(BaseModel):
         projected = self.projections_.dot(X.reshape(-1))
         scoring = self._scoring()
         inds = self._bin_indices(projected, scoring)
-        score = float(self._neg_log_densities(inds, scoring).mean())
+        score = self._score(inds, scoring)
         if np.all(np.isfinite(X)):  # Non-finite values would stretch the bins without bound.
             active = self._active()
             self._fit_projected(projected, self._bin_indices(projected, active), active)

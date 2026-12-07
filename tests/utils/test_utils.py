@@ -323,6 +323,30 @@ class TestPlotStream:
 
         plt.close(fig)
 
+    def test_plot_stream_rejects_only_a_lower_bound(self):
+        """A band needs two edges: lower without upper is a caller mistake."""
+        self._use_agg_backend()
+        import numpy as np
+
+        from pysad.utils import plot_stream
+
+        scores = np.array([0.1, 0.5, 0.9])
+
+        with pytest.raises(ValueError, match="both bounds"):
+            plot_stream(scores.reshape(-1, 1), scores, lower=scores - 0.1)
+
+    def test_plot_stream_rejects_only_an_upper_bound(self):
+        """The same mistake from the other side."""
+        self._use_agg_backend()
+        import numpy as np
+
+        from pysad.utils import plot_stream
+
+        scores = np.array([0.1, 0.5, 0.9])
+
+        with pytest.raises(ValueError, match="both bounds"):
+            plot_stream(scores.reshape(-1, 1), scores, upper=scores + 0.1)
+
 
 class TestPlotStreamingRibbon:
     """Tests for plot_streaming_ribbon."""

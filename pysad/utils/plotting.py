@@ -98,7 +98,17 @@ def plot_stream(
     Returns:
         tuple[matplotlib.figure.Figure, tuple[matplotlib.axes.Axes, ...]]: The
             figure and its three axes: features, scores and alerts.
+
+    Raises:
+        ValueError: If only one of ``lower`` or ``upper`` is given. A band needs
+            two edges, and drawing none of it left the caller believing the band
+            was there.
     """
+    if (lower is None) != (upper is None):
+        raise ValueError(
+            "the confidence band needs both bounds: pass both lower and upper, or neither"
+        )
+
     import matplotlib.pyplot as plt
 
     steps = np.arange(len(scores))

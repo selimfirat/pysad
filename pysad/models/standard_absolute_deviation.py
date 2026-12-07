@@ -20,6 +20,9 @@ class StandardAbsoluteDeviation(BaseModel):
     internally. Use :class:`pysad.models.SeasonalESD` for the paper's
     modified-STL plus standard ESD detector.
 
+    If the standard deviation is 0, the model divides by 1e-10 instead, so that a value off the
+    mean or median gets a large finite score.
+
     Args:
         subtracted_statistic (str): The statistic to be subtracted for scoring. It is either "mean" or "median". (Default="mean").
         absolute (bool): Whether to output score's absolute value. (Default=True).
@@ -84,6 +87,6 @@ class StandardAbsoluteDeviation(BaseModel):
         sub = self.variance_meter.mean if self.sub_meter is None else self.sub_meter.get()
         dev = self.variance_meter.get() ** 0.5
 
-        score = (val - sub) / (dev + 1e-10)
+        score = (val - sub) / (dev if dev > 0 else 1e-10)
 
         return float(abs(score) if self.absolute else score)

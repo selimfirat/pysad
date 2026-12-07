@@ -92,6 +92,7 @@ def test_windowed_metric_averages_only_valid_windows():
 
     assert metric.get() == pytest.approx(2 / 3)
 
+
 @pytest.mark.parametrize("window_size", [0, -1])
 def test_window_size_must_be_positive(window_size):
     """A window of zero or fewer instances cannot hold a window (issue #1375)."""
@@ -115,9 +116,7 @@ def test_single_class_windows_leave_the_score_none():
     """A completed window and a trailing partial one with one class contribute nothing."""
     from pysad.evaluation import PrecisionMetric, WindowedMetric
 
-    metric = WindowedMetric(
-        metric_cls=PrecisionMetric, window_size=2, ignore_nonempty_last=False
-    )
+    metric = WindowedMetric(metric_cls=PrecisionMetric, window_size=2, ignore_nonempty_last=False)
     for _ in range(3):
         metric.update(1, 1)
 

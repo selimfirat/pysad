@@ -22,5 +22,9 @@ fn pysad_kernels(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<models::half_space_trees::PyHalfSpaceTreesEngine>()?;
     module.add_class::<models::rrcf::PyRrcfEngine>()?;
     module.add_class::<models::stream_km_plusplus::PyStreamKmPlusPlusEngine>()?;
+    module.add_class::<models::exact_storm::PyExactStormEngine>()?;
+    module.add_class::<models::pewma::PyPewmaEngine>()?;
+    module.add_class::<models::mad::PyMadEngine>()?;
+    module.add_class::<models::knn_cad::PyKnnCadEngine>()?;
     Ok(())
 }

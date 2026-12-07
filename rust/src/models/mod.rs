@@ -5,7 +5,11 @@ use numpy::{IntoPyArray, PyArray1, PyReadonlyArray2};
 #[cfg(feature = "python")]
 use pyo3::prelude::*;
 
+pub mod exact_storm;
 pub mod half_space_trees;
+pub mod knn_cad;
+pub mod mad;
+pub mod pewma;
 pub mod rrcf;
 pub mod stream_km_plusplus;
 

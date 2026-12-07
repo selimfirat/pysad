@@ -9,7 +9,15 @@ from pysad.core.base_transformer import BaseTransformer
 
 
 class IdentityScaler(BaseTransformer):
-    """Returns each feature vector unchanged, for pipelines that need a scaler slot."""
+    """Returns each feature vector unchanged, for pipelines that need a scaler slot.
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.transform.preprocessing import IdentityScaler
+        >>> scaler = IdentityScaler()
+        >>> scaler.fit_transform_partial(np.array([1.0, 2.0, 3.0])).tolist()
+        [1.0, 2.0, 3.0]
+    """
 
     def __init__(self) -> None:
         super().__init__(-1)

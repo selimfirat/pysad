@@ -15,6 +15,15 @@ class InstanceUnitNormScaler(BaseTransformer):
 
     Args:
         pow (float): The order of the norm. ``pow=2`` gives the Euclidean norm (Default=2).
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.transform.preprocessing import InstanceUnitNormScaler
+        >>> scaler = InstanceUnitNormScaler()
+        >>> scaler.fit_transform_partial(np.array([3.0, 4.0])).tolist()
+        [0.6, 0.8]
+        >>> InstanceUnitNormScaler(pow=1).transform_partial(np.array([1.0, 3.0])).tolist()
+        [0.25, 0.75]
     """
 
     def __init__(self, pow: float = 2) -> None:

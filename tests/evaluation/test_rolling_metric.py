@@ -213,3 +213,11 @@ def test_mixed_batch_and_single_updates():
 
     metric.update(1, 0.1)
     assert metric.get() == pytest.approx(0.5)
+
+@pytest.mark.parametrize("window_size", [0, -1])
+def test_window_size_must_be_positive(window_size):
+    """A window of zero or fewer instances cannot hold a window (issue #1375)."""
+    from pysad.evaluation import PrecisionMetric, RollingMetric
+
+    with pytest.raises(ValueError, match="window_size"):
+        RollingMetric(metric_cls=PrecisionMetric, window_size=window_size)

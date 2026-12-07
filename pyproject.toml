@@ -105,11 +105,11 @@ mcp = [
 ]
 test = [
   # PandasStreamer takes DataFrames.
-  "pandas==3.1.1",
+  "pandas==3.1.2",
   # Curated notebooks in examples/*.ipynb draw visuals with matplotlib.
   "matplotlib==3.11.2",
   # PolarsStreamer takes Polars DataFrames.
-  "polars==2.1.0",
+  "polars==2.2.0",
   # The reference that LocalOutlierProbability is tested against.
   "PyNomaly==0.4.0",
   # The batch detectors that the tests and examples run through pysad.integrations.
@@ -118,7 +118,7 @@ test = [
   "pillow>=12.3.0",
   # Adapters for River pipelines in pysad.integrations.
   "river==0.27.0",
-  "hypothesis==6.170.17",
+  "hypothesis==6.170.27",
   # The reference that StreamhashProjector's NumPy MurmurHash3 is tested against.
   "mmh3==5.3.1",
   "pytest==9.2.0",

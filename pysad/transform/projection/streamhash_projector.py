@@ -71,6 +71,14 @@ class StreamhashProjector(BaseTransformer):
     Args:
         num_components (int): The number of dimensions that the target will be projected into.
         density (float): Fraction of non-zero entries in the projection matrix (Default=1/3).
+
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.transform.projection import StreamhashProjector
+        >>> projector = StreamhashProjector(2)
+        >>> projector.fit_transform_partial(np.array([1.0, 2.0, 3.0, 4.0])).round(2).tolist()
+        [-8.57, 0.0]
     """
 
     _R: NDArray[Any] | None

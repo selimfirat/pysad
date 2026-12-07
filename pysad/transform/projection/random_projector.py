@@ -135,6 +135,14 @@ class GaussianRandomProjector(BaseSKLearnProjector):
         eps (float): Strictly positive value that controls the quality of the embedding by the Johnson-Lindenstrauss lemma when ``num_components`` is ``'auto'``. Smaller values give a better embedding and more dimensions in the target projection space (Default=0.1).
         random_state (int, np.random.RandomState or None): Seed or random number generator for the random matrix. None draws from NumPy's global random state, which `pysad.utils.fix_seed` seeds (Default=None).
 
+
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.transform.projection import GaussianRandomProjector
+        >>> projector = GaussianRandomProjector(2, random_state=61)
+        >>> projector.fit_transform_partial(np.array([1.0, 2.0, 3.0, 4.0])).round(2).tolist()
+        [3.31, -4.76]
     """
 
     def __init__(
@@ -166,6 +174,14 @@ class SparseRandomProjector(BaseSKLearnProjector):
         eps (float): Strictly positive value that controls the quality of the embedding by the Johnson-Lindenstrauss lemma when ``num_components`` is ``'auto'``. Smaller values give a better embedding and more dimensions in the target projection space (Default=0.1).
         random_state (int, np.random.RandomState or None): Seed or random number generator for the random matrix. None draws from NumPy's global random state, which `pysad.utils.fix_seed` seeds (Default=None).
 
+
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.transform.projection import SparseRandomProjector
+        >>> projector = SparseRandomProjector(2, random_state=61)
+        >>> projector.fit_transform_partial(np.array([1.0, 2.0, 3.0, 4.0])).round(2).tolist()
+        [-1.0, -3.0]
     """
 
     def __init__(

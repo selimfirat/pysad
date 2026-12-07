@@ -120,15 +120,6 @@ class ConformalTSFMCalibrator(BasePostprocessor):
     def threshold_(self) -> float:
         return self._compute_qhat()
 
-    def _validate_score(self, score: float) -> float:
-        """Convert score to float, raising TypeError if not possible."""
-        try:
-            return float(score)
-        except (TypeError, ValueError):
-            raise TypeError(
-                f"score must be convertible to float, got {type(score).__name__}: {score!r}"
-            ) from None
-
     def _compute_qhat(self) -> float:
         """Compute the ``(1 - alpha_t)``-quantile of the non-missing scores in the window."""
         n = len(self._sorted)

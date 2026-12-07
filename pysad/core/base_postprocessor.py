@@ -120,6 +120,16 @@ class BasePostprocessor(ABC):
         return NotImplemented
 
     @staticmethod
+    def _validate_score(score: float) -> float:
+        """Convert score to float and raise TypeError if conversion fails."""
+        try:
+            return float(score)
+        except (TypeError, ValueError):
+            raise TypeError(
+                f"score must be convertible to float, got {type(score).__name__}: {score!r}"
+            ) from None
+
+    @staticmethod
     def _process_all(
         scores: NDArray[Any], process_partial: Callable[[float], float]
     ) -> NDArray[Any]:

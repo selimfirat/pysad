@@ -70,15 +70,6 @@ class AnomalyLikelihoodProbabilityCalibrator(BasePostprocessor):
         self.mean_ = 0.0
         self.std_ = 0.0
 
-    def _validate_score(self, score: float) -> float:
-        """Convert score to float, raising TypeError if not possible."""
-        try:
-            return float(score)
-        except (TypeError, ValueError):
-            raise TypeError(
-                f"score must be convertible to float, got {type(score).__name__}: {score!r}"
-            ) from None
-
     def fit_partial(self, score: float) -> AnomalyLikelihoodProbabilityCalibrator:
         """Fits particular (next) timestep's score to train the postprocessor.
 

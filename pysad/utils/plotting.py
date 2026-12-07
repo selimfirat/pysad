@@ -104,9 +104,7 @@ def plot_stream(
             confidence band needs both bounds.
     """
     if (lower is None) != (upper is None):
-        raise ValueError(
-            "lower and upper must be provided together to draw a confidence band."
-        )
+        raise ValueError("lower and upper must be provided together to draw a confidence band.")
 
     import matplotlib.pyplot as plt
 

@@ -1,4 +1,8 @@
+import builtins
 import json
+import signal
+import sys
+import time
 
 import pytest
 
@@ -165,3 +169,70 @@ def test_main_web_dispatches_to_run_server(monkeypatch):
     )
     assert main(["--web", "--port", "9191", "--host", "0.0.0.0"]) == 0
     assert called == {"port": 9191, "host": "0.0.0.0"}
+
+
+def _run_terminal_csv(tmp_path, csv_text: str, *extra_args: str) -> tuple[int, list[dict]]:
+    csv_path = tmp_path / "stream.csv"
+    csv_path.write_text(csv_text, encoding="utf-8")
+    log_path = tmp_path / "alerts.jsonl"
+    prev_sigint, prev_sigterm = signal.getsignal(signal.SIGINT), signal.getsignal(signal.SIGTERM)
+    try:
+        argv = ["--source", str(csv_path), "--refresh-rate", "0", "--log-file", str(log_path)]
+        rc = main([*argv, *extra_args])
+    finally:
+        signal.signal(signal.SIGINT, prev_sigint)
+        signal.signal(signal.SIGTERM, prev_sigterm)
+    entries = [json.loads(ln) for ln in log_path.read_text(encoding="utf-8").splitlines() if ln]
+    return rc, entries
+
+
+def test_main_terminal_dashboard_csv_target_and_timestamp(tmp_path) -> None:
+    csv_text = "ts,f1,f2,target\n2026-01-01T00:00:00Z,1.0,2.0,0\n2026-01-01T00:01:00Z,3.0,4.0,1\n"
+    rc, entries = _run_terminal_csv(
+        tmp_path, csv_text, "--csv-target", "target", "--csv-timestamp", "ts", "--detector", "loda"
+    )
+    assert rc == 0
+    assert len(entries) == 2
+    assert entries[0]["features"] == [1.0, 2.0] and entries[0]["label"] == 0
+    assert entries[1]["features"] == [3.0, 4.0] and entries[1]["label"] == 1
+    assert "timestamp" in entries[0]
+
+
+def test_main_terminal_dashboard_keyboard_interrupt_flushes_and_closes_log(
+    tmp_path, monkeypatch
+) -> None:
+    log_path = tmp_path / "alerts.jsonl"
+    real_open = builtins.open
+    opened_handles = []
+
+    def tracking_open(file, *args, **kwargs):
+        handle = real_open(file, *args, **kwargs)
+        if str(file) == str(log_path):
+            opened_handles.append(handle)
+        return handle
+
+    monkeypatch.setattr(builtins, "open", tracking_open)
+    monkeypatch.setattr(time, "sleep", lambda _s: (_ for _ in ()).throw(KeyboardInterrupt))
+
+    rc, entries = _run_terminal_csv(
+        tmp_path, "f1,f2\n1.0,2.0\n3.0,4.0\n5.0,6.0\n", "--detector", "loda"
+    )
+    assert rc == 0
+    assert len(opened_handles) == 1
+    assert opened_handles[0].closed and opened_handles[0].encoding.lower() == "utf-8"
+    assert len(entries) == 1 and entries[0]["features"] == [1.0, 2.0]
+
+
+def test_main_terminal_dashboard_signal_stops_stream(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(time, "sleep", lambda _s: signal.raise_signal(signal.SIGTERM))
+    rc, entries = _run_terminal_csv(
+        tmp_path, "f1,f2\n1.0,2.0\n3.0,4.0\n5.0,6.0\n", "--detector", "loda"
+    )
+    assert rc == 0
+    assert len(entries) == 1 and entries[0]["features"] == [1.0, 2.0]
+
+
+def test_main_web_returns_error_when_server_import_fails(monkeypatch, capsys) -> None:
+    monkeypatch.setitem(sys.modules, "pysad.live.server", None)
+    assert main(["--web"]) == 1
+    assert "Web dashboard requires additional dependencies" in capsys.readouterr().err

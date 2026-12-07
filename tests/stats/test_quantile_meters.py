@@ -124,3 +124,83 @@ def test_online_periodicity_meter_recovers_period() -> None:
 
     with pytest.raises(ValueError):
         OnlinePeriodicityMeter(window_size=2)
+
+
+@pytest.mark.parametrize(
+    ("q", "k", "max_items"),
+    [(-0.1, 4, 32), (1.1, 4, 32), (0.5, 0, 32), (0.5, 3, 32), (0.5, 4, 0)],
+)
+def test_req_invalid_init_raises(q: float, k: int, max_items: int) -> None:
+    with pytest.raises(ValueError):
+        RelativeErrorQuantileMeter(q=q, k=k, max_items=max_items)
+
+
+def test_req_exact_extrema_and_max_items_after_compaction() -> None:
+    low = RelativeErrorQuantileMeter(q=0.0, k=4, max_items=128, random_state=0)
+    mid = RelativeErrorQuantileMeter(q=0.5, k=4, max_items=128, random_state=0)
+    high = RelativeErrorQuantileMeter(q=1.0, k=4, max_items=128, random_state=0)
+    for i in range(1, 101):
+        x = float(i)
+        low.update(x)
+        mid.update(x)
+        high.update(x)
+    assert low.get() == 1.0
+    assert high.get() == 100.0
+    assert abs(mid.get() - 50.5) < 10.0
+
+    bounded = RelativeErrorQuantileMeter(q=0.5, k=4, max_items=4, random_state=0)
+    for x in (1.0, 2.0, 3.0, 4.0):
+        bounded.update(x)
+    with pytest.raises(ValueError):
+        bounded.update(5.0)
+
+
+@pytest.mark.parametrize(
+    ("k", "max_items", "high_rank_accuracy"),
+    [(8, 32, False), (4, 64, False), (4, 32, True)],
+)
+def test_req_merge_validation_errors(k: int, max_items: int, high_rank_accuracy: bool) -> None:
+    base = RelativeErrorQuantileMeter(q=0.5, k=4, max_items=32, random_state=0)
+    other = RelativeErrorQuantileMeter(
+        q=0.5,
+        k=k,
+        max_items=max_items,
+        high_rank_accuracy=high_rank_accuracy,
+        random_state=1,
+    )
+    with pytest.raises(ValueError):
+        base.merge(other)
+
+
+def test_req_merge_overflow_and_multilevel_compaction() -> None:
+    small_a = RelativeErrorQuantileMeter(q=0.5, k=4, max_items=5, random_state=0)
+    small_b = RelativeErrorQuantileMeter(q=0.5, k=4, max_items=5, random_state=1)
+    for x in (1.0, 2.0, 3.0):
+        small_a.update(x)
+        small_b.update(x + 10.0)
+    with pytest.raises(ValueError):
+        small_a.merge(small_b)
+    assert small_a.num_items == 3
+
+    half_a = RelativeErrorQuantileMeter(q=0.5, k=4, max_items=128, random_state=0)
+    half_b = RelativeErrorQuantileMeter(q=0.5, k=4, max_items=128, random_state=1)
+    for x in range(1, 26):
+        half_a.update(float(x))
+        half_b.update(float(x + 25))
+    half_a.merge(half_b)
+    assert half_a.num_items == 50
+    assert half_b.num_items == 25
+    assert abs(half_a.get() - 25.5) < 6.0
+
+    shallow = RelativeErrorQuantileMeter(q=0.5, k=2, max_items=128, random_state=0)
+    deep = RelativeErrorQuantileMeter(q=0.5, k=2, max_items=128, random_state=1)
+    shallow.update(0.0)
+    for x in range(1, 61):
+        deep.update(float(x))
+    shallow.merge(deep)
+    assert shallow.num_items == 61
+    assert abs(shallow.get() - 30.0) < 10.0
+
+    shallow.merge(shallow)
+    assert shallow.num_items == 122
+    assert abs(shallow.get() - 30.0) < 10.0

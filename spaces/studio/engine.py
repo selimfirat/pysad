@@ -122,7 +122,7 @@ def discover_drift_meters() -> list[str]:
         cls = getattr(pysad.statistics, name, None)
         if cls is None:
             continue
-        if cls.__module__ == "pysad.statistics.drift" or hasattr(cls, "drift_detected"):
+        if hasattr(cls, "drift_detected"):
             meters.append(name)
     return sorted(meters)
 

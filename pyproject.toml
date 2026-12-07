@@ -151,7 +151,7 @@ compare = [
 # setuptools 82).
 compare-numpy1 = [
   "scipy>=1.15.0,<1.16",
-  "setuptools>=80.0.0,<82",
+  "setuptools>=80.0.0,<85",
   "streamad==0.3.1",
   "alibi-detect==0.13.0",
 ]

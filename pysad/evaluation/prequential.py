@@ -74,6 +74,21 @@ def evaluate_stream(
 
     Raises:
         ValueError: If the inputs have unequal lengths. The model and metrics keep updates from earlier pairs.
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.evaluation import AUROCMetric, AUPRMetric, evaluate_stream
+        >>> from pysad.models import LODA
+        >>> X = np.array([[0.0, 1.0], [1.0, 2.0], [2.0, 0.5], [3.0, 1.5]])
+        >>> y = np.array([0, 1, 0, 1])
+        >>> results = evaluate_stream(
+        ...     model=LODA(random_state=0),
+        ...     X=X,
+        ...     y=y,
+        ...     metrics={"AUROC": AUROCMetric(), "AUPR": AUPRMetric()},
+        ... )
+        >>> {name: round(value, 4) for name, value in results.items()}
+        {'AUROC': 0.875, 'AUPR': 0.8333}
     """
     if isinstance(X, np.ndarray) and isinstance(y, np.ndarray):
         if len(X) != len(y):
@@ -125,6 +140,17 @@ def evaluate_postprocessor(
     Raises:
         ValueError: If the inputs have unequal lengths. The postprocessor and metrics keep
             updates from earlier pairs.
+
+    Examples:
+        >>> from pysad.evaluation import BrierScoreMetric, evaluate_postprocessor
+        >>> from pysad.transform.postprocessing import AveragePostprocessor
+        >>> evaluate_postprocessor(
+        ...     scores=[0.1, 0.9, 0.2, 0.8],
+        ...     y=[0, 1, 0, 1],
+        ...     metrics={"brier": BrierScoreMetric()},
+        ...     postprocessor=AveragePostprocessor(window_size=2),
+        ... )
+        {'brier': 0.203125}
     """
     if isinstance(scores, np.ndarray) and isinstance(y, np.ndarray):
         if len(scores) != len(y):

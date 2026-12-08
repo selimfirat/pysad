@@ -88,6 +88,9 @@ class BasePostprocessor(ABC):
         Returns:
             object: self.
         """
+        from pysad.core._arrow import maybe_arrow_to_numpy
+
+        scores = maybe_arrow_to_numpy(scores)
         if isinstance(scores, np.ndarray) and scores.ndim == 1:
             fit_fn = self.fit_partial
             for i in range(len(scores)):
@@ -133,6 +136,9 @@ class BasePostprocessor(ABC):
     def _process_all(
         scores: NDArray[Any], process_partial: Callable[[float], float]
     ) -> NDArray[Any]:
+        from pysad.core._arrow import maybe_arrow_to_numpy
+
+        scores = maybe_arrow_to_numpy(scores)
         processed_scores = np.empty(scores.shape[0], dtype=np.float64)
         if isinstance(scores, np.ndarray) and scores.ndim == 1:
             for i in range(len(scores)):

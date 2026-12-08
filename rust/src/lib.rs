@@ -34,5 +34,9 @@ fn pysad_kernels(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<models::sand::PySandEngine>()?;
     module.add_class::<models::expose::PyExposeEngine>()?;
     module.add_class::<models::sdostream::PySdoStreamEngine>()?;
+    module.add_class::<transforms::postprocessors::PyAveragePostprocessorEngine>()?;
+    module.add_class::<transforms::postprocessors::PyMaxPostprocessorEngine>()?;
+    module.add_class::<transforms::postprocessors::PyZScorePostprocessorEngine>()?;
+    module.add_class::<transforms::standard_scaler::PyStandardScalerEngine>()?;
     Ok(())
 }

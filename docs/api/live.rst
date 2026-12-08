@@ -27,6 +27,21 @@ Examples:
    # Tab-delimited CSV with a header row
    pysad-live --source data.csv --csv-delimiter $'\t' --detector loda
 
+Select a detector and calibrator
+--------------------------------
+
+Use ``--detector`` and ``--calibrator`` to choose the streaming stages. Run ``--list-detectors`` or ``--list-calibrators`` to print every supported class name and exit:
+
+.. code-block:: console
+
+   # Print all supported detector names
+   pysad-live --list-detectors
+
+   # Print all supported calibrator names
+   pysad-live --list-calibrators
+
+``--detector`` accepts any listed class name or its snake_case alias (default ``loda``). ``--calibrator`` accepts any listed class name, its snake_case name, or its short alias (default ``conformal``).
+
 Open the web dashboard
 ----------------------
 

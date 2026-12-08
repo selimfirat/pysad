@@ -16,6 +16,8 @@ Some metrics need a threshold. A point with a score at or above the threshold ra
      - Use it to
    * - :class:`~pysad.evaluation.AUROCMetric`
      - Measure how well the scores rank anomalies above normal points. AUROC is the area under the ROC curve. A perfect ranking gets 1.0 and a random ranking gets 0.5. AUROC does not need a threshold.
+   * - :class:`~pysad.evaluation.TimeDecayedAUROCMetric`
+     - Measure how well scores rank anomalies with exponential weights that favor recent points. Set ``decay_factor`` in ``(0, 1]``.
    * - :class:`~pysad.evaluation.AUPRMetric`
      - Measure the ranking when anomalies are rare. AUPR is the area under the precision-recall curve. A random detector gets the fraction of anomalies in the stream, so compare AUPR only on the same data.
    * - :class:`~pysad.evaluation.PrecisionMetric`
@@ -28,6 +30,10 @@ Some metrics need a threshold. A point with a score at or above the threshold ra
      - Measure the fraction of anomalies that raise an alert, for a given threshold.
    * - :class:`~pysad.evaluation.BalancedAccuracyMetric`
      - Give normal points and anomalies equal weight through their mean recall. Set a threshold for scores, or pass 0/1 predictions.
+   * - :class:`~pysad.evaluation.BrierScoreMetric`
+     - Measure the mean squared error of predicted anomaly probabilities in ``[0, 1]``. Lower values mean better probability estimates, and 0.0 is perfect.
+   * - :class:`~pysad.evaluation.ExpectedCalibrationErrorMetric`
+     - Measure how closely predicted anomaly probabilities match observed anomaly rates across equal-width bins. Lower values mean better calibration.
    * - :class:`~pysad.evaluation.LogLossMetric`
      - Measure the logarithmic loss of predicted anomaly probabilities :cite:`cesabianchi2001worst`. Lower is better (0.0 represents perfect prediction).
 
@@ -216,6 +222,34 @@ For randomized detectors, report the mean and standard deviation over several ``
    AUROC: 0.935 ± 0.014
 
 Compare detectors on identical points in identical order. ``evaluate_stream`` scores before learning. See :doc:`/concepts`.
+
+Export evaluation reports
+-------------------------
+
+Use :func:`~pysad.evaluation.export_report` to save metric results from :func:`~pysad.evaluation.evaluate_stream` or :func:`~pysad.evaluation.evaluate_postprocessor` as JSON, CSV, or Markdown files. Pass ``"json"``, ``"csv"``, or ``"markdown"`` to ``format``. Pass ``format="auto"`` to infer the format from a ``.json``, ``.csv``, ``.md``, or ``.markdown`` suffix:
+
+.. code-block:: python
+
+   from pysad.evaluation import export_report
+
+   metrics_summary = {"AUROC": 0.935, "AUPR": 0.612}
+
+   export_report(
+       results=metrics_summary,
+       path="reports/cardio_loda.json",
+       format="json",
+       model="LODA",
+       dataset="cardio",
+   )
+   export_report(
+       results=metrics_summary,
+       path="reports/cardio_loda.md",
+       format="auto",
+       model="LODA",
+       dataset="cardio",
+   )
+
+The default format is ``"json"``. ``export_report`` creates missing parent directories and writes ``None`` values as ``null`` in JSON or empty cells in CSV and Markdown.
 
 Next steps
 ----------

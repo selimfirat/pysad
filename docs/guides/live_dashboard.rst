@@ -46,7 +46,14 @@ Use ``--detector`` and ``--calibrator`` to pick the stages. The detector scores 
 
    $ pysad-live --source synthetic --detector xstream --calibrator conformal --threshold 0.99 --web
 
-Common detectors are loda, half_space_trees, rs_hash, xstream, median_absolute_deviation, robust_random_cut_forest, knncad, smart_sifter, seasonal_hybrid_esd, and local_outlier_probability. Common calibrators are conformal, spot, conformal_tsfm, gaussian_tail, anomaly_likelihood, and group_conditional_conformal.
+Run ``--list-detectors`` or ``--list-calibrators`` to print every supported detector or calibrator name and exit:
+
+.. code-block:: console
+
+   $ pysad-live --list-detectors
+   $ pysad-live --list-calibrators
+
+``--detector`` accepts any listed class name or its snake_case alias. ``--calibrator`` accepts any listed class name, its snake_case name, or its short alias. Common detectors are loda, half_space_trees, rs_hash, xstream, median_absolute_deviation, robust_random_cut_forest, knncad, smart_sifter, seasonal_hybrid_esd, and local_outlier_probability. Common calibrators are conformal, spot, conformal_tsfm, gaussian_tail, anomaly_likelihood, and group_conditional_conformal.
 
 Use ``--threshold`` to set the alert threshold for the calibrated score. The default is 0.95.
 

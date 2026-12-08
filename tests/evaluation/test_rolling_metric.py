@@ -213,3 +213,12 @@ def test_mixed_batch_and_single_updates():
 
     metric.update(1, 0.1)
     assert metric.get() == pytest.approx(0.5)
+
+
+@pytest.mark.parametrize("window_size", [0, -1])
+def test_rolling_metric_rejects_non_positive_window_size(window_size):
+    """window_size below 1 is rejected at construction time."""
+    from pysad.evaluation import AUROCMetric, RollingMetric
+
+    with pytest.raises(ValueError, match="window_size must be a positive integer"):
+        RollingMetric(metric_cls=AUROCMetric, window_size=window_size)

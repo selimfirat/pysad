@@ -91,3 +91,37 @@ def test_windowed_metric_averages_only_valid_windows():
     metric.update_batch([1, 0], [0.8, 0.2])
 
     assert metric.get() == pytest.approx(2 / 3)
+
+
+@pytest.mark.parametrize("window_size", [0, -1])
+def test_windowed_metric_rejects_non_positive_window_size(window_size):
+    """window_size below 1 is rejected at construction time."""
+    from pysad.evaluation import AUROCMetric, WindowedMetric
+
+    with pytest.raises(ValueError, match="window_size must be a positive integer"):
+        WindowedMetric(metric_cls=AUROCMetric, window_size=window_size)
+
+
+def test_windowed_metric_rejects_mismatched_update_batch():
+    """update_batch with y_true and y_pred of different lengths raises ValueError."""
+    from pysad.evaluation import AUROCMetric, WindowedMetric
+
+    metric = WindowedMetric(metric_cls=AUROCMetric, window_size=4)
+    with pytest.raises(ValueError, match="same length"):
+        metric.update_batch([0, 1], [0.5])
+
+
+def test_windowed_metric_returns_none_when_all_windows_are_single_class():
+    """With ignore_nonempty_last=False, get() is None when no window has both classes."""
+    from pysad.evaluation import AUROCMetric, WindowedMetric
+
+    metric = WindowedMetric(
+        metric_cls=AUROCMetric,
+        window_size=4,
+        ignore_nonempty_last=False,
+    )
+    # Completed window with only normal instances.
+    metric.update_batch([0, 0, 0, 0], [0.1, 0.2, 0.3, 0.4])
+    # Trailing partial window with only anomalies.
+    metric.update_batch([1, 1], [0.8, 0.9])
+    assert metric.get() is None

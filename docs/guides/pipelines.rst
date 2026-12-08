@@ -35,7 +35,7 @@ This pipeline scales each point to length 1, projects it to 20 features, scores 
        score = model.fit_score_partial(x)
        score = smoother.fit_transform_partial(score)
 
-Preprocessors and projectors return NumPy arrays. Postprocessors return ``float`` values. ``fit_transform_partial`` fits before transforming, except for :class:`~pysad.transform.preprocessing.ShingleTransformer`, described below.
+Preprocessors and projectors return NumPy arrays. Postprocessors return ``float`` values. By default, ``fit_transform_partial`` fits before transforming; stages whose transformation compares each point or score against prior history — such as :class:`~pysad.transform.preprocessing.ShingleTransformer` (described below), :class:`~pysad.transform.postprocessing.ZScorePostprocessor`, :class:`~pysad.transform.postprocessing.QuantileFilter`, and several probability calibrators — transform before fitting (check each class docstring).
 
 Projecting to fewer features reduces detection cost. Random projections approximately preserve distances.
 

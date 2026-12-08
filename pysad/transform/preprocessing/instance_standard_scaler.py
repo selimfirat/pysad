@@ -15,6 +15,12 @@ class InstanceStandardScaler(BaseTransformer):
     Subtract the mean, then divide by the standard deviation.
     Constant finite vectors have zero variance and return zeros, including one-feature inputs.
     The scaler learns nothing from previous instances.
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.transform.preprocessing import InstanceStandardScaler
+        >>> InstanceStandardScaler().transform_partial(np.array([1.0, 2.0, 3.0])).round(2).tolist()
+        [-1.22, 0.0, 1.22]
     """
 
     def __init__(self) -> None:

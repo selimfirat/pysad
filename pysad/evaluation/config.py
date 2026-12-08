@@ -22,6 +22,14 @@ class EvaluationConfig:
         postprocessor (BasePostprocessor or None): Optional calibrator or
             postprocessor applied to each score (Default=None).
         metrics (dict[str, BaseMetric]): The metrics to update, by name (Default={}).
+
+    Examples:
+        >>> from pysad.evaluation import AUROCMetric
+        >>> from pysad.evaluation.config import EvaluationConfig
+        >>> from pysad.models import NullModel
+        >>> config = EvaluationConfig(model=NullModel(), metrics={"auroc": AUROCMetric()})
+        >>> sorted(config.metrics)
+        ['auroc']
     """
 
     model: BaseModel

@@ -276,3 +276,44 @@ def test_group_conformal_keeps_regime_scores_separate(scores, other_scores, prob
     assert calibrator.transform_partial(probe, regime="b") == np.count_nonzero(
         recent < probe
     ) / len(recent)
+
+
+@pytest.mark.parametrize("name", _calibrators())
+@pytest.mark.parametrize("bad_score", ["invalid", None])
+def test_invalid_score_raises_type_error(name, bad_score):
+    calibrator = _make(name)
+    with pytest.raises(TypeError, match="score must be convertible to float"):
+        calibrator.fit_partial(bad_score)
+    with pytest.raises(TypeError, match="score must be convertible to float"):
+        calibrator.transform_partial(bad_score)
+    with pytest.raises(TypeError, match="score must be convertible to float"):
+        calibrator.fit_transform_partial(bad_score)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "ConformalProbabilityCalibrator",
+        "ConformalTSFMCalibrator",
+        "GroupConditionalConformalCalibrator",
+    ],
+)
+def test_conformal_nan_batch_matches_partial(name):
+    scores = np.array([0.2, np.nan, 0.5, 0.8, np.nan, 0.4], dtype=np.float64)
+    probes = np.array([0.1, np.nan, 0.5, 0.9], dtype=np.float64)
+
+    cal_partial = _make(name)
+    streamed_fit = [cal_partial.fit_transform_partial(float(s)) for s in scores]
+    cal_batch = _make(name)
+    batch_fit = cal_batch.fit_transform(scores)
+    np.testing.assert_allclose(batch_fit, streamed_fit, rtol=1e-12, atol=1e-15)
+
+    streamed_transform = [cal_partial.transform_partial(float(p)) for p in probes]
+    batch_transform = cal_batch.transform(probes)
+    np.testing.assert_allclose(batch_transform, streamed_transform, rtol=1e-12, atol=1e-15)
+    assert batch_transform[1] == 0.0
+
+    cal_fit = _make(name).fit(scores)
+    np.testing.assert_allclose(
+        cal_fit.transform(probes), streamed_transform, rtol=1e-12, atol=1e-15
+    )

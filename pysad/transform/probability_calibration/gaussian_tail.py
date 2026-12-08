@@ -63,15 +63,6 @@ class GaussianTailProbabilityCalibrator(BasePostprocessor):
 
         self.short_window: deque[float] = deque(maxlen=self.short_window_size)
 
-    def _validate_score(self, score: float) -> float:
-        """Convert score to float, raising TypeError if not possible."""
-        try:
-            return float(score)
-        except (TypeError, ValueError):
-            raise TypeError(
-                f"score must be convertible to float, got {type(score).__name__}: {score!r}"
-            ) from None
-
     def fit_partial(self, score: float) -> GaussianTailProbabilityCalibrator:
         """Fits particular (next) timestep's score to train the postprocessor.
 

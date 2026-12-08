@@ -295,6 +295,36 @@ class TestPlotStream:
 
         plt.close("all")
 
+    def test_plot_stream_rejects_lower_without_upper(self):
+        """With only lower set, plot_stream raises ValueError instead of skipping the band."""
+        self._use_agg_backend()
+        import matplotlib.pyplot as plt
+        import numpy as np
+
+        from pysad.utils import plot_stream
+
+        scores = np.array([0.1, 0.5, 0.9, 0.2, 0.8])
+
+        with pytest.raises(ValueError, match="lower and upper"):
+            plot_stream(scores.reshape(-1, 1), scores, lower=scores - 0.1)
+
+        plt.close("all")
+
+    def test_plot_stream_rejects_upper_without_lower(self):
+        """With only upper set, plot_stream raises ValueError instead of skipping the band."""
+        self._use_agg_backend()
+        import matplotlib.pyplot as plt
+        import numpy as np
+
+        from pysad.utils import plot_stream
+
+        scores = np.array([0.1, 0.5, 0.9, 0.2, 0.8])
+
+        with pytest.raises(ValueError, match="lower and upper"):
+            plot_stream(scores.reshape(-1, 1), scores, upper=scores + 0.1)
+
+        plt.close("all")
+
     def test_plot_stream_draws_alert_spikes(self):
         """With alerts and labels, the alerts panel draws each spike at its position and row."""
         self._use_agg_backend()

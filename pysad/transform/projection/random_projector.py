@@ -135,6 +135,19 @@ class GaussianRandomProjector(BaseSKLearnProjector):
         eps (float): Strictly positive value that controls the quality of the embedding by the Johnson-Lindenstrauss lemma when ``num_components`` is ``'auto'``. Smaller values give a better embedding and more dimensions in the target projection space (Default=0.1).
         random_state (int, np.random.RandomState or None): Seed or random number generator for the random matrix. None draws from NumPy's global random state, which `pysad.utils.fix_seed` seeds (Default=None).
 
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.transform.projection import GaussianRandomProjector
+        >>> X = np.array([[0.0, 1.0, 2.0, 3.0],
+        ...               [1.0, 2.0, 3.0, 4.0],
+        ...               [2.0, 3.0, 4.0, 5.0],
+        ...               [3.0, 4.0, 5.0, 6.0]])
+        >>> projector = GaussianRandomProjector(num_components=2, random_state=0)
+        >>> projector.fit_transform(X).shape
+        (4, 2)
+        >>> projector.fit_transform_partial(np.array([1.0, 2.0, 3.0, 4.0])).shape
+        (2,)
+
     """
 
     def __init__(
@@ -165,6 +178,19 @@ class SparseRandomProjector(BaseSKLearnProjector):
         density (float in range (0, 1] or 'auto'): Ratio of non-zero components in the random projection matrix. If ``'auto'``, the projector uses the minimum density that Ping Li et al. recommend, ``1 / sqrt(num_features)``. Use ``1 / 3`` for the original construction of Achlioptas, or ``1.0`` for a dense matrix (Default='auto').
         eps (float): Strictly positive value that controls the quality of the embedding by the Johnson-Lindenstrauss lemma when ``num_components`` is ``'auto'``. Smaller values give a better embedding and more dimensions in the target projection space (Default=0.1).
         random_state (int, np.random.RandomState or None): Seed or random number generator for the random matrix. None draws from NumPy's global random state, which `pysad.utils.fix_seed` seeds (Default=None).
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.transform.projection import SparseRandomProjector
+        >>> X = np.array([[0.0, 1.0, 2.0, 3.0],
+        ...               [1.0, 2.0, 3.0, 4.0],
+        ...               [2.0, 3.0, 4.0, 5.0],
+        ...               [3.0, 4.0, 5.0, 6.0]])
+        >>> projector = SparseRandomProjector(num_components=2, random_state=0)
+        >>> projector.fit_transform(X).shape
+        (4, 2)
+        >>> projector.fit_transform_partial(np.array([1.0, 2.0, 3.0, 4.0])).shape
+        (2,)
 
     """
 

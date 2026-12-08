@@ -32,6 +32,13 @@ class RollingMetric(BaseMetric):
         metric_cls (type[BaseMetric]): The metric class to evaluate.
         window_size (int): The maximum number of recent pairs to retain.
         **kwargs (Any): Constructor arguments for each fresh metric.
+
+    Examples:
+        >>> from pysad.evaluation import PrecisionMetric, RollingMetric
+        >>> metric = RollingMetric(PrecisionMetric, window_size=4, threshold=0.5)
+        >>> _ = metric.update_batch([1, 0, 1, 0], [0.9, 0.1, 0.8, 0.2])
+        >>> metric.get()
+        1.0
     """
 
     def __init__(

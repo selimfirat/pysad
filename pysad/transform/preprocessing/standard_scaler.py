@@ -33,7 +33,6 @@ class StandardScaler(BaseTransformer):
         means_ (list[AverageMeter] or None): The running mean of each feature. None until the first fit_partial call.
         variances_ (list[VarianceMeter] or None): The running variance of each feature. None until the first fit_partial call.
 
-
     Examples:
         >>> import numpy as np
         >>> from pysad.transform.preprocessing import StandardScaler

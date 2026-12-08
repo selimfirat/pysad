@@ -41,7 +41,6 @@ class MinMaxScaler(BaseTransformer):
         minimums_ (list[MinMeter] or None): The running minimum of each feature. None until the first fit_partial call.
         maximums_ (list[MaxMeter] or None): The running maximum of each feature. None until the first fit_partial call.
 
-
     Examples:
         >>> import numpy as np
         >>> from pysad.transform.preprocessing import MinMaxScaler

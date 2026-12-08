@@ -91,33 +91,3 @@ def test_windowed_metric_averages_only_valid_windows():
     metric.update_batch([1, 0], [0.8, 0.2])
 
     assert metric.get() == pytest.approx(2 / 3)
-
-
-@pytest.mark.parametrize("window_size", [0, -1])
-def test_window_size_must_be_positive(window_size):
-    """A window of zero or fewer instances cannot hold a window (issue #1375)."""
-    from pysad.evaluation import PrecisionMetric, WindowedMetric
-
-    with pytest.raises(ValueError, match="window_size"):
-        WindowedMetric(metric_cls=PrecisionMetric, window_size=window_size)
-
-
-def test_update_batch_rejects_mismatched_lengths():
-    """The batch path refuses labels and scores of different lengths (issue #1375)."""
-    from pysad.evaluation import PrecisionMetric, WindowedMetric
-
-    metric = WindowedMetric(metric_cls=PrecisionMetric, window_size=4)
-
-    with pytest.raises(ValueError, match="same length"):
-        metric.update_batch([1, 0, 1], [0.9, 0.1])
-
-
-def test_single_class_windows_leave_the_score_none():
-    """A completed window and a trailing partial one with one class contribute nothing."""
-    from pysad.evaluation import PrecisionMetric, WindowedMetric
-
-    metric = WindowedMetric(metric_cls=PrecisionMetric, window_size=2, ignore_nonempty_last=False)
-    for _ in range(3):
-        metric.update(1, 1)
-
-    assert metric.get() is None

@@ -5,7 +5,9 @@ use numpy::{IntoPyArray, PyArray1, PyReadonlyArray2};
 #[cfg(feature = "python")]
 use pyo3::prelude::*;
 
+pub mod damp;
 pub mod exact_storm;
+pub mod expose;
 pub mod half_space_trees;
 pub mod knn_cad;
 pub mod loda;
@@ -14,6 +16,8 @@ pub mod online_isolation_forest;
 pub mod pewma;
 pub mod rrcf;
 pub mod rs_hash;
+pub mod sand;
+pub mod sdostream;
 pub mod stream_km_plusplus;
 pub mod xstream;
 

@@ -4,6 +4,8 @@ import numpy as np
 from numpy.typing import NDArray
 from sklearn.utils import check_random_state
 
+from pysad import _kernels
+from pysad.core._arrow import maybe_arrow_to_numpy
 from pysad.core.base_model import BaseModel
 
 
@@ -113,6 +115,21 @@ class SDOstream(BaseModel):
         # the model, which is also its order for tie breaks.
         self._touched = np.zeros(num_observers, dtype=np.int64)
         self._added = np.zeros(num_observers, dtype=np.int64)
+        self._rust_engine = (
+            _kernels.SdoStreamEngine(
+                num_observers=int(num_observers),
+                num_neighbors=int(num_neighbors),
+                idle_fraction=float(idle_fraction),
+                time_param=float(time_param),
+                seed=0,
+            )
+            if _kernels.should_use_rust(None, _kernels.SdoStreamEngine)
+            else None
+        )
+        self._rng_synced = False
+        if self._rust_engine is not None and random_state is not None:
+            self._rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(random_state))
+            self._rng_synced = True
 
     def _faded(self, now: int) -> NDArray[np.float64]:
         """Returns the quality metric of each observer faded to the time `now`."""
@@ -149,6 +166,15 @@ class SDOstream(BaseModel):
         Returns:
             object: The model itself.
         """
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            if not self._rng_synced:
+                self._rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(None))
+                self._rng_synced = True
+            self._rust_engine.fit_partial(np.asarray(X, dtype=np.float64).ravel())
+            if self.size_ < self.num_observers:
+                self.size_ += 1
+            self.index_ += 1
+            return self
         X = np.asarray(X, dtype=np.float64)
         if self._to_init:
             self.observers_ = np.zeros((self.num_observers, X.shape[0]))
@@ -205,6 +231,8 @@ class SDOstream(BaseModel):
         Returns:
             float: The anomalousness score of the input instance.
         """
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return float(self._rust_engine.score_partial(np.asarray(X, dtype=np.float64).ravel()))
         n = self.size_
         if n == 0:
             return 0.0  # the reference implementation scores the first instance 0
@@ -222,3 +250,27 @@ class SDOstream(BaseModel):
         # The num_neighbors closest active observers N_a (Algorithm 1, line 11).
         chosen = self._closest(sq, active)
         return float(np.median(np.sqrt(sq[chosen])))
+
+    def fit_score(self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None) -> NDArray[np.float64]:
+        X = maybe_arrow_to_numpy(X)
+        if (
+            self._rust_engine is not None
+            and not _kernels.is_verify_mode()
+            and isinstance(X, np.ndarray)
+            and X.ndim == 2
+            and X.dtype.kind in "fiu"
+            and not np.isnan(X).any()
+        ):
+            if y is not None and len(X) != len(y):
+                raise ValueError("X and y must have the same length.")
+            if not self._rng_synced:
+                self._rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(None))
+                self._rng_synced = True
+            out = np.asarray(
+                self._rust_engine.fit_score_batch(np.asarray(X, dtype=np.float64)),
+                dtype=np.float64,
+            )
+            self.index_ += len(X)
+            self.size_ = min(self.num_observers, self.index_)
+            return out
+        return super().fit_score(X, y)

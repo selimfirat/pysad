@@ -30,5 +30,9 @@ fn pysad_kernels(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<models::rs_hash::PyRsHashEngine>()?;
     module.add_class::<models::xstream::PyXStreamEngine>()?;
     module.add_class::<models::online_isolation_forest::PyOnlineIsolationForestEngine>()?;
+    module.add_class::<models::damp::PyDampEngine>()?;
+    module.add_class::<models::sand::PySandEngine>()?;
+    module.add_class::<models::expose::PyExposeEngine>()?;
+    module.add_class::<models::sdostream::PySdoStreamEngine>()?;
     Ok(())
 }

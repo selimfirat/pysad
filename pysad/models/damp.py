@@ -3,6 +3,8 @@ from __future__ import annotations
 import numpy as np
 from numpy.typing import NDArray
 
+from pysad import _kernels
+from pysad.core._arrow import maybe_arrow_to_numpy
 from pysad.core.base_model import BaseModel
 from pysad.models.matrix_profile import _nearest_distance
 from pysad.utils.validation import _int_at_least, check_univariate
@@ -48,7 +50,26 @@ class DAMP(BaseModel):
 
         self.values_ = np.zeros(self.history_size + self.window_length - 1)
         self.num_values_ = 0
-        self.best_so_far_ = 0.0
+        self._py_best_so_far = 0.0
+        self._rust_engine = (
+            _kernels.DampEngine(
+                window_length=int(self.window_length),
+                history_size=int(self.history_size),
+                probationary_period=int(self.probationary_period),
+            )
+            if _kernels.should_use_rust(None, _kernels.DampEngine)
+            else None
+        )
+
+    @property
+    def best_so_far_(self) -> float:
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return float(self._rust_engine.best_so_far)
+        return self._py_best_so_far
+
+    @best_so_far_.setter
+    def best_so_far_(self, value: float) -> None:
+        self._py_best_so_far = value
 
     def fit_partial(self, X: NDArray[np.float64], y: int | None = None) -> DAMP:
         """Updates the best-so-far discord score with the score of `X`, and appends `X` to the history.
@@ -64,6 +85,11 @@ class DAMP(BaseModel):
             ValueError: If `X` does not hold exactly one value.
         """
         value = check_univariate(X, "DAMP")
+        if self._rust_engine is not None:
+            self._rust_engine.fit_scalar(value)
+            if not _kernels.is_verify_mode():
+                self.num_values_ += 1
+                return self
         self._learn(value, self._backward_processing(value))
         return self
 
@@ -79,7 +105,15 @@ class DAMP(BaseModel):
         Raises:
             ValueError: If `X` does not hold exactly one value.
         """
-        return self._backward_processing(check_univariate(X, "DAMP"))
+        value = check_univariate(X, "DAMP")
+        if self._rust_engine is not None:
+            s_rs = float(self._rust_engine.score_scalar(value))
+            if not _kernels.is_verify_mode():
+                return s_rs
+            s_py = self._backward_processing(value)
+            assert abs(s_rs - s_py) <= 1e-10, f"DAMP verify mismatch: {s_rs} vs {s_py}"
+            return s_rs
+        return self._backward_processing(value)
 
     def fit_score_partial(self, X: NDArray[np.float64], y: int | None = None) -> float:
         """Scores `X` and then fits it, with one backward search.
@@ -95,9 +129,41 @@ class DAMP(BaseModel):
             ValueError: If `X` does not hold exactly one value.
         """
         value = check_univariate(X, "DAMP")
+        if self._rust_engine is not None:
+            s_rs = float(self._rust_engine.fit_score_scalar(value))
+            if not _kernels.is_verify_mode():
+                self.num_values_ += 1
+                return s_rs
+        else:
+            s_rs = None
         score = self._backward_processing(value)
         self._learn(value, score)
+        if s_rs is not None:
+            assert abs(s_rs - score) <= 1e-10, f"DAMP fit_score verify mismatch: {s_rs} vs {score}"
+            return s_rs
         return score
+
+    def fit_score(self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None) -> NDArray[np.float64]:
+        X = maybe_arrow_to_numpy(X)
+        if (
+            self._rust_engine is not None
+            and not _kernels.is_verify_mode()
+            and isinstance(X, np.ndarray)
+            and X.ndim == 2
+            and X.shape[1] == 1
+            and X.dtype.kind in "fiu"
+            and not np.isnan(X).any()
+        ):
+            if y is not None and len(X) != len(y):
+                raise ValueError("X and y must have the same length.")
+            if X.dtype == np.float32:
+                out = np.asarray(self._rust_engine.fit_score_batch_f32(X), dtype=np.float64)
+            else:
+                arr = np.asarray(X, dtype=np.float64)
+                out = np.asarray(self._rust_engine.fit_score_batch(arr), dtype=np.float64)
+            self.num_values_ += len(X)
+            return out
+        return super().fit_score(X, y)
 
     def _backward_processing(self, value: float) -> float:
         """Returns the approximate left matrix profile value of the subsequence that ends at `value` (Table 2 and Table 4 of the paper)."""

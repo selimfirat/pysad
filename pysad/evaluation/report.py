@@ -97,6 +97,23 @@ def export_report(
     Raises:
         ValueError: If ``format`` is not supported, or if ``format`` is
             ``"auto"`` and the suffix of ``path`` is not one of the above.
+
+    Examples:
+        >>> import json
+        >>> import tempfile
+        >>> from pathlib import Path
+        >>> from pysad.evaluation import export_report
+        >>> with tempfile.TemporaryDirectory() as tmpdir:
+        ...     json_path = Path(tmpdir) / "report.json"
+        ...     export_report({"AUROC": 0.92}, json_path, model="LODA")
+        ...     payload = json.loads(json_path.read_text(encoding="utf-8"))
+        ...     md_path = Path(tmpdir) / "report.md"
+        ...     export_report({"AUROC": 0.92}, md_path, format="auto", model="LODA")
+        ...     first_line = md_path.read_text(encoding="utf-8").splitlines()[0]
+        >>> payload["results"]
+        {'AUROC': 0.92}
+        >>> first_line
+        '# Evaluation Report'
     """
     output_path = Path(path)
     if format == "auto":

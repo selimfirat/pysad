@@ -86,6 +86,7 @@ Classification metrics
 These metrics compare labels with predictions or scores:
 
 - :class:`~pysad.evaluation.AUROCMetric` measures how well scores rank anomalies above normal points. It is the area under the ROC curve. A perfect ranking gets 1.0 and a random ranking gets 0.5. It does not need a threshold. ``get`` raises ``ValueError`` when only one class has been observed.
+- :class:`~pysad.evaluation.TimeDecayedAUROCMetric` computes AUROC with exponential observation weights in stream order. Smaller ``decay_factor`` values give recent observations more weight.
 - :class:`~pysad.evaluation.AUPRMetric` measures the area under the precision-recall curve. Use it when anomalies are rare. A random detector gets the fraction of anomalies in the stream.
 - :class:`~pysad.evaluation.PrecisionMetric` measures the fraction of alerts that are true anomalies. With ``threshold=None``, predictions must be 0 or 1. With a threshold, scores at or above it predict an anomaly.
 - :class:`~pysad.evaluation.RecallMetric` measures the fraction of anomalies that raise an alert. It supports the same ``threshold`` option as precision.
@@ -93,7 +94,7 @@ These metrics compare labels with predictions or scores:
 - :class:`~pysad.evaluation.BalancedAccuracyMetric` gives normal points and anomalies equal weight through the mean of sensitivity and specificity.
 - :class:`~pysad.evaluation.MatthewsCorrelationMetric` measures binary predictions with all four confusion counts. Its result ranges from -1 to 1.
 
-The confusion-matrix metrics keep four counts, so updates and reads take constant time. AUROC and AUPR retain all labels and scores, so their read cost grows with the stream.
+The confusion-matrix metrics keep four counts, so updates and reads take constant time. AUROC, time-decayed AUROC, and AUPR retain all labels and scores, so their read cost grows with the stream.
 
 Probability metrics
 -------------------
@@ -179,9 +180,15 @@ Markdown. Parent directories of the output path are created if needed:
        model="LODA",
        dataset="cardio",
    )
+   export_report(
+       results=results,
+       path="reports/cardio_loda.md",
+       format="auto",
+       model="LODA",
+       dataset="cardio",
+   )
 
-Use ``format="csv"`` or ``format="markdown"`` for other serializations. Pass
-``postprocessor`` to record the calibrator or postprocessor that was applied.
+Use ``format="json"`` (default), ``format="csv"``, or ``format="markdown"`` to pick a format directly. Pass ``format="auto"`` to infer the format from a ``.json``, ``.csv``, ``.md``, or ``.markdown`` suffix (case-insensitive). If ``format="auto"`` receives an unsupported suffix, it raises ``ValueError``. Pass ``postprocessor`` to record the calibrator or postprocessor name.
 
 .. autosummary::
    :nosignatures:

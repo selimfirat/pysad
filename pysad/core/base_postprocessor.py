@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Callable
-from typing import Any, ClassVar, Literal, cast
+from typing import Any, ClassVar, Literal
 
 import numpy as np
 from numpy.typing import NDArray
@@ -95,8 +95,8 @@ class BasePostprocessor(ABC):
             return self
 
         for score, _ in _iterate(scores):
-            # _iterate yields NumPy scalars for 1-D score arrays, which are floats.
-            self.fit_partial(cast(float, score))
+            scalar = score if type(score) is float else float(np.asarray(score).item())
+            self.fit_partial(scalar)
 
         return self
 
@@ -141,7 +141,8 @@ class BasePostprocessor(ABC):
             return processed_scores
 
         for i, (score, _) in enumerate(_iterate(scores)):
-            result = process_partial(cast(float, score))
+            scalar = score if type(score) is float else float(np.asarray(score).item())
+            result = process_partial(scalar)
             processed_scores[i] = (
                 result if type(result) is float else float(np.asarray(result).item())
             )

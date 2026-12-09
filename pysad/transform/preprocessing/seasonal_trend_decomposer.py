@@ -22,6 +22,14 @@ class SeasonalTrendDecomposer(BaseTransformer):
     Args:
         season_length (int): Number of observations in one seasonal period.
         trend_window (int or None): Number of recent observations used to estimate the trend. If None, the decomposer uses ``season_length`` (Default=None).
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.transform.preprocessing import SeasonalTrendDecomposer
+        >>> decomposer = SeasonalTrendDecomposer(season_length=2, trend_window=2)
+        >>> _ = decomposer.fit_partial(np.array([1.0, 1.0]))
+        >>> decomposer.transform_partial(np.array([3.0, 3.0])).tolist()
+        [2.0, 2.0]
     """
 
     def __init__(self, season_length: int, trend_window: int | None = None) -> None:

@@ -26,6 +26,15 @@ class ShingleTransformer(BaseTransformer):
     Raises:
         TypeError: If ``shingle_size`` is not an int.
         ValueError: If ``shingle_size`` is less than 1.
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.transform.preprocessing import ShingleTransformer
+        >>> shingle = ShingleTransformer(shingle_size=2)
+        >>> shingle.fit_transform_partial(np.array([1.0, 2.0])).tolist()
+        [1.0, 2.0, 1.0, 2.0]
+        >>> shingle.transform_partial(np.array([3.0, 4.0])).tolist()
+        [1.0, 2.0, 3.0, 4.0]
     """
 
     shingle_size: int

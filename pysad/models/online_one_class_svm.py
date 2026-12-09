@@ -5,6 +5,8 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
+from pysad import _kernels
+from pysad.core._arrow import maybe_arrow_to_numpy
 from pysad.core.base_model import BaseModel
 
 
@@ -48,6 +50,16 @@ class OnlineOneClassSVM(BaseModel):
         self.window_size = window_size
         self.rho_ = 0.0
         self.num_seen_ = 0
+        self._rust_engine = (
+            _kernels.OnlineOcsvmEngine(
+                nu=float(nu),
+                learning_rate=float(learning_rate),
+                gamma=None if gamma is None else float(gamma),
+                window_size=int(window_size),
+            )
+            if _kernels.should_use_rust(None, _kernels.OnlineOcsvmEngine)
+            else None
+        )
 
     def _init_model(self, num_features: int) -> None:
         self.gamma_ = 2.0 / num_features if self.gamma is None else self.gamma
@@ -88,7 +100,15 @@ class OnlineOneClassSVM(BaseModel):
         Returns:
             object: The model itself.
         """
+        if self._rust_engine is not None:
+            self._rust_engine.fit_partial(np.asarray(X, dtype=np.float64).ravel())
+            if not _kernels.is_verify_mode():
+                self.rho_ = float(self._rust_engine.rho)
+                self.num_seen_ += 1
+                return self
         self._fit(X, self._decision(X))
+        if self._rust_engine is not None:
+            assert abs(self._rust_engine.rho - self.rho_) <= 1e-10
         return self
 
     def score_partial(self, X: NDArray[Any]) -> float:
@@ -100,7 +120,17 @@ class OnlineOneClassSVM(BaseModel):
         Returns:
             float: ``rho - f(X)``, the anomalousness score of the instance.
         """
-        return self.rho_ - self._decision(X)
+        if self._rust_engine is not None:
+            s_rs = float(self._rust_engine.score_partial(np.asarray(X, dtype=np.float64).ravel()))
+            if not _kernels.is_verify_mode():
+                return s_rs
+        else:
+            s_rs = None
+        s_py = self.rho_ - self._decision(X)
+        if s_rs is not None:
+            assert abs(s_rs - s_py) <= 1e-10, f"OnlineOneClassSVM verify mismatch: {s_rs} vs {s_py}"
+            return s_rs
+        return s_py
 
     def fit_score_partial(self, X: NDArray[Any], y: int | None = None) -> float:
         """Scores the next instance, and then updates the model with it.
@@ -112,7 +142,36 @@ class OnlineOneClassSVM(BaseModel):
         Returns:
             float: The anomalousness score of the instance.
         """
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            s = float(self._rust_engine.fit_score_partial(np.asarray(X, dtype=np.float64).ravel()))
+            self.rho_ = float(self._rust_engine.rho)
+            self.num_seen_ += 1
+            return s
         decision = self._decision(X)
         score = self.rho_ - decision
         self._fit(X, decision)
+        if self._rust_engine is not None:
+            self._rust_engine.fit_partial(np.asarray(X, dtype=np.float64).ravel())
+            assert abs(self._rust_engine.rho - self.rho_) <= 1e-10
         return score
+
+    def fit_score(self, X: NDArray[Any], y: NDArray[Any] | None = None) -> NDArray[Any]:
+        X = maybe_arrow_to_numpy(X)
+        if (
+            self._rust_engine is not None
+            and not _kernels.is_verify_mode()
+            and isinstance(X, np.ndarray)
+            and X.ndim == 2
+            and X.dtype.kind in "fiu"
+            and not np.isnan(X).any()
+        ):
+            if y is not None and len(X) != len(y):
+                raise ValueError("X and y must have the same length.")
+            out = np.asarray(
+                self._rust_engine.fit_score_batch(np.asarray(X, dtype=np.float64)),
+                dtype=np.float64,
+            )
+            self.rho_ = float(self._rust_engine.rho)
+            self.num_seen_ += len(X)
+            return out
+        return super().fit_score(X, y)

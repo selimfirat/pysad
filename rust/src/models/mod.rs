@@ -9,16 +9,22 @@ pub mod damp;
 pub mod exact_storm;
 pub mod expose;
 pub mod half_space_trees;
+pub mod incremental_lof;
 pub mod knn_cad;
 pub mod loda;
+pub mod loop_detector;
 pub mod mad;
+pub mod midas;
+pub mod mstream;
 pub mod online_isolation_forest;
+pub mod online_ocsvm;
 pub mod pewma;
 pub mod rrcf;
 pub mod rs_hash;
 pub mod sand;
 pub mod sdostream;
 pub mod stream_km_plusplus;
+pub mod teda;
 pub mod xstream;
 
 /// Common trait implemented by all stateful streaming anomaly detectors.

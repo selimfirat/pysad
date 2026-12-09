@@ -4,6 +4,8 @@ import numpy as np
 from numpy.typing import NDArray
 from scipy.spatial.distance import cdist
 
+from pysad import _kernels
+from pysad.core._arrow import maybe_arrow_to_numpy
 from pysad.core.base_model import BaseModel
 
 # The lrd adds this fraction of the largest mean reachability distance among an instance and its
@@ -76,6 +78,17 @@ class IncrementalLOF(BaseModel):
         self.num_instances_ = 0  # the number of instances in the window
         # The slot of the next instance, which holds the oldest instance once the window is full.
         self._next = 0
+        self._rust_engine = (
+            _kernels.IncrementalLofEngine(
+                num_neighbors=int(num_neighbors),
+                window_size=int(window_size),
+            )
+            if (
+                type(self) is IncrementalLOF
+                and _kernels.should_use_rust(None, _kernels.IncrementalLofEngine)
+            )
+            else None
+        )
 
     def fit_partial(self, X: NDArray[np.float64], y: int | None = None) -> IncrementalLOF:
         """Inserts the instance into the window, deleting the oldest instance if the window is full.
@@ -87,6 +100,14 @@ class IncrementalLOF(BaseModel):
         Returns:
             object: self.
         """
+        if type(self) is IncrementalLOF and self._rust_engine is not None:
+            self._rust_engine.fit_partial(np.asarray(X, dtype=np.float64).ravel())
+            if not _kernels.is_verify_mode():
+                if self.num_instances_ < self.window_size:
+                    self.num_instances_ += 1
+                self._next = (self._next + 1) % self.window_size
+                return self
+
         k = self.num_neighbors
         if self.num_instances_ == 0:
             self.X_ = np.empty((self.window_size, len(X)))
@@ -172,12 +193,59 @@ class IncrementalLOF(BaseModel):
         Returns:
             float: The LOF of the instance. Higher scores represent more anomalous instances.
         """
+        if type(self) is IncrementalLOF and self._rust_engine is not None:
+            s_rs = float(self._rust_engine.score_partial(np.asarray(X, dtype=np.float64).ravel()))
+            if not _kernels.is_verify_mode():
+                return s_rs
+        else:
+            s_rs = None
+
         n = self.num_instances_
         if n <= self.num_neighbors:
-            return 0.0
+            s_py = 0.0
+        else:
+            dists = cdist(np.atleast_2d(X), self.X_[:n])[0]  # (n,)
+            neighbors = np.argpartition(dists, self.num_neighbors - 1)[: self.num_neighbors]
+            reach = np.maximum(self.k_dists_[neighbors], dists[neighbors])
+            s_py = float(_lof(reach.mean(keepdims=True), self.reach_dists_[neighbors][None])[0])
 
-        dists = cdist(np.atleast_2d(X), self.X_[:n])[0]  # (n,)
-        neighbors = np.argpartition(dists, self.num_neighbors - 1)[: self.num_neighbors]
-        reach = np.maximum(self.k_dists_[neighbors], dists[neighbors])
+        if s_rs is not None:
+            assert abs(s_rs - s_py) <= 1e-10, f"IncrementalLOF verify mismatch: {s_rs} vs {s_py}"
+            return s_rs
+        return s_py
 
-        return float(_lof(reach.mean(keepdims=True), self.reach_dists_[neighbors][None])[0])
+    def fit_score_partial(self, X: NDArray[np.float64], y: int | None = None) -> float:
+        if (
+            type(self) is IncrementalLOF
+            and self._rust_engine is not None
+            and not _kernels.is_verify_mode()
+        ):
+            s = float(self._rust_engine.fit_score_partial(np.asarray(X, dtype=np.float64).ravel()))
+            if self.num_instances_ < self.window_size:
+                self.num_instances_ += 1
+            self._next = (self._next + 1) % self.window_size
+            return s
+        return super().fit_score_partial(X, y)
+
+    def fit_score(self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None) -> NDArray[np.float64]:
+        X = maybe_arrow_to_numpy(X)
+        if (
+            type(self) is IncrementalLOF
+            and self._rust_engine is not None
+            and not _kernels.is_verify_mode()
+            and isinstance(X, np.ndarray)
+            and X.ndim == 2
+            and X.dtype.kind in "fiu"
+            and not np.isnan(X).any()
+        ):
+            if y is not None and len(X) != len(y):
+                raise ValueError("X and y must have the same length.")
+            n_new = len(X)
+            out = np.asarray(
+                self._rust_engine.fit_score_batch(np.asarray(X, dtype=np.float64)),
+                dtype=np.float64,
+            )
+            self.num_instances_ = min(self.window_size, self.num_instances_ + n_new)
+            self._next = (self._next + n_new) % self.window_size
+            return out
+        return super().fit_score(X, y)

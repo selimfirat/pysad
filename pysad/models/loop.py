@@ -5,6 +5,8 @@ from numpy.typing import NDArray
 from scipy.spatial.distance import cdist
 from scipy.special import erf
 
+from pysad import _kernels
+from pysad.core._arrow import maybe_arrow_to_numpy
 from pysad.core.base_model import BaseModel
 
 
@@ -38,6 +40,11 @@ class LocalOutlierProbability(BaseModel):
         plofs = np.asarray(self._prob_outlier_factor(prob_distances, prob_distances_ev))
         self.prob_distance_ev_ = prob_distances_ev.mean()
         self.norm_prob_outlier_factor_ = extent * np.sqrt((plofs**2).sum() / plofs.size)
+        self._rust_engine = (
+            _kernels.LoopEngine(self.initial_X, num_neighbors=int(num_neighbors), extent=float(extent))
+            if _kernels.should_use_rust(None, _kernels.LoopEngine)
+            else None
+        )
 
     @staticmethod
     def _prob_outlier_factor(
@@ -69,10 +76,13 @@ class LocalOutlierProbability(BaseModel):
         Returns:
             float: The anomalousness score of the input instance.
         """
-        # Adapted from LocalOutlierProbability.stream of PyNomaly 0.4.0, with the same operations so
-        # that the scores are bit-identical: one dot product per instance on its own difference
-        # array (BLAS rounds row views differently), and the neighbor distances in the order of
-        # the replace-the-largest loop, which their sum depends on.
+        if self._rust_engine is not None:
+            s_rs = float(self._rust_engine.score_partial(np.asarray(X, dtype=np.float64).ravel()))
+            if not _kernels.is_verify_mode():
+                return s_rs
+        else:
+            s_rs = None
+
         neighbor_distances = np.full(self.num_neighbors, 9e10)
         for instance in self.initial_X:
             diff = instance - X
@@ -84,13 +94,50 @@ class LocalOutlierProbability(BaseModel):
         prob_distance = self.extent * np.sqrt(ssd / self.num_neighbors)
         plof = self._prob_outlier_factor(prob_distance, self.prob_distance_ev_)
         if plof == self.norm_prob_outlier_factor_:
-            return 0.0
-        # When the reference PLOFs have no spread (e.g. identical initial instances), the
-        # normalization is zero and the score is its limit, 1 for any positive PLOF.
-        with np.errstate(divide="ignore", invalid="ignore"):
-            return float(
-                np.maximum(0.0, erf(plof / (self.norm_prob_outlier_factor_ * np.sqrt(2.0))))
+            s_py = 0.0
+        else:
+            with np.errstate(divide="ignore", invalid="ignore"):
+                s_py = float(
+                    np.maximum(0.0, erf(plof / (self.norm_prob_outlier_factor_ * np.sqrt(2.0))))
+                )
+        if s_rs is not None:
+            assert abs(s_rs - s_py) <= 1e-10, f"LoOP verify mismatch: {s_rs} vs {s_py}"
+            return s_rs
+        return s_py
+
+    def score(self, X: NDArray[np.float64]) -> NDArray[np.float64]:
+        X = maybe_arrow_to_numpy(X)
+        if (
+            self._rust_engine is not None
+            and not _kernels.is_verify_mode()
+            and isinstance(X, np.ndarray)
+            and X.ndim == 2
+            and X.dtype.kind in "fiu"
+            and not np.isnan(X).any()
+        ):
+            return np.asarray(
+                self._rust_engine.score_batch(np.asarray(X, dtype=np.float64)),
+                dtype=np.float64,
             )
+        return super().score(X)
+
+    def fit_score(self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None) -> NDArray[np.float64]:
+        X = maybe_arrow_to_numpy(X)
+        if y is not None and len(X) != len(y):
+            raise ValueError("X and y must have the same length.")
+        if (
+            self._rust_engine is not None
+            and not _kernels.is_verify_mode()
+            and isinstance(X, np.ndarray)
+            and X.ndim == 2
+            and X.dtype.kind in "fiu"
+            and not np.isnan(X).any()
+        ):
+            return np.asarray(
+                self._rust_engine.fit_score_batch(np.asarray(X, dtype=np.float64)),
+                dtype=np.float64,
+            )
+        return super().fit_score(X, y)
 
 
 # The fit and score code above is adapted from PyNomaly 0.4.0 and rewritten in vectorized

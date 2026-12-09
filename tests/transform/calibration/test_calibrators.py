@@ -155,3 +155,56 @@ def test_spot_fits_peaks_that_are_almost_zero():
         calibrator.fit_partial(score)
 
     assert 0.0 <= calibrator.transform_partial(0.0) <= 1.0
+
+
+def test_conformal_calibrators_non_1d_batches_match_1d():
+    import numpy as np
+
+    from pysad.transform.probability_calibration import (
+        ConformalProbabilityCalibrator,
+        ConformalTSFMCalibrator,
+        GroupConditionalConformalCalibrator,
+    )
+
+    train = np.array([0.1, 0.4, 0.2, 0.9, 0.5, 0.7], dtype=np.float64)
+    probes = np.array([0.0, 0.3, 0.6, 1.0], dtype=np.float64)
+    for cls, kwargs in [
+        (ConformalProbabilityCalibrator, {"window_size": 4}),
+        (ConformalTSFMCalibrator, {"alpha": 0.1, "gamma": 0.05, "window_size": 4}),
+        (GroupConditionalConformalCalibrator, {"window_size": 4}),
+    ]:
+        unfitted = cls(**kwargs)
+        np.testing.assert_array_equal(unfitted.transform(probes), np.zeros(len(probes)))
+        np.testing.assert_array_equal(
+            unfitted.transform(probes.reshape(-1, 1)), np.zeros(len(probes))
+        )
+
+        cal_1d = cls(**kwargs).fit(train)
+        cal_2d = cls(**kwargs).fit(train.reshape(-1, 1))
+        expected = cal_1d.transform(probes)
+        np.testing.assert_allclose(cal_2d.transform(probes), expected)
+        np.testing.assert_allclose(cal_1d.transform(probes.reshape(-1, 1)), expected)
+
+
+def test_conformal_tsfm_invalid_parameters_and_threshold():
+    import numpy as np
+    import pytest
+
+    from pysad.transform.probability_calibration import ConformalTSFMCalibrator
+
+    for kwargs, match in [
+        ({"alpha": 0.0, "gamma": 0.05}, "alpha"),
+        ({"alpha": 1.0, "gamma": 0.05}, "alpha"),
+        ({"alpha": 0.1, "gamma": 0.0}, "gamma"),
+        ({"alpha": 0.1, "gamma": -0.1}, "gamma"),
+        ({"alpha": 0.1, "gamma": 0.05, "method": "other"}, "method"),
+        ({"alpha": 0.1, "gamma": 0.05, "momentum_bw": 0.0}, "momentum_bw"),
+        ({"alpha": 0.1, "gamma": 0.05, "momentum_bw": 1.0}, "momentum_bw"),
+    ]:
+        with pytest.raises(ValueError, match=match):
+            ConformalTSFMCalibrator(**kwargs)
+
+    calibrator = ConformalTSFMCalibrator(alpha=0.2, gamma=0.05, window_size=5)
+    assert calibrator.threshold_ == 0.0
+    calibrator.fit(np.array([1.0, 2.0, 3.0, 4.0, 5.0], dtype=np.float64))
+    assert 1.0 <= calibrator.threshold_ <= 5.0

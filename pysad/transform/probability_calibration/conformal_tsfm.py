@@ -1,14 +1,18 @@
 from __future__ import annotations
 
 import math
-from bisect import bisect_left, insort
-from typing import Any, ClassVar, Literal
+from bisect import bisect_left
+from typing import Any, ClassVar, Literal, cast
 
 import numpy as np
 from numpy.typing import NDArray
 
 from pysad.core.base_postprocessor import BasePostprocessor
-from pysad.transform.probability_calibration.conformal_prediction import _transform_conformal_1d
+from pysad.transform.probability_calibration.conformal_prediction import (
+    _push_sorted_window,
+    _transform_conformal_batch,
+    _transform_conformal_partial,
+)
 from pysad.utils.window import Window
 
 
@@ -167,14 +171,7 @@ class ConformalTSFMCalibrator(BasePostprocessor):
         qhat = self._compute_qhat()
         err_t = self._miscoverage(score, qhat)
         self._update_alpha(err_t)
-
-        if len(self.window) == self.window_size:
-            oldest = self.window._buffer.oldest()
-            if oldest is not None and not math.isnan(oldest):
-                del self._sorted[bisect_left(self._sorted, oldest)]
-        self.window.update(score)
-        if not math.isnan(score):
-            insort(self._sorted, score)
+        _push_sorted_window(self.window, self._sorted, score)
 
         return self
 
@@ -190,11 +187,7 @@ class ConformalTSFMCalibrator(BasePostprocessor):
         Returns:
             float: Fraction of window scores below the input score, or ``0.0`` if the window is empty.
         """
-        n = len(self.window)
-        s = self._validate_score(score)
-        if n == 0 or math.isnan(s):
-            return 0.0
-        return bisect_left(self._sorted, float(s)) / n
+        return _transform_conformal_partial(score, len(self.window), self._sorted)
 
     def fit_transform_partial(self, score: float) -> float:
         """Transform the score with the state before the score, then fit the score.
@@ -214,40 +207,29 @@ class ConformalTSFMCalibrator(BasePostprocessor):
 
     def transform(self, scores: NDArray[Any]) -> NDArray[Any]:
         """Transforms a batch of scores against the frozen calibration window and alpha_t."""
-        arr = np.asarray(scores, dtype=np.float64)
-        if arr.ndim != 1:
-            return super().transform(scores)
-        return _transform_conformal_1d(arr, len(self.window), self._sorted)
+        return _transform_conformal_batch(self, scores, len(self.window), self._sorted)
 
     def _fit_transform_1d(self, scores: NDArray[Any]) -> NDArray[np.float64]:
         m = len(scores)
         out = np.empty(m, dtype=np.float64)
         if m == 0:
             return out
-        buf = self.window._buffer
+        window = self.window
         sorted_vals = self._sorted
-        w_size = self.window_size
         _bisect_left = bisect_left
-        _insort = insort
-        _isnan = math.isnan
         _miscoverage = self._miscoverage
         _update_alpha = self._update_alpha
-        for i, s in enumerate(scores.tolist()):
+        vals = cast(list[float], scores.astype(np.float64, copy=False).tolist())
+        for i, s in enumerate(vals):
             # Transform with the current state (before adding s).
-            n_curr = len(buf)
+            n_curr = len(window)
             out[i] = 0.0 if n_curr == 0 else _bisect_left(sorted_vals, s) / n_curr
 
             # Fit: compute qhat from the current window, update alpha, then add s.
             qhat = self._compute_qhat()
             err_t = _miscoverage(s, qhat)
             _update_alpha(err_t)
-
-            if len(buf) == w_size:
-                oldest = buf.oldest()
-                if oldest is not None and not _isnan(oldest):
-                    del sorted_vals[_bisect_left(sorted_vals, oldest)]
-            buf.append(s)
-            _insort(sorted_vals, s)
+            _push_sorted_window(window, sorted_vals, s)
         return out
 
     def fit_transform(self, scores: NDArray[Any]) -> NDArray[Any]:

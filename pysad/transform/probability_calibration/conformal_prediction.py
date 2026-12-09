@@ -11,12 +11,44 @@ from pysad.core.base_postprocessor import BasePostprocessor
 from pysad.utils.window import Window
 
 
-def _transform_conformal_1d(
-    arr: NDArray[np.float64],
+def _push_sorted_window(
+    window: Window,
+    sorted_vals: list[float],
+    score: float,
+) -> None:
+    """Append ``score`` to ``window`` and update ``sorted_vals`` for finite values."""
+    buf = window._buffer
+    if len(buf) == window.window_size:
+        oldest = buf.oldest()
+        if oldest is not None and not math.isnan(oldest):
+            del sorted_vals[bisect_left(sorted_vals, oldest)]
+    buf.append(score)
+    if not math.isnan(score):
+        insort(sorted_vals, score)
+
+
+def _transform_conformal_partial(
+    score: float,
     n: int,
     sorted_vals: list[float],
-) -> NDArray[np.float64]:
-    """Calibrate a 1-D score array against ``sorted_vals``, mapping NaN to 0."""
+) -> float:
+    """Calibrate one score against ``sorted_vals``, mapping an empty window or NaN to 0.0."""
+    s = BasePostprocessor._validate_score(score)
+    if n == 0 or math.isnan(s):
+        return 0.0
+    return bisect_left(sorted_vals, s) / n
+
+
+def _transform_conformal_batch(
+    calibrator: BasePostprocessor,
+    scores: NDArray[Any],
+    n: int,
+    sorted_vals: list[float],
+) -> NDArray[Any]:
+    """Calibrate a score batch against ``sorted_vals``, mapping NaN to 0.0."""
+    arr = np.asarray(scores, dtype=np.float64)
+    if arr.ndim != 1:
+        return BasePostprocessor.transform(calibrator, scores)
     if len(arr) == 0 or n == 0 or not sorted_vals:
         return np.zeros(len(arr), dtype=np.float64)
     sorted_arr = np.asarray(sorted_vals, dtype=np.float64)
@@ -31,21 +63,19 @@ def _transform_conformal_1d(
 
 def _conformal_fit_transform_1d(
     vals: list[float],
-    buf: Any,
+    window: Window,
     sorted_vals: list[float],
-    w_size: int,
 ) -> NDArray[np.float64]:
     """Fits and calibrates a 1-D score batch against a sorted window in O(N log W).
 
     Each score is inserted into the sorted window, evicting the oldest window score first when
     the window is full, and the output is the rank of the score within the window divided by the
-    current window length. ``buf`` and ``sorted_vals`` are mutated in place.
+    current window length. ``window`` and ``sorted_vals`` are mutated in place.
 
     Args:
         vals: The scores to calibrate, in stream order.
-        buf: The bounded window buffer holding the current window scores.
+        window: The bounded window holding the current window scores.
         sorted_vals: The window scores kept sorted, mutated by this call.
-        w_size: The window capacity.
 
     Returns:
         np.float64 array of shape (len(vals),): The calibrated scores.
@@ -55,16 +85,9 @@ def _conformal_fit_transform_1d(
     if m == 0:
         return out
     _bisect_left = bisect_left
-    _insort = insort
-    _isnan = math.isnan
     for i, s in enumerate(vals):
-        if len(buf) == w_size:
-            oldest = buf.oldest()
-            if oldest is not None and not _isnan(oldest):
-                del sorted_vals[_bisect_left(sorted_vals, oldest)]
-        buf.append(s)
-        _insort(sorted_vals, s)
-        out[i] = _bisect_left(sorted_vals, s) / len(buf)
+        _push_sorted_window(window, sorted_vals, s)
+        out[i] = _bisect_left(sorted_vals, s) / len(window)
     return out
 
 
@@ -107,16 +130,7 @@ class ConformalProbabilityCalibrator(BasePostprocessor):
         Returns:
             object: self.
         """
-        score = self._validate_score(score)
-        if len(self.window) == self.window_size:
-            oldest = self.window._buffer.oldest()
-            if oldest is not None and not math.isnan(oldest):
-                del self._sorted[bisect_left(self._sorted, oldest)]
-        self.window.update(float(score))
-        s = float(score)
-        if not math.isnan(s):
-            insort(self._sorted, s)
-
+        _push_sorted_window(self.window, self._sorted, self._validate_score(score))
         return self
 
     def transform_partial(self, score: float) -> float:
@@ -128,11 +142,7 @@ class ConformalProbabilityCalibrator(BasePostprocessor):
         Returns:
             float: One minus the conformal p-value of the score, or 0.0 before the first fit.
         """
-        n = len(self.window)
-        s = self._validate_score(score)
-        if n == 0 or math.isnan(s):
-            return 0.0
-        return bisect_left(self._sorted, float(s)) / n
+        return _transform_conformal_partial(score, len(self.window), self._sorted)
 
     def fit(self, scores: NDArray[Any]) -> ConformalProbabilityCalibrator:
         """Fits all scores in stream order, keeping the last ``window_size`` scores."""
@@ -156,16 +166,11 @@ class ConformalProbabilityCalibrator(BasePostprocessor):
 
     def transform(self, scores: NDArray[Any]) -> NDArray[Any]:
         """Transforms a batch of scores against the frozen calibration window."""
-        arr = np.asarray(scores, dtype=np.float64)
-        if arr.ndim != 1:
-            return super().transform(scores)
-        return _transform_conformal_1d(arr, len(self.window), self._sorted)
+        return _transform_conformal_batch(self, scores, len(self.window), self._sorted)
 
     def fit_transform(self, scores: NDArray[Any]) -> NDArray[Any]:
         """Fits and calibrates a 1-D score batch in ``O(N log W)`` time."""
         if isinstance(scores, np.ndarray) and scores.ndim == 1 and not np.isnan(scores).any():
             vals = cast(list[float], scores.astype(np.float64, copy=False).tolist())
-            return _conformal_fit_transform_1d(
-                vals, self.window._buffer, self._sorted, self.window_size
-            )
+            return _conformal_fit_transform_1d(vals, self.window, self._sorted)
         return super().fit_transform(scores)

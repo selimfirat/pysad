@@ -120,3 +120,80 @@ def test_shingle_batch_methods_match_partial_loops(shingle_size, shape, warm):
         t_frozen_b.transform_partial(probe),
         t_frozen_p.transform_partial(probe),
     )
+
+
+def _as_list(X):
+    return [row for row in X]
+
+
+def _as_generator(X):
+    return (row for row in X)
+
+
+@pytest.mark.parametrize("to_iterable", [_as_list, _as_generator], ids=["list", "generator"])
+def test_iterable_fit_matches_ndarray_fit(to_iterable):
+    rng = np.random.default_rng(7)
+    X = rng.normal(size=(6, 3))
+    probe = rng.normal(size=(5, 3))
+
+    expected = ShingleTransformer(3).fit(X).transform(probe)
+    actual = ShingleTransformer(3).fit(to_iterable(X)).transform(probe)
+
+    np.testing.assert_array_equal(actual, expected)
+
+
+@pytest.mark.parametrize("to_iterable", [_as_list, _as_generator], ids=["list", "generator"])
+def test_iterable_transform_matches_ndarray_transform(to_iterable):
+    rng = np.random.default_rng(8)
+    warm = rng.normal(size=(4, 3))
+    X = rng.normal(size=(6, 3))
+
+    expected = ShingleTransformer(3).fit(warm).transform(X)
+    actual = ShingleTransformer(3).fit(warm).transform(to_iterable(X))
+
+    assert actual.shape == expected.shape
+    assert actual.dtype == expected.dtype == np.float64
+    np.testing.assert_array_equal(actual, expected)
+
+
+@pytest.mark.parametrize("to_iterable", [_as_list, _as_generator], ids=["list", "generator"])
+def test_iterable_fit_transform_matches_ndarray_fit_transform(to_iterable):
+    rng = np.random.default_rng(9)
+    X = rng.normal(size=(6, 3))
+
+    expected = ShingleTransformer(3).fit_transform(X)
+    actual = ShingleTransformer(3).fit_transform(to_iterable(X))
+
+    np.testing.assert_array_equal(actual, expected)
+
+
+@pytest.mark.parametrize("method", ["transform", "fit_transform"])
+@pytest.mark.parametrize(("shingle_size", "num_features"), [(1, 3), (2, 3), (4, 2)])
+def test_an_empty_batch_returns_an_empty_float64_batch(method, shingle_size, num_features):
+    out = getattr(ShingleTransformer(shingle_size), method)(np.empty((0, num_features)))
+
+    assert out.shape == (0, shingle_size * num_features)
+    assert out.dtype == np.float64
+
+
+@pytest.mark.parametrize("method", ["fit", "transform", "fit_transform"])
+def test_a_zero_feature_batch_raises(method):
+    with pytest.raises(ValueError, match="1-D"):
+        getattr(ShingleTransformer(2), method)(np.empty((3, 0)))
+
+
+@pytest.mark.parametrize("method", ["fit", "transform", "fit_transform"])
+@pytest.mark.parametrize("bad", [np.nan, np.inf, -np.inf], ids=["nan", "inf", "neg_inf"])
+def test_a_non_finite_batch_raises(method, bad):
+    X = np.array([[1.0, 2.0], [bad, 3.0]])
+
+    with pytest.raises(ValueError, match="non-finite"):
+        getattr(ShingleTransformer(2), method)(X)
+
+
+@pytest.mark.parametrize("method", ["fit", "transform", "fit_transform"])
+def test_a_batch_with_other_features_after_fit_partial_raises(method):
+    transformer = ShingleTransformer(2).fit_partial(np.array([1.0, 2.0]))
+
+    with pytest.raises(ValueError, match="features"):
+        getattr(transformer, method)(np.ones((2, 3)))

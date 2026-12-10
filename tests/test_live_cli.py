@@ -43,6 +43,40 @@ def test_main_list_detectors_prints_detector_names(capsys) -> None:
     assert "HalfSpaceTrees" in detector_names
 
 
+def test_main_list_detectors_includes_all_models_exports(capsys) -> None:
+    import pysad.models
+
+    assert main(["--list-detectors"]) == 0
+    detector_names = capsys.readouterr().out.splitlines()
+    expected = [
+        name
+        for name in pysad.models.__all__
+        if getattr(getattr(pysad.models, name, None), "_is_detector", True)
+    ]
+    assert detector_names == expected
+
+
+def test_detector_help_points_to_list_detectors() -> None:
+    parser = build_parser()
+    detector_action = next(
+        action for action in parser._actions if "--detector" in action.option_strings
+    )
+    help_text = detector_action.help or ""
+    assert "pysad-live --list-detectors" in help_text
+    for old_name in (
+        "half_space_trees",
+        "rs_hash",
+        "local_outlier_probability",
+        "robust_random_cut_forest",
+        "knncad",
+        "smart_sifter",
+        "seasonal_hybrid_esd",
+        "xstream",
+        "median_absolute_deviation",
+    ):
+        assert old_name not in help_text
+
+
 def test_main_list_calibrators_prints_calibrator_names(capsys) -> None:
     assert main(["--list-calibrators"]) == 0
 

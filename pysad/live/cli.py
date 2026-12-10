@@ -153,9 +153,8 @@ Examples:
         type=str,
         default="loda",
         help=(
-            "Detector: loda, half_space_trees, rs_hash, local_outlier_probability, "
-            "robust_random_cut_forest, knncad, smart_sifter, seasonal_hybrid_esd, "
-            "xstream, median_absolute_deviation (default: loda)"
+            "Detector class name or snake_case alias; "
+            "run pysad-live --list-detectors for the full list (default: loda)"
         ),
     )
     detector_group.add_argument(

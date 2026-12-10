@@ -43,6 +43,14 @@ def test_main_list_detectors_prints_detector_names(capsys) -> None:
     assert "HalfSpaceTrees" in detector_names
 
 
+def test_detector_help_lists_every_discovered_detector() -> None:
+    help_text = build_parser().format_help()
+
+    for detector_name in available_detectors():
+        assert detector_name in help_text
+    assert "pysad-live --list-detectors" in help_text
+
+
 def test_main_list_calibrators_prints_calibrator_names(capsys) -> None:
     assert main(["--list-calibrators"]) == 0
 

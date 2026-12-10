@@ -3,12 +3,15 @@ from __future__ import annotations
 import numbers
 from collections import deque
 from collections.abc import Callable
+from itertools import chain
 from typing import Any
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from pysad.core.base_transformer import BaseTransformer
+
+_MISSING = object()
 
 
 class ShingleTransformer(BaseTransformer):
@@ -26,6 +29,15 @@ class ShingleTransformer(BaseTransformer):
     Raises:
         TypeError: If ``shingle_size`` is not an int.
         ValueError: If ``shingle_size`` is less than 1.
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.transform.preprocessing import ShingleTransformer
+        >>> shingle = ShingleTransformer(shingle_size=2)
+        >>> shingle.fit_transform_partial(np.array([1.0, 2.0])).tolist()
+        [1.0, 2.0, 1.0, 2.0]
+        >>> shingle.transform_partial(np.array([3.0, 4.0])).tolist()
+        [1.0, 2.0, 3.0, 4.0]
     """
 
     shingle_size: int
@@ -204,6 +216,20 @@ class ShingleTransformer(BaseTransformer):
         self, X: NDArray[Any], transform_partial: Callable[[NDArray[Any]], NDArray[Any]]
     ) -> NDArray[Any]:
         # The width of a shingle depends on the number of features of the input.
-        X = np.asarray(X)
-        self.output_dims = self.shingle_size * (1 if X.ndim == 1 else X.shape[1])
-        return super()._transform_all(X, transform_partial)
+        if isinstance(X, np.ndarray):
+            width = 1 if X.ndim < 2 else X.shape[1]
+            self.output_dims = self.shingle_size * width
+            return super()._transform_all(X, transform_partial)
+
+        # An iterable without a shape, such as a generator, is consumed once.
+        # Peek at the first point to learn the feature count, then hand the
+        # whole stream back to the base class.
+        iterator = iter(X)
+        first = next(iterator, _MISSING)
+        if first is _MISSING:
+            self.output_dims = self.shingle_size
+            return np.empty((0, self.shingle_size), dtype=np.float64)
+        first_point = np.asarray(first)
+        width = 1 if first_point.ndim == 0 else first_point.shape[0]
+        self.output_dims = self.shingle_size * width
+        return super()._transform_all(chain((first,), iterator), transform_partial)

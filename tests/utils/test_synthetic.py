@@ -68,6 +68,58 @@ def test_generate_stream_too_many_anomalies():
         generate_stream(num_instances=100, random_state=0)
 
 
+@pytest.mark.parametrize("burst_length", [0, -1, -20])
+def test_generate_stream_invalid_burst_length(burst_length):
+    from pysad.utils import generate_stream
+
+    with pytest.raises(ValueError, match="burst_length"):
+        generate_stream(num_instances=500, num_bursts=1, burst_length=burst_length, random_state=0)
+
+
+@pytest.mark.parametrize("drift_length", [0, -1, -20])
+def test_generate_stream_invalid_drift_length(drift_length):
+    from pysad.utils import generate_stream
+
+    with pytest.raises(ValueError, match="drift_length"):
+        generate_stream(num_instances=500, num_drifts=1, drift_length=drift_length, random_state=0)
+
+
+@pytest.mark.parametrize("burst_length", [0, -1])
+def test_generate_stream_burst_length_ignored_without_bursts(burst_length):
+    from pysad.utils import generate_stream
+
+    X, y = generate_stream(
+        num_instances=500,
+        num_points=0,
+        num_bursts=0,
+        burst_length=burst_length,
+        num_drifts=1,
+        drift_length=40,
+        random_state=0,
+    )
+
+    assert X.shape == (500, 2)
+    assert y.sum() == 40
+
+
+@pytest.mark.parametrize("drift_length", [0, -1])
+def test_generate_stream_drift_length_ignored_without_drifts(drift_length):
+    from pysad.utils import generate_stream
+
+    X, y = generate_stream(
+        num_instances=500,
+        num_points=0,
+        num_bursts=2,
+        burst_length=10,
+        num_drifts=0,
+        drift_length=drift_length,
+        random_state=0,
+    )
+
+    assert X.shape == (500, 2)
+    assert y.sum() == 20
+
+
 def test_generate_stream_burst_constant_offset():
     from pysad.utils import generate_stream
 

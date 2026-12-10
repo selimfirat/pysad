@@ -16,6 +16,17 @@ class AbsStatistic(BaseStatistic):
     Args:
         statistic_cls (class): The class of the statistic to be instantiated.
         **kwargs (Keyword arguments): The keyword arguments that are passed to ``statistic_cls``.
+
+    Examples:
+        >>> from pysad.statistics import AbsStatistic, SumMeter
+        >>> meter = AbsStatistic(SumMeter)
+        >>> for value in [-3.0, -5.0]:
+        ...     _ = meter.update(value)
+        >>> meter.get()
+        8.0
+        >>> _ = meter.remove(-5.0)
+        >>> meter.get()
+        3.0
     """
 
     def __init__(self, statistic_cls: type[BaseStatistic], **kwargs: Any) -> None:
@@ -106,6 +117,17 @@ class AverageMeter(_SumCountMeter):
     Attributes:
         sum (float): The sum of the values.
         num_items (int): The number of values.
+
+    Examples:
+        >>> from pysad.statistics import AverageMeter
+        >>> meter = AverageMeter()
+        >>> for value in [2.0, 4.0, 6.0]:
+        ...     _ = meter.update(value)
+        >>> meter.get()
+        4.0
+        >>> _ = meter.remove(2.0)
+        >>> meter.get()
+        5.0
     """
 
     def get(self) -> float:
@@ -122,6 +144,17 @@ class CountMeter(RemovableStatistic):
 
     Attributes:
         count (int): The number of items that are used to update the statistic.
+
+    Examples:
+        >>> from pysad.statistics import CountMeter
+        >>> meter = CountMeter()
+        >>> for value in [2.0, 4.0, 6.0]:
+        ...     _ = meter.update(value)
+        >>> meter.get()
+        3
+        >>> _ = meter.remove(2.0)
+        >>> meter.get()
+        2
     """
 
     def __init__(self) -> None:
@@ -213,6 +246,17 @@ class MaxMeter(_ExtremumMeter):
             Stays empty when ``keep_values`` is ``False``.
         candidates (collections.deque[float]): The values that can still become the maximum when older values are removed, oldest first. They are in non-increasing order.
             Stays empty when ``keep_values`` is ``False``.
+
+    Examples:
+        >>> from pysad.statistics import MaxMeter
+        >>> meter = MaxMeter(keep_values=True)
+        >>> for value in [2.0, 6.0, 4.0]:
+        ...     _ = meter.update(value)
+        >>> meter.get()
+        6.0
+        >>> _ = meter.remove(6.0)
+        >>> meter.get()
+        4.0
     """
 
     def __init__(self, keep_values: bool = False) -> None:
@@ -279,6 +323,17 @@ class MinMeter(_ExtremumMeter):
             Stays empty when ``keep_values`` is ``False``.
         candidates (collections.deque[float]): The values that can still become the minimum when older values are removed, oldest first. They are in non-decreasing order.
             Stays empty when ``keep_values`` is ``False``.
+
+    Examples:
+        >>> from pysad.statistics import MinMeter
+        >>> meter = MinMeter(keep_values=True)
+        >>> for value in [2.0, 6.0, 4.0]:
+        ...     _ = meter.update(value)
+        >>> meter.get()
+        2.0
+        >>> _ = meter.remove(2.0)
+        >>> meter.get()
+        4.0
     """
 
     def __init__(self, keep_values: bool = False) -> None:
@@ -336,6 +391,18 @@ class SumMeter(_SumCountMeter):
     Attributes:
         sum (float): The summation of values.
         num_items (int): The number of items that are used to update the statistic.
+
+
+    Examples:
+        >>> from pysad.statistics import SumMeter
+        >>> meter = SumMeter()
+        >>> for value in [2.0, 4.0, 6.0]:
+        ...     _ = meter.update(value)
+        >>> meter.get()
+        12.0
+        >>> _ = meter.remove(2.0)
+        >>> meter.get()
+        10.0
     """
 
     def get(self) -> float:
@@ -353,6 +420,17 @@ class SumSquaresMeter(RemovableStatistic):
     Attributes:
         sum_squares (float): The sum of squares of values.
         num_items (int): The number of items that are used to update the statistic.
+
+    Examples:
+        >>> from pysad.statistics import SumSquaresMeter
+        >>> meter = SumSquaresMeter()
+        >>> for value in [2.0, 4.0, 6.0]:
+        ...     _ = meter.update(value)
+        >>> meter.get()
+        56.0
+        >>> _ = meter.remove(2.0)
+        >>> meter.get()
+        52.0
     """
 
     def __init__(self) -> None:
@@ -403,6 +481,17 @@ class VarianceMeter(RemovableStatistic):
         count (int): The number of values.
         mean (float): The mean of the values.
         m2 (float): The sum of squared deviations of the values from their mean.
+
+    Examples:
+        >>> from pysad.statistics import VarianceMeter
+        >>> meter = VarianceMeter()
+        >>> for value in [1.0, 3.0, 2.0]:
+        ...     _ = meter.update(value)
+        >>> round(meter.get(), 4)
+        0.6667
+        >>> _ = meter.remove(2.0)
+        >>> meter.get()
+        1.0
     """
 
     def __init__(self) -> None:

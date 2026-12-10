@@ -39,8 +39,17 @@ def generate_stream(
         tuple[NDArray[np.float64], NDArray[np.int64]]: The instances, a np.float64 array of shape (num_instances, num_features), and the labels, an int array of shape (num_instances,) with 1 for an anomaly and 0 for a normal instance.
 
     Raises:
+        ValueError: If `num_bursts` > 0 and `burst_length` < 1, or if `num_drifts` > 0 and `drift_length` < 1.
         ValueError: If the anomalies do not fit into the stream after its first tenth.
     """
+    if num_bursts > 0 and burst_length < 1:
+        raise ValueError(
+            f"burst_length must be at least 1 when num_bursts > 0, got burst_length={burst_length}."
+        )
+    if num_drifts > 0 and drift_length < 1:
+        raise ValueError(
+            f"drift_length must be at least 1 when num_drifts > 0, got drift_length={drift_length}."
+        )
     rng = check_random_state(random_state)
     X = rng.standard_normal((num_instances, num_features))
     y = np.zeros(num_instances, dtype=int)

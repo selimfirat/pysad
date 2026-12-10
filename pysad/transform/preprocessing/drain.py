@@ -92,6 +92,16 @@ class DrainLogParser(BaseTransformer):
         TypeError: If ``depth`` or ``max_child`` is not an int, or ``st`` is not a real number.
         ValueError: If ``depth`` is less than 2, ``max_child`` is less than 1, or ``st`` is outside
             [0, 1].
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.transform.preprocessing import DrainLogParser
+        >>> parser = DrainLogParser()
+        >>> _ = parser.fit_partial("error user 42 login failed")
+        >>> parser.fit_transform_partial("error user 99 login failed")
+        array([1.])
+        >>> parser.transform_partial("info disk 3 clean")
+        array([-1.])
     """
 
     depth: int

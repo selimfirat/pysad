@@ -68,7 +68,7 @@ HIGHLIGHT_LABELS: dict[tuple[str, str], LabelSpec] = {
     ("pysad", "SDOstream"): LabelSpec("SDOstream", 10, -10, "start"),
     ("pysad", "LocalOutlierProbability"): LabelSpec("LoOP", -10, -8, "end"),
     ("pysad", "RSHash"): LabelSpec("RSHash", 6, -28, "start"),
-    ("pysad", "IForestASD"): LabelSpec("IForestASD", -10, -10, "end"),
+    ("pysad", "IForestASD"): LabelSpec("IForestASD", 0, -22, "middle"),
     ("pysad", "ExactStorm"): LabelSpec("ExactStorm", 14, -22, "start"),
     ("pysad", "HalfSpaceTrees"): LabelSpec("HalfSpaceTrees", 20, -6, "start"),
     ("pysad", "LODA"): LabelSpec("LODA", 14, 12, "start"),
@@ -90,9 +90,10 @@ HIGHLIGHT_LABELS: dict[tuple[str, str], LabelSpec] = {
     ("capymoa", "capymoa.anomaly.Loda"): LabelSpec("CapyMOA LODA", -10, 26, "end"),
     ("capymoa", "capymoa.anomaly.RSHash"): LabelSpec("CapyMOA RSHash", 10, 4, "start"),
     ("capymoa", "capymoa.anomaly.HalfSpaceTrees"): LabelSpec("CapyMOA HST", -10, -10, "end"),
-    ("pyod", "pyod.models.iforest.IForest"): LabelSpec("PyOD IForest", -10, -10, "end"),
+    ("pyod", "pyod.models.iforest.IForest"): LabelSpec("PyOD IForest", -10, -22, "end"),
+    ("pyod", "pyod.models.loda.LODA"): LabelSpec("PyOD LODA", 10, -22, "start"),
     ("pyod", "pyod.models.knn.KNN"): LabelSpec("PyOD KNN", -14, -26, "end"),
-    ("pyod", "pyod.models.hbos.HBOS"): LabelSpec("PyOD HBOS", 12, 18, "start"),
+    ("pyod", "pyod.models.hbos.HBOS"): LabelSpec("PyOD HBOS", -12, 18, "end"),
     ("pyod", "pyod.models.lof.LOF"): LabelSpec("PyOD LOF", 20, 6, "start"),
 }
 

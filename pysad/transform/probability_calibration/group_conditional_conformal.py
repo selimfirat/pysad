@@ -1,9 +1,7 @@
 from __future__ import annotations
 
-import math
-from bisect import bisect_left, insort
 from collections import OrderedDict
-from typing import Any, ClassVar, Literal
+from typing import Any, ClassVar, Literal, cast
 
 import numpy as np
 from numpy.typing import NDArray
@@ -11,7 +9,9 @@ from numpy.typing import NDArray
 from pysad.core.base_postprocessor import BasePostprocessor
 from pysad.transform.probability_calibration.conformal_prediction import (
     _conformal_fit_transform_1d,
-    _transform_conformal_1d,
+    _push_sorted_window,
+    _transform_conformal_batch,
+    _transform_conformal_partial,
 )
 from pysad.utils.window import Window
 
@@ -107,14 +107,7 @@ class GroupConditionalConformalCalibrator(BasePostprocessor):
         """
         score = self._validate_score(score)
         window, sorted_vals = self._get_or_create(regime)
-
-        if len(window) == self.window_size:
-            oldest = window._buffer.oldest()
-            if oldest is not None and not math.isnan(oldest):
-                del sorted_vals[bisect_left(sorted_vals, oldest)]
-        window.update(score)
-        if not math.isnan(score):
-            insort(sorted_vals, score)
+        _push_sorted_window(window, sorted_vals, score)
 
         return self
 
@@ -148,17 +141,11 @@ class GroupConditionalConformalCalibrator(BasePostprocessor):
             float: Fraction of the regime's window scores below the score, or ``0.0`` if the regime
                 has no scores yet or the score is missing.
         """
-        s = self._validate_score(score)
-        if math.isnan(s):
-            return 0.0
         entry = self._regimes.get(regime)
         if entry is None:
-            return 0.0
+            return _transform_conformal_partial(score, 0, [])
         window, sorted_vals = entry
-        n = len(window)
-        if n == 0 or not sorted_vals:
-            return 0.0
-        return bisect_left(sorted_vals, float(s)) / n
+        return _transform_conformal_partial(score, len(window), sorted_vals)
 
     def transform(self, scores: NDArray[Any]) -> NDArray[Any]:
         """Transforms a batch of scores against the frozen default-regime window.
@@ -172,14 +159,11 @@ class GroupConditionalConformalCalibrator(BasePostprocessor):
         Returns:
             np.float64 array of shape (num_instances,): Calibrated scores.
         """
-        arr = np.asarray(scores, dtype=np.float64)
-        if arr.ndim != 1:
-            return super().transform(scores)
         entry = self._regimes.get(None)
         if entry is None:
-            return np.zeros(len(arr), dtype=np.float64)
+            return _transform_conformal_batch(self, scores, 0, [])
         window, sorted_vals = entry
-        return _transform_conformal_1d(arr, len(window), sorted_vals)
+        return _transform_conformal_batch(self, scores, len(window), sorted_vals)
 
     def fit_transform(self, scores: NDArray[Any]) -> NDArray[Any]:
         """Fits and calibrates a 1-D score batch in ``O(N log W)`` time for the default regime.
@@ -195,8 +179,6 @@ class GroupConditionalConformalCalibrator(BasePostprocessor):
         """
         if isinstance(scores, np.ndarray) and scores.ndim == 1 and not np.isnan(scores).any():
             window, sorted_vals = self._get_or_create(None)
-            buf = window._buffer
-            w_size = self.window_size
-            vals = scores.tolist()
-            return _conformal_fit_transform_1d(vals, buf, sorted_vals, w_size)
+            vals = cast(list[float], scores.astype(np.float64, copy=False).tolist())
+            return _conformal_fit_transform_1d(vals, window, sorted_vals)
         return super().fit_transform(scores)

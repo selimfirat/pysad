@@ -50,6 +50,17 @@ class OneShotSTL(BaseTransformer):
 
     Raises:
         ValueError: If ``period`` is less than 2 or ``num_init_periods`` is less than 3.
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.transform.preprocessing import OneShotSTL
+        >>> rng = np.random.default_rng(0)
+        >>> series = 50.0 + 10.0 * np.sin(2 * np.pi * np.arange(60) / 6) + rng.normal(0.0, 0.1, 60)
+        >>> residuals = OneShotSTL(period=6).fit_transform(series[:, None]).ravel()
+        >>> bool(np.all(residuals[:24] == 0.0))
+        True
+        >>> round(float(np.abs(residuals[24:]).max()), 1)
+        0.1
     """
 
     def __init__(

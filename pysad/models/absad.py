@@ -7,7 +7,7 @@ from scipy.spatial.distance import cdist
 from scipy.special import ndtr
 from scipy.stats import gaussian_kde
 
-from pysad.core.base_model import BaseModel
+from pysad.core.base_model import BaseModel, _has_nan
 from pysad.utils.window import RingBuffer
 
 
@@ -50,6 +50,10 @@ def _select_reference_set(
     3. Ranks candidates deterministically (higher SNN similarity, smaller distance, smaller index).
     4. Selects the top s candidates to form the reference set S.
 
+    When ``s_eff == k_eff`` every candidate is selected, so SNN ranking cannot change the
+    reference set and the function returns the k nearest neighbors directly. The downstream
+    mean and covariance are permutation-invariant, so candidate order does not matter.
+
     Args:
         W_norm (np.ndarray): Normalized window observations of shape (N, d).
         x_norm (np.ndarray): Normalized query point of shape (d,).
@@ -66,25 +70,26 @@ def _select_reference_set(
 
     dists_to_x = np.linalg.norm(W_norm - x_norm, axis=1)
     cand_indices = np.argsort(dists_to_x, kind="stable")[:k_eff]
-    cand_set = set(cand_indices)
 
-    # Compute pairwise distances between candidate points and all window points
+    # All candidates are selected, so SNN ranking cannot change the reference set.
+    if s_eff == k_eff:
+        return W_norm[cand_indices], cand_indices
+
+    # Compute pairwise distances between candidate points and all window points.
     cand_points = W_norm[cand_indices]
     pair_dists = cdist(cand_points, W_norm)
 
-    # Calculate SNN similarity for each candidate
-    candidate_ranking = []
-    for idx_in_cands, cand_idx in enumerate(cand_indices):
-        q_nn = np.argsort(pair_dists[idx_in_cands], kind="stable")[:k_eff]
-        snn_sim = len(cand_set.intersection(q_nn))
-        # Deterministic sorting key: (-snn_sim, distance to x, original index)
-        candidate_ranking.append((-snn_sim, dists_to_x[cand_idx], cand_idx))
+    # k nearest window points of each candidate, over the whole window.
+    nn_indices = np.argsort(pair_dists, axis=1, kind="stable")[:, :k_eff]
+    is_candidate = np.zeros(n_samples, dtype=bool)
+    is_candidate[cand_indices] = True
+    snn_sims = is_candidate[nn_indices].sum(axis=1)
 
-    candidate_ranking.sort()
-    selected_indices = np.array([item[2] for item in candidate_ranking[:s_eff]], dtype=int)
-    ref_set = W_norm[selected_indices]
+    # Deterministic order: higher SNN similarity, smaller distance to x, smaller index.
+    order = np.lexsort((cand_indices, dists_to_x[cand_indices], -snn_sims))
+    selected = cand_indices[order][:s_eff]
 
-    return ref_set, selected_indices
+    return W_norm[selected], selected
 
 
 def _calculate_feature_relevance(
@@ -369,6 +374,40 @@ class ABSAD(BaseModel):
         self._window_los: RingBuffer = RingBuffer(window_size)
         self.control_limit_: float | None = None
 
+    def _update_with_score(self, x: NDArray[np.float64], score: float) -> ABSAD:
+        """Absorbs a precomputed instance into the sliding window.
+
+        During warm-up the instance is accepted unconditionally. Once the window is full, the
+        instance is accepted only when its score is within the statistical control limit. When
+        the window becomes full the control limit is estimated from the stored scores.
+
+        Args:
+            x (np.float64 array of shape (num_features,)): The instance to absorb.
+            score (float): The anomaly score of ``x``, computed before learning from it.
+
+        Returns:
+            ABSAD: self.
+        """
+        if len(self._window) < self.window_size:
+            self._window.append(x)
+            self._window_los.append(score)
+            if len(self._window) == self.window_size:
+                los_arr = self._window_los.to_array()
+                valid_los = los_arr[max(2, self.num_references) :]
+                self.control_limit_ = _calculate_control_limit(
+                    valid_los if len(valid_los) >= 2 else los_arr, self.confidence
+                )
+            return self
+
+        if self.control_limit_ is not None and score <= self.control_limit_:
+            self._window.append(x)
+            self._window_los.append(score)
+            self.control_limit_ = _calculate_control_limit(
+                self._window_los.to_array(), self.confidence
+            )
+
+        return self
+
     def fit_partial(self, X: NDArray[np.float64], y: int | None = None) -> ABSAD:
         """Updates the detector with the next instance.
 
@@ -384,29 +423,33 @@ class ABSAD(BaseModel):
             ABSAD: self.
         """
         x = np.asarray(X, dtype=np.float64)
-        if len(self._window) < self.window_size:
-            score = (
-                self.score_partial(x) if len(self._window) >= max(2, self.num_references) else 0.0
-            )
-            self._window.append(x)
-            self._window_los.append(score)
-            if len(self._window) == self.window_size:
-                los_arr = self._window_los.to_array()
-                valid_los = los_arr[max(2, self.num_references) :]
-                self.control_limit_ = _calculate_control_limit(
-                    valid_los if len(valid_los) >= 2 else los_arr, self.confidence
-                )
-            return self
-
-        score = self.score_partial(x)
-        if self.control_limit_ is not None and score <= self.control_limit_:
-            self._window.append(x)
-            self._window_los.append(score)
-            self.control_limit_ = _calculate_control_limit(
-                self._window_los.to_array(), self.confidence
-            )
-
+        score = self.score_partial(x) if len(self._window) >= max(2, self.num_references) else 0.0
+        self._update_with_score(x, score)
         return self
+
+    def fit_score_partial(self, X: NDArray[np.float64], y: int | None = None) -> float:
+        """Scores the next instance and then updates the model with it.
+
+        This is prequential evaluation (test-then-train): the instance is scored with the model
+        built from earlier instances, and then learned from. The instance is scored exactly once
+        per step, avoiding the duplicate scoring of ``score_partial`` followed by ``fit_partial``.
+
+        Args:
+            X (np.float64 array of shape (num_features,)): The instance to fit and score.
+            y (int or None): Ignored (unsupervised detector).
+
+        Raises:
+            ValueError: If `X` holds NaN.
+
+        Returns:
+            float: The anomalousness score of the input instance.
+        """
+        if _has_nan(X):
+            raise ValueError(f"{type(self).__name__} does not accept NaN values.")
+        x = np.asarray(X, dtype=np.float64)
+        score = self.score_partial(x)
+        self._update_with_score(x, score)
+        return score
 
     def score_partial(self, X: NDArray[np.float64]) -> float:
         """Scores the anomalousness of the next instance without modifying model state.

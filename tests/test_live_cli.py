@@ -6,9 +6,30 @@ import time
 
 import pytest
 
+import pysad.models as models
 from pysad.live.cli import build_parser, main
 from pysad.live.terminal import available_calibrators, available_detectors
 from pysad.version import __version__
+
+_HARDCODED_DETECTOR_NAMES = (
+    "loda",
+    "half_space_trees",
+    "rs_hash",
+    "local_outlier_probability",
+    "robust_random_cut_forest",
+    "knncad",
+    "smart_sifter",
+    "seasonal_hybrid_esd",
+    "xstream",
+    "median_absolute_deviation",
+)
+
+
+def _detector_help() -> str:
+    parser = build_parser()
+    action = parser._option_string_actions["--detector"]
+    assert action.help is not None
+    return action.help
 
 
 def test_build_parser_defaults() -> None:
@@ -41,6 +62,25 @@ def test_main_list_detectors_prints_detector_names(capsys) -> None:
     assert detector_names == available_detectors()
     assert "LODA" in detector_names
     assert "HalfSpaceTrees" in detector_names
+
+
+def test_detector_help_points_to_the_list_command() -> None:
+    help_text = _detector_help()
+
+    for detector_name in _HARDCODED_DETECTOR_NAMES:
+        assert detector_name not in help_text
+
+    assert "pysad-live --list-detectors" in help_text
+
+
+def test_main_list_detectors_prints_every_detector_in_model_exports(capsys) -> None:
+    assert main(["--list-detectors"]) == 0
+
+    detector_names = capsys.readouterr().out.splitlines()
+    expected = [
+        name for name in models.__all__ if getattr(getattr(models, name), "_is_detector", True)
+    ]
+    assert detector_names == expected
 
 
 def test_main_list_calibrators_prints_calibrator_names(capsys) -> None:

@@ -9,7 +9,7 @@ import signal
 import sys
 import time
 from collections.abc import Iterator
-from typing import Any
+from typing import Any, NoReturn
 
 from numpy.typing import NDArray
 
@@ -30,14 +30,23 @@ from .terminal import (
 )
 
 
-def _reject_json_constant(constant: str) -> Any:
+def _reject_json_constant(constant: str) -> NoReturn:
     raise argparse.ArgumentTypeError(
         f"Invalid JSON object: non-standard constant {constant!r} is not allowed."
     )
 
 
 def _parse_json_object(value: str) -> dict[str, object]:
-    """Parse a CLI argument string as a JSON object."""
+    """Parse a CLI argument string as a JSON object.
+
+    Args:
+        value (str): Raw CLI argument string expected to encode a JSON object
+            of keyword arguments, used to validate and deserialize CLI option
+            inputs into a dictionary.
+
+    Returns:
+        dict[str, object]: Parsed JSON object as a Python dictionary.
+    """
     try:
         parsed = json.loads(value, parse_constant=_reject_json_constant)
     except json.JSONDecodeError as exc:

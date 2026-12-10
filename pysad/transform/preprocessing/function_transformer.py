@@ -39,6 +39,12 @@ class FunctionTransformer(BaseTransformer):
             (Default=None).
         output_dims (int): Expected number of output features. A non-positive
             value infers the width from the transformed output (Default=-1).
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.transform.preprocessing import FunctionTransformer
+        >>> FunctionTransformer(func=np.log1p).transform_partial(3.0).round(4)
+        array([1.3863])
     """
 
     def __init__(

@@ -257,6 +257,17 @@ class ModifiedSTLResidualTransformer(BaseTransformer):
 
     Raises:
         ValueError: If ``period`` is less than 2, or if ``window_size`` is not None and at most ``2 * period``.
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.transform.preprocessing import ModifiedSTLResidualTransformer
+        >>> series = np.tile([-1.5, -0.5, 0.5, 1.5], 3)
+        >>> series[6] += 10.0
+        >>> residuals = ModifiedSTLResidualTransformer(period=4).transform_window(series)
+        >>> round(float(residuals[6]), 2)
+        10.0
+        >>> bool(np.all(np.abs(np.delete(residuals, 6)) < 0.01))
+        True
     """
 
     def __init__(self, period: int, window_size: int | None = None, robust: bool = True) -> None:

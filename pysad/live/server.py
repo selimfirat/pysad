@@ -7,7 +7,7 @@ import queue
 import signal
 import threading
 import time
-from http.server import HTTPServer, SimpleHTTPRequestHandler
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 from urllib.parse import urlparse
 
@@ -35,6 +35,7 @@ class ServerState:
         self.latest_data: dict[str, Any] = {}
         self.history: list[dict[str, Any]] = []
         self.max_history = 500
+        self._lock = threading.Lock()
 
 
 STATE = ServerState()
@@ -592,9 +593,10 @@ class SSEHandler(SimpleHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Origin", "*")
         self.end_headers()
 
-        # Create a queue for this client
-        client_queue: queue.Queue[dict[str, Any]] = queue.Queue()
-        STATE.clients.add(client_queue)
+        # Create a bounded queue for this client
+        client_queue: queue.Queue[dict[str, Any]] = queue.Queue(maxsize=STATE.max_history)
+        with STATE._lock:
+            STATE.clients.add(client_queue)
 
         try:
             # Send initial metadata
@@ -610,8 +612,10 @@ class SSEHandler(SimpleHTTPRequestHandler):
                 }
                 self.wfile.write(f"data: {json.dumps(meta)}\n\n".encode())
 
-            # Send history
-            for entry in STATE.history:
+            # Send history (snapshot under lock)
+            with STATE._lock:
+                history = list(STATE.history)
+            for entry in history:
                 self.wfile.write(f"data: {json.dumps(entry)}\n\n".encode())
             self.wfile.flush()
 
@@ -622,7 +626,7 @@ class SSEHandler(SimpleHTTPRequestHandler):
                     data = client_queue.get(timeout=1.0)
                     self.wfile.write(f"data: {json.dumps(data)}\n\n".encode())
                     self.wfile.flush()
-                except Exception:
+                except queue.Empty:
                     # Send heartbeat
                     self.wfile.write(b": heartbeat\n\n")
                     self.wfile.flush()
@@ -631,19 +635,21 @@ class SSEHandler(SimpleHTTPRequestHandler):
         except OSError:
             pass
         finally:
-            STATE.clients.discard(client_queue)
+            with STATE._lock:
+                STATE.clients.discard(client_queue)
 
     def handle_status(self) -> None:
         """Return current status as JSON."""
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.end_headers()
-        status = {
-            "running": STATE.running,
-            "step": STATE.step,
-            "clients": len(STATE.clients),
-            "latest": STATE.latest_data,
-        }
+        with STATE._lock:
+            status = {
+                "running": STATE.running,
+                "step": STATE.step,
+                "clients": len(STATE.clients),
+                "latest": STATE.latest_data,
+            }
         self.wfile.write(json.dumps(status).encode())
 
     def handle_history(self) -> None:
@@ -651,7 +657,9 @@ class SSEHandler(SimpleHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.end_headers()
-        self.wfile.write(json.dumps(STATE.history).encode())
+        with STATE._lock:
+            history = list(STATE.history)
+        self.wfile.write(json.dumps(history).encode())
 
     def log_message(self, format: str, *args: Any) -> None:
         """Suppress default log messages."""
@@ -660,7 +668,9 @@ class SSEHandler(SimpleHTTPRequestHandler):
 
 def broadcast(data: dict[str, Any]) -> None:
     """Broadcast data to all connected SSE clients."""
-    for client_queue in STATE.clients:
+    with STATE._lock:
+        clients = list(STATE.clients)
+    for client_queue in clients:
         try:
             client_queue.put_nowait(data)
         except queue.Full:
@@ -713,6 +723,11 @@ def stream_worker(args: Any) -> None:
 
     stream = create_data_stream(args.source, max_points=args.max_points, **csv_kwargs)
 
+    # Reset shared state for a fresh stream run
+    with STATE._lock:
+        STATE.step = 0
+        STATE.history.clear()
+
     STATE.running = True
     start_time = time.time()
 
@@ -725,10 +740,8 @@ def stream_worker(args: Any) -> None:
         lower, upper = compute_conformal_bounds(calibrator, score)
         alert = calibrated > args.threshold
 
-        STATE.step += 1
-
         data = {
-            "step": STATE.step,
+            "step": 0,
             "features": x.tolist(),
             "feature_names": [f"sensor_{i + 1}" for i in range(len(x))],
             "score": float(score),
@@ -743,10 +756,13 @@ def stream_worker(args: Any) -> None:
             "timestamp": time.time(),
         }
 
-        STATE.latest_data = data
-        STATE.history.append(data)
-        if len(STATE.history) > STATE.max_history:
-            STATE.history = STATE.history[-STATE.max_history :]
+        with STATE._lock:
+            STATE.step += 1
+            data["step"] = STATE.step
+            STATE.latest_data = data
+            STATE.history.append(data)
+            if len(STATE.history) > STATE.max_history:
+                STATE.history = STATE.history[-STATE.max_history :]
 
         broadcast(data)
 
@@ -767,15 +783,21 @@ def run_server(args: Any) -> int:
     STATE.stream_thread = stream_thread
 
     # Create HTTP server
-    server = HTTPServer((args.host, args.port), SSEHandler)
+    server = ThreadingHTTPServer((args.host, args.port), SSEHandler)
 
     print(f"Starting PySAD Live Dashboard on http://{args.host}:{args.port}")
     print("Press Ctrl+C to stop")
 
+    shutdown_thread: threading.Thread | None = None
+
     def signal_handler(signum: int, frame: Any) -> None:
+        nonlocal shutdown_thread
         print("\nShutting down...")
         STATE.running = False
-        server.shutdown()
+        # Trigger shutdown from a daemon thread. Calling server.shutdown()
+        # synchronously on the serve_forever thread deadlocks.
+        shutdown_thread = threading.Thread(target=server.shutdown, daemon=True)
+        shutdown_thread.start()
 
     signal.signal(signal.SIGINT, signal_handler)
     signal.signal(signal.SIGTERM, signal_handler)
@@ -786,6 +808,8 @@ def run_server(args: Any) -> int:
         pass
     finally:
         STATE.running = False
+        if shutdown_thread is not None:
+            shutdown_thread.join(timeout=5.0)
         server.server_close()
         print("Server stopped.")
 

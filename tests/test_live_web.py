@@ -5,6 +5,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from typing import Any
 
 import pytest
 
@@ -36,7 +37,7 @@ def _args(port: int) -> object:
 
 def test_web_dashboard_serves_status_and_html() -> None:
     args = _args(0)
-    httpd = server.HTTPServer((args.host, args.port), server.SSEHandler)
+    httpd = server.ThreadingHTTPServer((args.host, args.port), server.SSEHandler)
     port = httpd.server_address[1]
     http_thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     http_thread.start()
@@ -69,7 +70,7 @@ def test_web_dashboard_serves_status_and_html() -> None:
 
 def test_sse_events_endpoint_sends_metadata() -> None:
     args = _args(0)
-    httpd = server.HTTPServer((args.host, args.port), server.SSEHandler)
+    httpd = server.ThreadingHTTPServer((args.host, args.port), server.SSEHandler)
     port = httpd.server_address[1]
     http_thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     http_thread.start()
@@ -124,7 +125,7 @@ def test_sse_events_receives_broadcast_data() -> None:
         server.STATE.clients.clear()
 
         args = _args(0)
-        httpd = server.HTTPServer((args.host, args.port), server.SSEHandler)
+        httpd = server.ThreadingHTTPServer((args.host, args.port), server.SSEHandler)
         port = httpd.server_address[1]
         http_thread = threading.Thread(target=httpd.serve_forever, daemon=True)
         http_thread.start()
@@ -187,7 +188,7 @@ def test_web_dashboard_history_404_and_broadcast(tmp_path):
         server.stream_worker(args)
         assert len(server.STATE.history) == 2
 
-        httpd = server.HTTPServer((args.host, 0), server.SSEHandler)
+        httpd = server.ThreadingHTTPServer((args.host, 0), server.SSEHandler)
         port = httpd.server_address[1]
         http_thread = threading.Thread(target=httpd.serve_forever, daemon=True)
         http_thread.start()
@@ -237,7 +238,7 @@ def test_sse_heartbeat_when_no_data() -> None:
         server.STATE.clients.clear()
 
         args = _args(0)
-        httpd = server.HTTPServer((args.host, args.port), server.SSEHandler)
+        httpd = server.ThreadingHTTPServer((args.host, args.port), server.SSEHandler)
         port = httpd.server_address[1]
         http_thread = threading.Thread(target=httpd.serve_forever, daemon=True)
         http_thread.start()
@@ -378,11 +379,11 @@ def test_run_server(monkeypatch) -> None:
             raise KeyboardInterrupt
 
         def server_close(self) -> None:
-            # No-op stub for HTTPServer.server_close in unit test.
+            # No-op stub for ThreadingHTTPServer.server_close in unit test.
             return
 
         def shutdown(self) -> None:
-            # No-op stub for HTTPServer.shutdown in unit test.
+            # No-op stub for ThreadingHTTPServer.shutdown in unit test.
             return
 
     class FakeThread:
@@ -394,7 +395,7 @@ def test_run_server(monkeypatch) -> None:
             # No-op stub avoiding background thread launch in unit test.
             return
 
-    monkeypatch.setattr(server, "HTTPServer", FakeServer)
+    monkeypatch.setattr(server, "ThreadingHTTPServer", FakeServer)
     monkeypatch.setattr(
         server.signal,
         "signal",
@@ -492,3 +493,181 @@ def test_cli_web_mode_passes_parsed_kwargs_to_stream_worker(monkeypatch) -> None
         server.STATE.history.clear()
         server.STATE.history.extend(orig_history)
         server.STATE.step = orig_step
+
+
+def test_concurrent_events_and_status_respond() -> None:
+    """Test /api/status responds while an /events SSE client stays connected."""
+    args = _args(0)
+    server.STATE.running = True
+    server.STATE.detector = None
+    server.STATE.calibrator = None
+    server.STATE.args = None
+    server.STATE.history.clear()
+    server.STATE.clients.clear()
+
+    response = None
+    httpd = server.ThreadingHTTPServer((args.host, args.port), server.SSEHandler)
+    port = httpd.server_address[1]
+    http_thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    http_thread.start()
+
+    try:
+        response = urllib.request.urlopen(f"http://127.0.0.1:{port}/events", timeout=5)
+        for _ in range(200):
+            if len(server.STATE.clients) > 0:
+                break
+            time.sleep(0.05)
+        else:  # pragma: no cover - client failed to register
+            raise AssertionError("no SSE client registered")
+
+        # ThreadingHTTPServer serves /api/status on its own thread, so it must not
+        # block behind the SSE connection waiting on its client queue.
+        with urllib.request.urlopen(
+            f"http://127.0.0.1:{port}/api/status", timeout=2
+        ) as status_response:
+            status = json.loads(status_response.read().decode())
+        assert status["running"] is True
+    finally:
+        server.STATE.running = False
+        if response is not None:
+            response.close()
+        httpd.shutdown()
+        httpd.server_close()
+
+
+def test_sse_handler_exits_on_client_disconnect() -> None:
+    """Test an SSE client disconnect removes itself from STATE.clients."""
+    args = _args(0)
+    server.STATE.running = True
+    server.STATE.history.clear()
+    server.STATE.clients.clear()
+
+    response = None
+    httpd = server.ThreadingHTTPServer((args.host, args.port), server.SSEHandler)
+    port = httpd.server_address[1]
+    http_thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    http_thread.start()
+
+    try:
+        response = urllib.request.urlopen(f"http://127.0.0.1:{port}/events", timeout=5)
+        for _ in range(200):
+            if len(server.STATE.clients) > 0:
+                break
+            time.sleep(0.05)
+        else:  # pragma: no cover - client failed to register
+            raise AssertionError("no SSE client registered")
+
+        assert len(server.STATE.clients) >= 1
+
+        # Disconnect the client. BrokenPipeError or ConnectionResetError must exit
+        # the handler loop cleanly and discard the client queue.
+        response.close()
+        response = None
+
+        for _ in range(200):
+            if len(server.STATE.clients) == 0:
+                break
+            time.sleep(0.05)
+        else:  # pragma: no cover - client failed to unregister
+            raise AssertionError("SSE client was not removed on disconnect")
+
+        assert len(server.STATE.clients) == 0
+    finally:
+        server.STATE.running = False
+        if response is not None:
+            response.close()
+        httpd.shutdown()
+        httpd.server_close()
+
+
+def test_sse_client_queue_bounded_by_max_history() -> None:
+    """Test SSE client queues are capped at max_history and broadcast stays non-blocking."""
+    args = _args(0)
+    server.STATE.running = True
+    server.STATE.history.clear()
+    server.STATE.clients.clear()
+    server.STATE.max_history = 3
+
+    response = None
+    httpd = server.ThreadingHTTPServer((args.host, args.port), server.SSEHandler)
+    port = httpd.server_address[1]
+    http_thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    http_thread.start()
+
+    try:
+        response = urllib.request.urlopen(f"http://127.0.0.1:{port}/events", timeout=5)
+        for _ in range(200):
+            if len(server.STATE.clients) > 0:
+                break
+            time.sleep(0.05)
+        else:  # pragma: no cover - client failed to register
+            raise AssertionError("no SSE client registered")
+
+        client_queue = next(iter(server.STATE.clients))
+        assert client_queue.maxsize == server.STATE.max_history
+
+        # Broadcast well beyond the queue capacity. put_nowait drops overflow so the
+        # queue never grows beyond max_history and broadcast never blocks.
+        large = {"step": 0, "features": [0.0] * 100}
+        for _ in range(100):
+            server.broadcast(large)
+
+        assert client_queue.qsize() <= server.STATE.max_history
+    finally:
+        server.STATE.running = False
+        if response is not None:
+            response.close()
+        httpd.shutdown()
+        httpd.server_close()
+
+
+def test_signal_handler_shutdown_does_not_deadlock(monkeypatch) -> None:
+    """Test the SIGINT handler stops run_server without deadlocking on shutdown."""
+    args = _args(0)
+    args.max_points = 1
+    args.refresh_rate = 0
+
+    serve_started = threading.Event()
+    shutdown_release = threading.Event()
+
+    class FakeServer:
+        def __init__(self, address: Any, handler: Any) -> None:
+            pass
+
+        def serve_forever(self) -> None:
+            serve_started.set()
+            shutdown_release.wait(timeout=10)
+
+        def server_close(self) -> None:
+            pass
+
+        def shutdown(self) -> None:
+            shutdown_release.set()
+
+    captured: dict = {}
+
+    def fake_signal(signum: int, handler: Any) -> None:
+        captured[signum] = handler
+
+    monkeypatch.setattr(server, "ThreadingHTTPServer", FakeServer)
+    monkeypatch.setattr(server.signal, "signal", fake_signal)
+
+    result: list = []
+
+    def run() -> None:
+        result.append(server.run_server(args))
+
+    server_thread = threading.Thread(target=run, daemon=True)
+    server_thread.start()
+
+    assert serve_started.wait(timeout=10), "serve_forever did not start"
+
+    handler = captured.get(signal.SIGINT)
+    assert handler is not None, "SIGINT handler was not installed"
+    handler(signal.SIGINT, None)
+
+    server_thread.join(timeout=10)
+    assert not server_thread.is_alive(), "run_server deadlocked on shutdown"
+    assert server.STATE.running is False
+    assert len(result) == 1
+    assert result[0] == 0

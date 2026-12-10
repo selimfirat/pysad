@@ -5,6 +5,8 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
+from pysad import _kernels
+from pysad.core._arrow import maybe_arrow_to_numpy
 from pysad.core.base_transformer import BaseTransformer
 from pysad.statistics.basic import VarianceMeter
 from pysad.transform.preprocessing.modified_stl_residual import _periodic_stl_seasonal
@@ -83,7 +85,7 @@ class OneShotSTL(BaseTransformer):
         self.lam = lam
         self.num_init_periods = num_init_periods
         self.num_iterations = num_iterations
-        self.shift_window = shift_window
+        self._shift_window = shift_window
         self.shift_threshold = shift_threshold
 
         self.init_values_: list[float] | None = []
@@ -100,6 +102,38 @@ class OneShotSTL(BaseTransformer):
         self.q_ = np.zeros((num_iterations, 2))
         # The right-hand side (y, y + v) of the last two points.
         self.rhs_ = np.zeros((2, 2))
+        self._rust_engine = (
+            _kernels.OneShotStlEngine(
+                period=int(period),
+                lam=float(lam),
+                num_init_periods=int(num_init_periods),
+                num_iterations=int(num_iterations),
+                shift_window=int(shift_window),
+                shift_threshold=float(shift_threshold),
+            )
+            if _kernels.should_use_rust(None, _kernels.OneShotStlEngine)
+            else None
+        )
+
+    @property
+    def shift_window(self) -> int:
+        return self._shift_window
+
+    @shift_window.setter
+    def shift_window(self, value: int) -> None:
+        self._shift_window = value
+        eng = getattr(self, "_rust_engine", None)
+        if eng is not None:
+            eng.shift_window = int(value)
+
+    def _sync_from_rust(self) -> None:
+        if self._rust_engine is not None:
+            self.num_online_ = self._rust_engine.num_online
+            self.seasonal_ = np.asarray(self._rust_engine.seasonal(), dtype=np.float64)
+            cnt, mn, m2 = self._rust_engine.residual_stats
+            self.residual_meter_.count = int(cnt)
+            self.residual_meter_.mean = float(mn)
+            self.residual_meter_.m2 = float(m2)
 
     def _decompose(self, y: float, v: float) -> tuple[float, float, Any]:
         # Solves the system of every IRLS iteration for the newest point (Algorithm 5), and
@@ -138,35 +172,67 @@ class OneShotSTL(BaseTransformer):
 
     def _step(self, X: NDArray[Any], update: bool) -> NDArray[Any]:
         y = check_univariate(X, "OneShotSTL")
+        if self._rust_engine is not None:
+            res_rs = float(
+                self._rust_engine.fit_transform_partial(y)
+                if update
+                else self._rust_engine.transform_partial(y)
+            )
+            if not _kernels.is_verify_mode():
+                if update:
+                    self._sync_from_rust()
+                return np.array([res_rs])
+        else:
+            res_rs = None
+
         if self.init_values_ is not None:
             if update:
                 self._initialize(y)
-            return np.zeros(1)
+            res_py = 0.0
+        else:
+            phase = self.num_online_ % self.period
+            trend, seasonal, state = self._decompose(y, self.seasonal_[phase])
+            residual = unshifted = y - trend - seasonal
+            meter = self.residual_meter_
+            if (
+                self.shift_window > 0
+                and meter.count > 0
+                and abs(unshifted - meter.mean) > self.shift_threshold * np.sqrt(meter.get())
+            ):
+                for shift in range(-self.shift_window, self.shift_window + 1):
+                    if shift == 0:
+                        continue
+                    v = self.seasonal_[(phase + shift) % self.period]
+                    shifted = self._decompose(y, v)
+                    if abs(y - shifted[0] - shifted[1]) < abs(residual):
+                        trend, seasonal, state = shifted
+                        residual = y - trend - seasonal
 
-        phase = self.num_online_ % self.period
-        trend, seasonal, state = self._decompose(y, self.seasonal_[phase])
-        residual = unshifted = y - trend - seasonal
-        meter = self.residual_meter_
+            if update:
+                self.L_, self.D_, self.z_, self.p_, self.q_, self.rhs_ = state
+                self.seasonal_[phase] = seasonal
+                meter.update(unshifted)
+                self.num_online_ += 1
+            res_py = float(residual)
+        if res_rs is not None:
+            assert abs(res_rs - res_py) <= 1e-6, f"OneShotSTL verify mismatch: {res_rs} vs {res_py}"
+            return np.array([res_rs])
+        return np.array([res_py])
+
+    def fit_transform(self, X: NDArray[Any]) -> NDArray[Any]:
+        X = maybe_arrow_to_numpy(X)
         if (
-            self.shift_window > 0
-            and meter.count > 0
-            and abs(unshifted - meter.mean) > self.shift_threshold * np.sqrt(meter.get())
+            self._rust_engine is not None
+            and not _kernels.is_verify_mode()
+            and isinstance(X, np.ndarray)
+            and X.ndim == 2
+            and X.shape[1] == 1
         ):
-            for shift in range(-self.shift_window, self.shift_window + 1):
-                if shift == 0:
-                    continue
-                v = self.seasonal_[(phase + shift) % self.period]
-                shifted = self._decompose(y, v)
-                if abs(y - shifted[0] - shifted[1]) < abs(residual):
-                    trend, seasonal, state = shifted
-                    residual = y - trend - seasonal
-
-        if update:
-            self.L_, self.D_, self.z_, self.p_, self.q_, self.rhs_ = state
-            self.seasonal_[phase] = seasonal
-            meter.update(unshifted)
-            self.num_online_ += 1
-        return np.array([residual])
+            arr = np.asarray(X, dtype=np.float64)
+            out = self._rust_engine.fit_transform_batch(arr)
+            self._sync_from_rust()
+            return np.asarray(out, dtype=np.float64)[:, None]
+        return super().fit_transform(X)
 
     def _initialize(self, y: float) -> None:
         if self.init_values_ is None:

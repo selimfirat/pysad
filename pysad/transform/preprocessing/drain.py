@@ -7,6 +7,7 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
+from pysad import _kernels
 from pysad.core.base_transformer import BaseTransformer
 
 _WILDCARD = "*"
@@ -132,6 +133,11 @@ class DrainLogParser(BaseTransformer):
         self.max_child = int(max_child)
         self.root_node = _Node(0)
         self._next_id = 1
+        self._rust_engine = (
+            _kernels.DrainEngine(depth=self.depth, st=self.st, max_child=self.max_child)
+            if _kernels.should_use_rust(None, _kernels.DrainEngine)
+            else None
+        )
 
     def _line(self, X: NDArray[Any] | str) -> str:
         """Returns the single log line held by ``X``.
@@ -264,7 +270,12 @@ class DrainLogParser(BaseTransformer):
         Returns:
             object: The parser.
         """
-        self._find_or_create(self._line(X).split())
+        line = self._line(X)
+        if self._rust_engine is not None:
+            self._rust_engine.fit_partial(line)
+            if not _kernels.is_verify_mode():
+                return self
+        self._find_or_create(line.split())
         return self
 
     def transform_partial(self, X: NDArray[Any] | str) -> NDArray[Any]:
@@ -278,10 +289,19 @@ class DrainLogParser(BaseTransformer):
             np.float64 array of shape (1,): The event ID of the matched template, or ``-1.0`` when
                 no template matches.
         """
-        cluster = self._search(self._line(X).split())
-        if cluster is None:
-            return np.array([-1.0], dtype=np.float64)
-        return np.array([float(cluster.event_id)], dtype=np.float64)
+        line = self._line(X)
+        if self._rust_engine is not None:
+            r_rs = float(self._rust_engine.transform_partial(line))
+            if not _kernels.is_verify_mode():
+                return np.array([r_rs], dtype=np.float64)
+        else:
+            r_rs = None
+        cluster = self._search(line.split())
+        r_py = -1.0 if cluster is None else float(cluster.event_id)
+        if r_rs is not None:
+            assert r_rs == r_py, f"Drain transform verify mismatch: {r_rs} vs {r_py}"
+            return np.array([r_rs], dtype=np.float64)
+        return np.array([r_py], dtype=np.float64)
 
     def fit_transform_partial(self, X: NDArray[Any] | str) -> NDArray[Any]:
         """Parses the next log line, remembers its template, and returns its event ID.
@@ -293,8 +313,19 @@ class DrainLogParser(BaseTransformer):
         Returns:
             np.float64 array of shape (1,): The event ID of the line.
         """
-        cluster = self._find_or_create(self._line(X).split())
-        return np.array([float(cluster.event_id)], dtype=np.float64)
+        line = self._line(X)
+        if self._rust_engine is not None:
+            r_rs = float(self._rust_engine.fit_transform_partial(line))
+            if not _kernels.is_verify_mode():
+                return np.array([r_rs], dtype=np.float64)
+        else:
+            r_rs = None
+        cluster = self._find_or_create(line.split())
+        r_py = float(cluster.event_id)
+        if r_rs is not None:
+            assert r_rs == r_py, f"Drain fit_transform verify mismatch: {r_rs} vs {r_py}"
+            return np.array([r_rs], dtype=np.float64)
+        return np.array([r_py], dtype=np.float64)
 
     def _lines(self, X: NDArray[Any] | str) -> Iterator[str]:
         """Yields each log line held by ``X`` as a string.
@@ -326,6 +357,10 @@ class DrainLogParser(BaseTransformer):
         Returns:
             object: The parser.
         """
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            lines = list(self._lines(X))
+            self._rust_engine.fit_lines(lines)
+            return self
         for line in self._lines(X):
             self.fit_partial(np.array(line, dtype=object))
         return self
@@ -335,6 +370,18 @@ class DrainLogParser(BaseTransformer):
         X: NDArray[Any] | str,
         fn: Callable[[NDArray[Any]], NDArray[Any]],
     ) -> NDArray[Any]:
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            lines = list(self._lines(X))
+            if not lines:
+                return np.empty((0, 1), dtype=np.float64)
+            if fn == self.fit_transform_partial:
+                out = self._rust_engine.fit_transform_lines(lines)
+            elif fn == self.transform_partial:
+                out = self._rust_engine.transform_lines(lines)
+            else:
+                out = None
+            if out is not None:
+                return np.asarray(out, dtype=np.float64)[:, None]
         values = [fn(np.array(line, dtype=object)) for line in self._lines(X)]
         if not values:
             return np.empty((0, 1), dtype=np.float64)

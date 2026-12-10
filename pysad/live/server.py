@@ -669,8 +669,8 @@ def broadcast(data: dict[str, Any]) -> None:
 
 def stream_worker(args: Any) -> None:
     """Background worker that streams data and broadcasts updates."""
-    detector_kwargs = json.loads(args.detector_kwargs)
-    calibrator_kwargs = json.loads(args.calibrator_kwargs)
+    detector_kwargs = dict(args.detector_kwargs)
+    calibrator_kwargs = dict(args.calibrator_kwargs)
 
     if "random_state" not in detector_kwargs:
         detector_kwargs["random_state"] = args.detector_seed

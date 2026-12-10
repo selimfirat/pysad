@@ -9,7 +9,7 @@ import signal
 import sys
 import time
 from collections.abc import Iterator
-from typing import Any
+from typing import Any, NoReturn
 
 from numpy.typing import NDArray
 
@@ -28,6 +28,32 @@ from .terminal import (
     get_calibrator,
     get_detector,
 )
+
+
+def _reject_json_constant(constant: str) -> NoReturn:
+    raise argparse.ArgumentTypeError(
+        f"Invalid JSON object: non-standard constant {constant!r} is not allowed."
+    )
+
+
+def _parse_json_object(value: str) -> dict[str, object]:
+    """Parse a CLI argument string as a JSON object.
+
+    Args:
+        value (str): Raw CLI argument string expected to encode a JSON object
+            of keyword arguments, used to validate and deserialize CLI option
+            inputs into a dictionary.
+
+    Returns:
+        dict[str, object]: Parsed JSON object as a Python dictionary.
+    """
+    try:
+        parsed = json.loads(value, parse_constant=_reject_json_constant)
+    except json.JSONDecodeError as exc:
+        raise argparse.ArgumentTypeError(f"Invalid JSON object: {exc.msg}") from exc
+    if not isinstance(parsed, dict):
+        raise argparse.ArgumentTypeError(f"Expected a JSON object, got {type(parsed).__name__}.")
+    return parsed
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -140,7 +166,7 @@ Examples:
     )
     detector_group.add_argument(
         "--detector-kwargs",
-        type=str,
+        type=_parse_json_object,
         default="{}",
         help="Additional detector arguments as JSON string (default: {})",
     )
@@ -164,7 +190,7 @@ Examples:
     )
     calibrator_group.add_argument(
         "--calibrator-kwargs",
-        type=str,
+        type=_parse_json_object,
         default="{}",
         help="Additional calibrator arguments as JSON string (default: {})",
     )
@@ -261,9 +287,8 @@ def _create_live_components(
     args: argparse.Namespace,
 ) -> tuple[Any, Any, Iterator[tuple[NDArray[Any], int | None]]]:
     """Create detector, calibrator, and data stream from CLI arguments."""
-    # Parse additional kwargs
-    detector_kwargs = json.loads(args.detector_kwargs)
-    calibrator_kwargs = json.loads(args.calibrator_kwargs)
+    detector_kwargs = dict(args.detector_kwargs)
+    calibrator_kwargs = dict(args.calibrator_kwargs)
 
     # Add seed to detector kwargs if not provided
     if "random_state" not in detector_kwargs:

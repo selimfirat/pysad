@@ -236,3 +236,84 @@ def test_main_web_returns_error_when_server_import_fails(monkeypatch, capsys) ->
     monkeypatch.setitem(sys.modules, "pysad.live.server", None)
     assert main(["--web"]) == 1
     assert "Web dashboard requires additional dependencies" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("attr", ["detector_kwargs", "calibrator_kwargs"])
+def test_kwargs_default_to_empty_dict(attr: str) -> None:
+    parser = build_parser()
+    args = parser.parse_args([])
+    assert getattr(args, attr) == {}
+
+
+@pytest.mark.parametrize(
+    ("flag", "attr", "raw", "expected"),
+    [
+        ("--detector-kwargs", "detector_kwargs", '{"num_bins": 20}', {"num_bins": 20}),
+        ("--calibrator-kwargs", "calibrator_kwargs", '{"window_size": 50}', {"window_size": 50}),
+    ],
+)
+def test_kwargs_accept_valid_json_objects(
+    flag: str, attr: str, raw: str, expected: dict[str, object]
+) -> None:
+    parser = build_parser()
+    args = parser.parse_args([flag, raw])
+    parsed = getattr(args, attr)
+    assert isinstance(parsed, dict)
+    assert parsed == expected
+
+
+@pytest.mark.parametrize("flag", ["--detector-kwargs", "--calibrator-kwargs"])
+@pytest.mark.parametrize("raw", ["{not-json", ""])
+def test_kwargs_reject_malformed_json(flag: str, raw: str, capsys) -> None:
+    parser = build_parser()
+    with pytest.raises(SystemExit) as exc_info:
+        parser.parse_args([flag, raw])
+    assert exc_info.value.code == 2
+    err = capsys.readouterr().err
+    assert flag in err
+    assert "Invalid JSON object" in err
+
+
+@pytest.mark.parametrize("flag", ["--detector-kwargs", "--calibrator-kwargs"])
+@pytest.mark.parametrize("raw", ["[]", '"string"', "123", "true", "null"])
+def test_kwargs_reject_non_object_json(flag: str, raw: str, capsys) -> None:
+    parser = build_parser()
+    with pytest.raises(SystemExit) as exc_info:
+        parser.parse_args([flag, raw])
+    assert exc_info.value.code == 2
+    err = capsys.readouterr().err
+    assert flag in err
+    assert "Expected a JSON object" in err
+
+
+@pytest.mark.parametrize("flag", ["--detector-kwargs", "--calibrator-kwargs"])
+@pytest.mark.parametrize("raw", ['{"value": NaN}', '{"value": Infinity}', '{"value": -Infinity}'])
+def test_kwargs_reject_non_standard_json_constants(flag: str, raw: str, capsys) -> None:
+    parser = build_parser()
+    with pytest.raises(SystemExit) as exc_info:
+        parser.parse_args([flag, raw])
+    assert exc_info.value.code == 2
+    err = capsys.readouterr().err
+    assert flag in err
+    assert "non-standard constant" in err
+
+
+def test_main_json_output_accepts_detector_and_calibrator_kwargs(tmp_path, capsys) -> None:
+    path = tmp_path / "stream.csv"
+    path.write_text("f1,f2\n1.0,2.0\n3.0,4.0\n", encoding="utf-8")
+    argv = [
+        "--source",
+        str(path),
+        "--detector",
+        "loda",
+        "--detector-kwargs",
+        '{"num_bins": 5}',
+        "--calibrator",
+        "conformal",
+        "--calibrator-kwargs",
+        '{"window_size": 10}',
+        "--json-output",
+    ]
+    assert main(argv) == 0
+    lines = [line for line in capsys.readouterr().out.splitlines() if line.strip()]
+    assert len(lines) == 2

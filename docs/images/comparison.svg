@@ -80,10 +80,11 @@
 <rect x="422.0" y="216.3" width="9.0" height="9.0" rx="1.2" class="m-capymoa" opacity="0.92"/>
 <rect x="504.1" y="264.1" width="9.0" height="9.0" rx="1.2" class="m-capymoa" opacity="0.92"/>
 <rect x="882.8" y="356.0" width="9.0" height="9.0" rx="1.2" class="m-capymoa" opacity="0.92"/>
-<circle cx="455.1" cy="106.9" r="4.5" class="m-pyod" opacity="0.9"/>
-<circle cx="669.0" cy="130.4" r="4.5" class="m-pyod" opacity="0.9"/>
-<circle cx="724.7" cy="138.0" r="4.5" class="m-pyod" opacity="0.9"/>
-<circle cx="630.4" cy="185.1" r="4.5" class="m-pyod" opacity="0.9"/>
+<circle cx="533.8" cy="106.9" r="4.5" class="m-pyod" opacity="0.9"/>
+<circle cx="644.7" cy="113.8" r="4.5" class="m-pyod" opacity="0.9"/>
+<circle cx="740.4" cy="130.4" r="4.5" class="m-pyod" opacity="0.9"/>
+<circle cx="809.7" cy="138.0" r="4.5" class="m-pyod" opacity="0.9"/>
+<circle cx="706.1" cy="185.1" r="4.5" class="m-pyod" opacity="0.9"/>
 <circle cx="749.9" cy="85.7" r="5.0" class="m-pysad" opacity="0.95"/>
 <circle cx="640.3" cy="87.9" r="5.0" class="m-pysad" opacity="0.95"/>
 <circle cx="662.8" cy="106.9" r="5.0" class="m-pysad" opacity="0.95"/>
@@ -124,11 +125,11 @@
 <text x="137.0" y="172.4" text-anchor="start" class="lbl-other">CapyMOA StreamRHF</text>
 <text x="518.6" y="272.6" text-anchor="start" class="lbl-other">CapyMOA RSHash</text>
 <text x="877.3" y="350.5" text-anchor="end" class="lbl-other">CapyMOA HST</text>
-<text x="445.1" y="96.9" text-anchor="end" class="lbl-other">PyOD IForest</text>
-<line x1="669.0" y1="130.4" x2="658.0" y2="100.9" class="leader"/>
-<text x="655.0" y="104.4" text-anchor="end" class="lbl-other">PyOD KNN</text>
-<line x1="724.7" y1="138.0" x2="733.7" y2="152.5" class="leader"/>
-<text x="736.7" y="156.0" text-anchor="start" class="lbl-other">PyOD HBOS</text>
-<line x1="630.4" y1="185.1" x2="647.4" y2="187.6" class="leader"/>
-<text x="650.4" y="191.1" text-anchor="start" class="lbl-other">PyOD LOF</text>
+<text x="523.8" y="96.9" text-anchor="end" class="lbl-other">PyOD IForest</text>
+<line x1="740.4" y1="130.4" x2="729.4" y2="100.9" class="leader"/>
+<text x="726.4" y="104.4" text-anchor="end" class="lbl-other">PyOD KNN</text>
+<line x1="809.7" y1="138.0" x2="818.7" y2="152.5" class="leader"/>
+<text x="821.7" y="156.0" text-anchor="start" class="lbl-other">PyOD HBOS</text>
+<line x1="706.1" y1="185.1" x2="723.1" y2="187.6" class="leader"/>
+<text x="726.1" y="191.1" text-anchor="start" class="lbl-other">PyOD LOF</text>
 </svg>

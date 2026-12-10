@@ -74,6 +74,7 @@ def pyod():
     from pyod.models.hbos import HBOS
     from pyod.models.iforest import IForest
     from pyod.models.knn import KNN
+    from pyod.models.loda import LODA
     from pyod.models.lof import LOF
 
     def window(cls, **kwargs):
@@ -89,6 +90,7 @@ def pyod():
         "hbos.HBOS": window(HBOS),
         "iforest.IForest": window(IForest, random_state=SEED),
         "knn.KNN": window(KNN),
+        "loda.LODA": window(LODA, random_state=SEED),
         "lof.LOF": window(LOF),
     }
 

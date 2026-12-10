@@ -23,10 +23,10 @@ def _args(port: int) -> object:
         csv_header=True,
         detector="loda",
         detector_seed=42,
-        detector_kwargs="{}",
+        detector_kwargs={},
         calibrator="conformal",
         calibrator_window=300,
-        calibrator_kwargs="{}",
+        calibrator_kwargs={},
         threshold=0.95,
         refresh_rate=0.01,
         host="127.0.0.1",
@@ -334,7 +334,7 @@ def test_stream_worker_uses_provided_random_state() -> None:
     """Test stream_worker skips seeding when random_state is already in kwargs."""
     # Covers the false branch of line 675: random_state already provided.
     args = _args(0)
-    args.detector_kwargs = '{"random_state": 7}'
+    args.detector_kwargs = {"random_state": 7}
     args.max_points = 2
 
     # Save original state
@@ -350,6 +350,7 @@ def test_stream_worker_uses_provided_random_state() -> None:
         server.STATE.history.clear()
         server.stream_worker(args)
         assert server.STATE.detector is not None
+        assert server.STATE.detector.random_state == 7
         assert server.STATE.calibrator is not None
     finally:
         server.STATE.detector = orig_detector
@@ -410,3 +411,84 @@ def test_run_server(monkeypatch) -> None:
     assert handler is not None
     handler(signal.SIGINT, None)
     assert server.STATE.running is False
+
+
+def test_stream_worker_applies_detector_and_calibrator_kwargs() -> None:
+    """Test stream_worker initializes detector and calibrator from dict kwargs."""
+    args = _args(0)
+    args.detector_kwargs = {"num_bins": 5}
+    args.calibrator_kwargs = {"window_size": 10}
+    args.max_points = 2
+
+    orig_detector = server.STATE.detector
+    orig_calibrator = server.STATE.calibrator
+    orig_args = server.STATE.args
+    orig_running = server.STATE.running
+    orig_history = list(server.STATE.history)
+    orig_step = server.STATE.step
+
+    try:
+        server.STATE.running = True
+        server.STATE.history.clear()
+        server.stream_worker(args)
+        assert server.STATE.detector is not None
+        assert server.STATE.detector.n_bins == 5
+        assert server.STATE.detector.random_state == 42
+        assert server.STATE.calibrator is not None
+        assert server.STATE.calibrator.window_size == 10
+        assert args.detector_kwargs == {"num_bins": 5}
+        assert args.calibrator_kwargs == {"window_size": 10}
+    finally:
+        server.STATE.detector = orig_detector
+        server.STATE.calibrator = orig_calibrator
+        server.STATE.args = orig_args
+        server.STATE.running = orig_running
+        server.STATE.history.clear()
+        server.STATE.history.extend(orig_history)
+        server.STATE.step = orig_step
+
+
+def test_cli_web_mode_passes_parsed_kwargs_to_stream_worker(monkeypatch) -> None:
+    """Test pysad-live --web forwards parsed dict kwargs into server.stream_worker."""
+    from pysad.live import cli
+
+    orig_detector = server.STATE.detector
+    orig_calibrator = server.STATE.calibrator
+    orig_args = server.STATE.args
+    orig_running = server.STATE.running
+    orig_history = list(server.STATE.history)
+    orig_step = server.STATE.step
+
+    def fake_run_server(args: object) -> int:
+        server.stream_worker(args)
+        return 0
+
+    monkeypatch.setattr(server, "run_server", fake_run_server)
+
+    try:
+        rc = cli.main(
+            [
+                "--web",
+                "--max-points",
+                "2",
+                "--refresh-rate",
+                "0",
+                "--detector-kwargs",
+                '{"num_bins": 5}',
+                "--calibrator-kwargs",
+                '{"window_size": 10}',
+            ]
+        )
+        assert rc == 0
+        assert server.STATE.detector is not None
+        assert server.STATE.detector.n_bins == 5
+        assert server.STATE.calibrator is not None
+        assert server.STATE.calibrator.window_size == 10
+    finally:
+        server.STATE.detector = orig_detector
+        server.STATE.calibrator = orig_calibrator
+        server.STATE.args = orig_args
+        server.STATE.running = orig_running
+        server.STATE.history.clear()
+        server.STATE.history.extend(orig_history)
+        server.STATE.step = orig_step

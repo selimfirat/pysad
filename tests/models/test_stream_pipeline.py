@@ -17,24 +17,93 @@ def _stages():
     }
 
 
-def test_stream_pipeline_matches_the_manual_loop():
+def test_stream_pipeline_fit_predict_matches_partial_loop_for_decision_rule_postprocessor():
     import numpy as np
 
-    from pysad.models import StreamPipeline
+    from pysad.models import LODA, StreamPipeline
+    from pysad.transform.postprocessing import NonparametricDynamicThresholdPostprocessor
+    from pysad.transform.probability_calibration import ConformalProbabilityCalibrator
 
-    X = np.random.RandomState(0).rand(200, 2)
+    X = np.random.RandomState(0).rand(40, 3)
+    X[-3:] += 6.0
 
-    stages = _stages()
-    expected = []
-    for x in X:
-        for preprocessor in stages["preprocessors"]:
-            x = preprocessor.fit_transform_partial(x)
-        score = stages["model"].fit_score_partial(x)
-        for postprocessor in stages["postprocessors"]:
-            score = postprocessor.fit_transform_partial(score)
-        expected.append(score)
+    def make_pipe() -> StreamPipeline:
+        return StreamPipeline(
+            model=LODA(random_state=0),
+            postprocessors=[
+                ConformalProbabilityCalibrator(window_size=15),
+                NonparametricDynamicThresholdPostprocessor(window_size=15),
+            ],
+        )
 
-    np.testing.assert_array_equal(StreamPipeline(**_stages()).fit_score(X), expected)
+    # fit_predict over the whole batch must equal the prequential partial loop.
+    p_batch = make_pipe()
+    p_stream = make_pipe()
+    batch_preds = p_batch.fit_predict(X)
+    stream_preds = np.array([p_stream.fit_predict_partial(x) for x in X], dtype=np.int64)
+    assert batch_preds.dtype == np.int64
+    np.testing.assert_array_equal(batch_preds, stream_preds)
+
+    # predict over the batch must equal the partial predict loop without mutating state.
+    p_frozen = make_pipe().fit(X)
+    batch_preds = p_frozen.predict(X)
+    stream_preds = np.array([p_frozen.predict_partial(x) for x in X], dtype=np.int64)
+    assert batch_preds.dtype == np.int64
+    np.testing.assert_array_equal(batch_preds, stream_preds)
+
+
+def test_stream_pipeline_decision_pipeline_without_postprocessors():
+    import numpy as np
+
+    from pysad.models import FRAHST
+    from pysad.transform.preprocessing import InstanceStandardScaler
+
+    X = np.random.RandomState(0).rand(30, 3)
+    X[-3:] += 6.0
+
+    p_batch = InstanceStandardScaler() | FRAHST(random_state=0)
+    p_stream = InstanceStandardScaler() | FRAHST(random_state=0)
+    assert p_batch.output_kind == "decision"
+    assert not p_batch.postprocessors
+
+    batch = p_batch.fit_predict(X)
+    stream = np.array([p_stream.fit_predict_partial(x) for x in X], dtype=np.int64)
+    assert batch.dtype == np.int64
+    np.testing.assert_array_equal(batch, stream)
+
+    p_frozen = (InstanceStandardScaler() | FRAHST(random_state=0)).fit(X)
+    batch_pred = p_frozen.predict(X)
+    stream_pred = np.array([p_frozen.predict_partial(x) for x in X], dtype=np.int64)
+    assert batch_pred.dtype == np.int64
+    np.testing.assert_array_equal(batch_pred, stream_pred)
+
+
+def test_stream_pipeline_fit_predict_length_mismatch_raises_without_mutation():
+    import numpy as np
+
+    from pysad.models import FRAHST
+    from pysad.transform.preprocessing import InstanceStandardScaler
+
+    X = np.random.RandomState(0).rand(20, 3)
+    pipe = InstanceStandardScaler() | FRAHST(random_state=0)
+    ref = InstanceStandardScaler() | FRAHST(random_state=0)
+
+    with pytest.raises(ValueError, match="same length"):
+        pipe.fit_predict(X, np.zeros(5, dtype=np.int32))
+
+    np.testing.assert_allclose(pipe.fit_score(X), ref.fit_score(X))
+
+
+def test_stream_pipeline_pipe_operator_rejects_unsupported_operands():
+    from pysad.models import LODA
+    from pysad.transform.preprocessing import InstanceStandardScaler
+
+    pipe = InstanceStandardScaler() | LODA(random_state=0)
+
+    with pytest.raises(TypeError):
+        pipe | 5
+    with pytest.raises(TypeError):
+        5 | pipe
 
 
 def test_stream_pipeline_pipe_operator_composition_and_batch_parity():

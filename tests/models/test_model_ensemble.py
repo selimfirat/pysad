@@ -128,3 +128,78 @@ def test_model_ensemble_stateful_ensembler_and_global_rng_batch_parity() -> None
 
     with pytest.raises(ValueError, match="at least one model"):
         ModelEnsemble([])
+
+
+def test_model_ensemble_empty_batch_leaves_ensemble_unchanged():
+    import numpy as np
+
+    from pysad.models import LODA, ModelEnsemble
+
+    X = np.empty((0, 3), dtype=np.float64)
+    y = np.empty(0, dtype=np.int32)
+
+    ens = ModelEnsemble([LODA(random_state=0), LODA(random_state=1)])
+    assert ens.fit(X, y) is ens
+    assert ens.score(X).shape == (0,)
+    assert ens.score(X).dtype == np.float64
+    assert ens.fit_score(X, y).shape == (0,)
+    assert ens.fit_score(X, y).dtype == np.float64
+
+
+def test_model_ensemble_fit_and_fit_score_reject_length_mismatch_without_mutation():
+    import numpy as np
+
+    from pysad.models import LODA, ModelEnsemble
+
+    X = np.random.RandomState(0).rand(10, 3)
+    ens = ModelEnsemble([LODA(random_state=0)])
+    ref = ModelEnsemble([LODA(random_state=0)])
+
+    with pytest.raises(ValueError, match="same length"):
+        ens.fit(X, np.zeros(5, dtype=np.int32))
+    with pytest.raises(ValueError, match="same length"):
+        ens.fit_score(X, np.zeros(5, dtype=np.int32))
+
+    np.testing.assert_allclose(ens.score(X), ref.score(X))
+
+
+def test_model_ensemble_global_rng_fallback_parity_for_nested_unseeded_models():
+    import numpy as np
+
+    from pysad.models import LODA, ModelEnsemble
+    from pysad.utils import fix_seed
+
+    X = np.random.RandomState(5).rand(40, 3)
+
+    def make_ens() -> ModelEnsemble:
+        return ModelEnsemble([ModelEnsemble([LODA(), LODA()]), LODA()])
+
+    # A nested ensemble of unseeded models draws from NumPy's global RNG, so
+    # batching is disabled and fit/score fall back to the partial-instance loop.
+    fix_seed(11)
+    e_batch = make_ens().fit(X[:20])
+    fix_seed(11)
+    e_stream = make_ens()
+    for x in X[:20]:
+        e_stream.fit_partial(x)
+    np.testing.assert_allclose(
+        e_batch.score(X[20:]),
+        [e_stream.score_partial(x) for x in X[20:]],
+    )
+
+
+def test_model_ensemble_model_storing_global_rng_fits_in_batch():
+    import numpy as np
+
+    from pysad.models import ModelEnsemble
+    from pysad.models.robust_random_cut_forest import RobustRandomCutForest as RRCF
+
+    X = np.random.RandomState(0).rand(20, 3)
+    y = np.zeros(20, dtype=np.int32)
+    # RRCF(random_state=None) stores NumPy's global RandomState directly, so
+    # _uses_global_rng is True; a single such model keeps batching on and the
+    # stateless default ensembler fits each model on the whole batch.
+    ens = ModelEnsemble([RRCF(random_state=None)])
+    assert ens.fit(X, y) is ens
+    scores = ens.score(X)
+    assert scores.shape == (20,) and scores.dtype == np.float64 and np.isfinite(scores).all()

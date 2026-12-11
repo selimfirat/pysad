@@ -241,13 +241,16 @@ class StreamPipeline(BaseModel):
         if not self.postprocessors:
             return self.model.fit_predict(X, y)
         scores = self.model.fit_score(X, y)
-        for postprocessor in self.postprocessors:
+        for postprocessor in self.postprocessors[:-1]:
             scores = postprocessor.fit_transform(scores)
         last = self.postprocessors[-1]
         if last.output_kind == "decision":
+            scores = last.fit_transform(scores)
             return np.asarray(scores > 0.0, dtype=np.int64)
         decide = last._decide_from_score
-        return np.array([decide(float(s)) for s in scores], dtype=np.int64)
+        return np.array(
+            [decide(last.fit_transform_partial(float(s))) for s in scores], dtype=np.int64
+        )
 
 
 BaseModel._pipeline_cls = StreamPipeline

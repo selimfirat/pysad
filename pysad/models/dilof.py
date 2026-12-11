@@ -4,6 +4,8 @@ import numpy as np
 from numpy.typing import NDArray
 from scipy.spatial.distance import cdist
 
+from pysad import _kernels
+from pysad.core._arrow import maybe_arrow_to_numpy
 from pysad.models.incremental_lof import _EPS, IncrementalLOF, _lof
 
 # The step size, its decay per iteration and the weight of the size constraint of the
@@ -54,6 +56,16 @@ class DILOF(IncrementalLOF):
         self.threshold = threshold
         self._last_outlier: NDArray[np.float64] | None = None
         self._last_outlier_lof = 0.0
+        self._dilof_rust_engine = (
+            _kernels.DilofEngine(
+                num_neighbors=int(num_neighbors),
+                window_size=int(window_size),
+                threshold=None if threshold is None else float(threshold),
+            )
+            if type(self) is DILOF and _kernels.should_use_rust(None, _kernels.DilofEngine)
+            else None
+        )
+        self._rust_engine = self._dilof_rust_engine
 
     def fit_partial(self, X: NDArray[np.float64], y: int | None = None) -> DILOF:
         """Inserts the instance into the window unless the skipping scheme skips it, and summarizes the window when it is full.
@@ -65,6 +77,12 @@ class DILOF(IncrementalLOF):
         Returns:
             object: self.
         """
+        if self._dilof_rust_engine is not None:
+            self._dilof_rust_engine.fit_partial(np.asarray(X, dtype=np.float64).ravel())
+            if not _kernels.is_verify_mode():
+                self.num_instances_ = int(self._dilof_rust_engine.num_instances)
+                return self
+
         if self._skips(X):
             self._last_outlier = np.array(X, dtype=np.float64)
             return self
@@ -83,6 +101,15 @@ class DILOF(IncrementalLOF):
             self._summarize()
 
         return self
+
+    def fit_score_partial(self, X: NDArray[np.float64], y: int | None = None) -> float:
+        if self._dilof_rust_engine is not None and not _kernels.is_verify_mode():
+            score = float(
+                self._dilof_rust_engine.fit_score_partial(np.asarray(X, dtype=np.float64).ravel())
+            )
+            self.num_instances_ = int(self._dilof_rust_engine.num_instances)
+            return score
+        return super().fit_score_partial(X, y)
 
     def _skips(self, X: NDArray[np.float64]) -> bool:
         # Whether the skipping scheme skips the instance: it is closer to the last outlier than
@@ -103,10 +130,41 @@ class DILOF(IncrementalLOF):
         Returns:
             float: The score of the instance. Higher scores represent more anomalous instances.
         """
+        if self._dilof_rust_engine is not None:
+            s_rs = float(
+                self._dilof_rust_engine.score_partial(np.asarray(X, dtype=np.float64).ravel())
+            )
+            if not _kernels.is_verify_mode():
+                return s_rs
+        else:
+            s_rs = None
+
         score = super().score_partial(X)
-        if self._skips(X):
-            return max(score, self._last_outlier_lof)
-        return score
+        s_py = max(score, self._last_outlier_lof) if self._skips(X) else score
+        if s_rs is not None:
+            assert abs(s_rs - s_py) <= 1e-9, f"DILOF verify mismatch: {s_rs} vs {s_py}"
+            return s_rs
+        return s_py
+
+    def fit_score(self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None) -> NDArray[np.float64]:
+        X = maybe_arrow_to_numpy(X)
+        if (
+            self._dilof_rust_engine is not None
+            and not _kernels.is_verify_mode()
+            and isinstance(X, np.ndarray)
+            and X.ndim == 2
+            and X.dtype.kind in "fiu"
+            and not np.isnan(X).any()
+        ):
+            if y is not None and len(X) != len(y):
+                raise ValueError("X and y must have the same length.")
+            out = np.asarray(
+                self._dilof_rust_engine.fit_score_batch(np.asarray(X, dtype=np.float64)),
+                dtype=np.float64,
+            )
+            self.num_instances_ = int(self._dilof_rust_engine.num_instances)
+            return out
+        return super().fit_score(X, y)
 
     def _summarize(self) -> None:
         # NDS: selects a quarter of the window from its oldest half, slots [0, half).

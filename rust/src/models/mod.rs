@@ -5,16 +5,21 @@ use numpy::{IntoPyArray, PyArray1, PyReadonlyArray2};
 #[cfg(feature = "python")]
 use pyo3::prelude::*;
 
+pub mod absad;
 pub mod damp;
+pub mod denstream;
+pub mod dilof;
 pub mod exact_storm;
 pub mod expose;
 pub mod half_space_trees;
 pub mod incremental_lof;
+pub mod kitnet;
 pub mod knn_cad;
 pub mod loda;
 pub mod loop_detector;
 pub mod mad;
 pub mod midas;
+pub mod milof;
 pub mod mstream;
 pub mod online_isolation_forest;
 pub mod online_ocsvm;

@@ -8,6 +8,8 @@ from scipy.cluster.hierarchy import ClusterNode, linkage, to_tree
 from scipy.special import expit
 from sklearn.utils import check_random_state
 
+from pysad import _kernels
+from pysad.core._arrow import maybe_arrow_to_numpy
 from pysad.core.base_model import BaseModel
 
 
@@ -243,8 +245,65 @@ class KitNet(BaseModel):
         self.max_size_ae = max_size_ae
         self.grace_anomaly_detector = grace_anomaly_detector
         self.random_state = random_state
-        self.model: _KitNET | None = None
+        self._py_model: _KitNET | None = None
         self.feature_map_: list[list[int]] | None = None
+        fm_grace = grace_anomaly_detector if grace_feature_mapping is None else grace_feature_mapping
+        self._rust_engine = (
+            _kernels.KitNetEngine(
+                max_size_ae=int(max_size_ae),
+                fm_grace_period=int(fm_grace),
+                ad_grace_period=int(grace_anomaly_detector),
+                learning_rate=float(learning_rate),
+                hidden_ratio=float(hidden_ratio),
+                seed=0,
+            )
+            if _kernels.should_use_rust(None, _kernels.KitNetEngine)
+            else None
+        )
+        self._rng_synced = random_state is not None
+        if self._rust_engine is not None and random_state is not None:
+            self._rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(random_state))
+
+    @property
+    def model(self) -> Any:
+        """Exposes the underlying KitNET autoencoder ensemble (including lazy proxy over Rust state)."""
+        if self._py_model is not None:
+            return self._py_model
+        if self._rust_engine is None:
+            return None
+        weights = self._rust_engine.ensemble_weights()
+        if not weights:
+            return None
+
+        class _AutoencoderView:
+            __slots__ = ("W",)
+
+            def __init__(self, w: NDArray[np.float64]) -> None:
+                self.W = np.asarray(w, dtype=np.float64)
+
+        class _KitNetModelView:
+            __slots__ = ("ensemble_layer",)
+
+            def __init__(self, ws: list[Any]) -> None:
+                self.ensemble_layer = [_AutoencoderView(w) for w in ws]
+
+        return _KitNetModelView(weights)
+
+    @model.setter
+    def model(self, value: _KitNET | None) -> None:
+        self._py_model = value
+
+    def _maybe_finish_feature_map(self) -> None:
+        if self._rust_engine is not None and self._rust_engine.needs_feature_map:
+            dist = np.asarray(self._rust_engine.corr_dist(), dtype=np.float64)
+            z_mat = linkage(dist[np.triu_indices(dist.shape[0], 1)])
+            bound = min(max(1 if self.max_size_ae <= 0 else self.max_size_ae, 1), dist.shape[0])
+            root = to_tree(z_mat)
+            if not isinstance(root, ClusterNode):
+                raise RuntimeError("Expected a ClusterNode root from hierarchical linkage.")
+            fmap = _CorClust._break_clusters(root, bound)
+            self._rust_engine.set_feature_map(fmap)
+            self.feature_map_ = fmap
 
     def fit_partial(self, X: NDArray[np.float64], y: int | None = None) -> KitNet:
         """Fits the model to the next instance.
@@ -264,9 +323,20 @@ class KitNet(BaseModel):
         Returns:
             object: The model itself.
         """
-        if self.model is None:
+        if self._rust_engine is not None:
+            if not self._rng_synced:
+                self._rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(None))
+                self._rng_synced = True
+            self._maybe_finish_feature_map()
+            self._rust_engine.fit_partial(np.asarray(X, dtype=np.float64).ravel())
+            if self.feature_map_ is None and self._rust_engine.feature_map is not None:
+                self.feature_map_ = self._rust_engine.feature_map
+            if not _kernels.is_verify_mode():
+                return self
+
+        if self._py_model is None:
             self.num_features = X.shape[0]
-            self.model = _KitNET(
+            self._py_model = _KitNET(
                 self.num_features,
                 self.max_size_ae,
                 self.grace_feature_mapping,
@@ -276,9 +346,9 @@ class KitNet(BaseModel):
                 random_state=self.random_state,
             )
         # After both grace periods KitNET only scores, which is score_partial's job.
-        if self.model.in_grace():
-            self.model.train(X)
-            self.feature_map_ = self.model.feature_map
+        if self._py_model.in_grace():
+            self._py_model.train(X)
+            self.feature_map_ = self._py_model.feature_map
 
         return self
 
@@ -295,9 +365,21 @@ class KitNet(BaseModel):
         Returns:
             float: The anomalousness score of the input instance.
         """
-        if self.model is None or self.model.output_layer is None:
-            return 0.0
-        return self.model.execute(X)
+        if self._rust_engine is not None:
+            s_rs = float(self._rust_engine.score_partial(np.asarray(X, dtype=np.float64).ravel()))
+            if not _kernels.is_verify_mode():
+                return s_rs
+        else:
+            s_rs = None
+
+        if self._py_model is None or self._py_model.output_layer is None:
+            s_py = 0.0
+        else:
+            s_py = self._py_model.execute(X)
+        if s_rs is not None:
+            assert abs(s_rs - s_py) <= 1e-9, f"KitNet verify mismatch: {s_rs} vs {s_py}"
+            return s_rs
+        return s_py
 
     def explain_partial(self, X: NDArray[np.float64]) -> NDArray[np.float64]:
         """Returns per-feature attribution weights for the anomaly score of the next instance.
@@ -321,11 +403,16 @@ class KitNet(BaseModel):
         Raises:
             ValueError: If `X` holds NaN.
         """
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return np.asarray(
+                self._rust_engine.explain_partial(np.asarray(X, dtype=np.float64).ravel()),
+                dtype=np.float64,
+            )
         x = np.asarray(X)
         if x.dtype.kind in "fc" and bool(np.isnan(x).any()):
             raise ValueError(f"{type(self).__name__} does not accept NaN values.")
 
-        model = self.model
+        model = self._py_model
         if model is None or model.active_map is None or not model.ensemble_layer:
             return np.zeros(x.shape[0], dtype=np.float64)
 
@@ -346,6 +433,43 @@ class KitNet(BaseModel):
             attribution = attribution / total
 
         return attribution
+
+    def fit_score(self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None) -> NDArray[np.float64]:
+        X = maybe_arrow_to_numpy(X)
+        if (
+            self._rust_engine is not None
+            and not _kernels.is_verify_mode()
+            and isinstance(X, np.ndarray)
+            and X.ndim == 2
+            and X.dtype.kind in "fiu"
+            and not np.isnan(X).any()
+        ):
+            if y is not None and len(X) != len(y):
+                raise ValueError("X and y must have the same length.")
+            if not self._rng_synced:
+                self._rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(None))
+                self._rng_synced = True
+            arr = np.asarray(X, dtype=np.float64)
+            n = len(arr)
+            fm_grace = (
+                self.grace_anomaly_detector
+                if self.grace_feature_mapping is None
+                else self.grace_feature_mapping
+            )
+            if arr.shape[1] > 1 and self._rust_engine.feature_map is None:
+                need = max(0, fm_grace - self._rust_engine.n_trained)
+                take = min(n, need)
+                head = np.asarray(self._rust_engine.fit_score_batch(arr[:take]), dtype=np.float64)
+                if take < n:
+                    self._maybe_finish_feature_map()
+                    tail = np.asarray(self._rust_engine.fit_score_batch(arr[take:]), dtype=np.float64)
+                    return np.concatenate([head, tail])
+                return head
+            out = np.asarray(self._rust_engine.fit_score_batch(arr), dtype=np.float64)
+            if self.feature_map_ is None and self._rust_engine.feature_map is not None:
+                self.feature_map_ = self._rust_engine.feature_map
+            return out
+        return super().fit_score(X, y)
 
     def score_explain_partial(self, X: NDArray[np.float64]) -> tuple[float, NDArray[np.float64]]:
         """Returns the anomaly score and per-feature attribution for the next instance.

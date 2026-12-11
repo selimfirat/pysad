@@ -40,6 +40,11 @@ fn pysad_kernels(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<models::incremental_lof::PyIncrementalLofEngine>()?;
     module.add_class::<models::online_ocsvm::PyOnlineOcsvmEngine>()?;
     module.add_class::<models::midas::PyMidasEngine>()?;
+    module.add_class::<models::denstream::PyDenStreamEngine>()?;
+    module.add_class::<models::kitnet::PyKitNetEngine>()?;
+    module.add_class::<models::absad::PyAbsadEngine>()?;
+    module.add_class::<models::dilof::PyDilofEngine>()?;
+    module.add_class::<models::milof::PyMilofEngine>()?;
     module.add_class::<transforms::conformal::PyConformalEngine>()?;
     module.add_class::<transforms::drain::PyDrainEngine>()?;
     module.add_class::<transforms::one_shot_stl::PyOneShotStlEngine>()?;

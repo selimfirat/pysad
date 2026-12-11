@@ -7,6 +7,8 @@ from scipy.spatial.distance import cdist
 from scipy.special import ndtr
 from scipy.stats import gaussian_kde
 
+from pysad import _kernels
+from pysad.core._arrow import maybe_arrow_to_numpy
 from pysad.core.base_model import BaseModel, _has_nan
 from pysad.utils.window import RingBuffer
 
@@ -372,7 +374,29 @@ class ABSAD(BaseModel):
 
         self._window: RingBuffer = RingBuffer(window_size)
         self._window_los: RingBuffer = RingBuffer(window_size)
-        self.control_limit_: float | None = None
+        self._py_control_limit: float | None = None
+        self._rust_engine = (
+            _kernels.AbsadEngine(
+                window_size=int(window_size),
+                num_neighbors=int(num_neighbors),
+                num_references=int(num_references),
+                theta=float(theta),
+                confidence=float(confidence),
+            )
+            if _kernels.should_use_rust(None, _kernels.AbsadEngine)
+            else None
+        )
+
+    @property
+    def control_limit_(self) -> float | None:
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            cl = self._rust_engine.control_limit
+            return None if cl is None else float(cl)
+        return self._py_control_limit
+
+    @control_limit_.setter
+    def control_limit_(self, value: float | None) -> None:
+        self._py_control_limit = value
 
     def _update_with_score(self, x: NDArray[np.float64], score: float) -> ABSAD:
         """Absorbs a precomputed instance into the sliding window.
@@ -422,6 +446,10 @@ class ABSAD(BaseModel):
         Returns:
             ABSAD: self.
         """
+        if self._rust_engine is not None:
+            self._rust_engine.fit_partial(np.asarray(X, dtype=np.float64).ravel())
+            if not _kernels.is_verify_mode():
+                return self
         x = np.asarray(X, dtype=np.float64)
         score = self.score_partial(x) if len(self._window) >= max(2, self.num_references) else 0.0
         self._update_with_score(x, score)
@@ -446,8 +474,12 @@ class ABSAD(BaseModel):
         """
         if _has_nan(X):
             raise ValueError(f"{type(self).__name__} does not accept NaN values.")
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return float(self._rust_engine.fit_score_partial(np.asarray(X, dtype=np.float64).ravel()))
         x = np.asarray(X, dtype=np.float64)
         score = self.score_partial(x)
+        if self._rust_engine is not None:
+            self._rust_engine.fit_partial(x.ravel())
         self._update_with_score(x, score)
         return score
 
@@ -460,14 +492,46 @@ class ABSAD(BaseModel):
         Returns:
             float: Local Outlier Score (LOS). Higher scores indicate greater anomalousness.
         """
+        if self._rust_engine is not None:
+            s_rs = float(self._rust_engine.score_partial(np.asarray(X, dtype=np.float64).ravel()))
+            if not _kernels.is_verify_mode():
+                return s_rs
+        else:
+            s_rs = None
+
         if len(self._window) < max(2, self.num_references):
-            return 0.0
+            s_py = 0.0
+        else:
+            x = np.asarray(X, dtype=np.float64)
+            W = self._window.to_array()
 
-        x = np.asarray(X, dtype=np.float64)
-        W = self._window.to_array()
+            W_norm, x_norm = _normalize_window_and_point(W, x)
+            ref_set, _ = _select_reference_set(
+                W_norm, x_norm, self.num_neighbors, self.num_references
+            )
+            _, subspace = _calculate_feature_relevance(ref_set, x_norm, self.theta)
 
-        W_norm, x_norm = _normalize_window_and_point(W, x)
-        ref_set, _ = _select_reference_set(W_norm, x_norm, self.num_neighbors, self.num_references)
-        _, subspace = _calculate_feature_relevance(ref_set, x_norm, self.theta)
+            s_py = _calculate_local_outlier_score(ref_set, x_norm, subspace)
 
-        return _calculate_local_outlier_score(ref_set, x_norm, subspace)
+        if s_rs is not None:
+            assert abs(s_rs - s_py) <= 1e-8, f"ABSAD verify mismatch: {s_rs} vs {s_py}"
+            return s_rs
+        return s_py
+
+    def fit_score(self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None) -> NDArray[np.float64]:
+        X = maybe_arrow_to_numpy(X)
+        if (
+            self._rust_engine is not None
+            and not _kernels.is_verify_mode()
+            and isinstance(X, np.ndarray)
+            and X.ndim == 2
+            and X.dtype.kind in "fiu"
+            and not np.isnan(X).any()
+        ):
+            if y is not None and len(X) != len(y):
+                raise ValueError("X and y must have the same length.")
+            return np.asarray(
+                self._rust_engine.fit_score_batch(np.asarray(X, dtype=np.float64)),
+                dtype=np.float64,
+            )
+        return super().fit_score(X, y)

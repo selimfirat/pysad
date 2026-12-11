@@ -2,6 +2,8 @@ import numpy as np
 from numpy.typing import NDArray
 from sklearn.utils import check_random_state
 
+from pysad.utils.validation import _finite_float, _int_at_least
+
 
 def generate_stream(
     num_instances: int = 2000,
@@ -25,23 +27,29 @@ def generate_stream(
     The anomalies do not overlap. The first tenth of the stream holds only normal instances, so that a detector can learn the normal distribution first.
 
     Args:
-        num_instances (int): The number of instances in the stream (Default=2000).
-        num_features (int): The number of features of each instance (Default=2).
+        num_instances (int): The number of instances in the stream. Must be a positive integer (Default=2000).
+        num_features (int): The number of features of each instance. Must be a positive integer (Default=2).
         num_points (int): The number of point anomalies (Default=10).
         num_bursts (int): The number of bursts (Default=2).
         burst_length (int): The number of instances in each burst (Default=20).
         num_drifts (int): The number of drifts (Default=1).
         drift_length (int): The number of instances in each drift (Default=100).
-        magnitude (float): The length of the anomaly offset, in standard deviations of the normal distribution (Default=5.0).
+        magnitude (float): The length of the anomaly offset, in standard deviations of the normal distribution. Must be a finite non-negative number (Default=5.0).
         random_state (int, np.random.RandomState or None): Seed or random number generator for the stream. None draws from NumPy's global random state, which `pysad.utils.fix_seed` seeds (Default=None).
 
     Returns:
         tuple[NDArray[np.float64], NDArray[np.int64]]: The instances, a np.float64 array of shape (num_instances, num_features), and the labels, an int array of shape (num_instances,) with 1 for an anomaly and 0 for a normal instance.
 
     Raises:
-        ValueError: If `num_bursts` > 0 and `burst_length` < 1, or if `num_drifts` > 0 and `drift_length` < 1.
+        TypeError: If `num_instances` or `num_features` is not an integer (or is a bool), or if `magnitude` is not a real number (or is a bool).
+        ValueError: If `num_instances` or `num_features` is less than 1, if `magnitude` is negative or not finite, if `num_bursts` > 0 and `burst_length` < 1, or if `num_drifts` > 0 and `drift_length` < 1.
         ValueError: If the anomalies do not fit into the stream after its first tenth.
     """
+    num_instances = _int_at_least(num_instances, "num_instances", 1)
+    num_features = _int_at_least(num_features, "num_features", 1)
+    magnitude = _finite_float(magnitude, "magnitude")
+    if magnitude < 0.0:
+        raise ValueError(f"magnitude must be non-negative, got {magnitude}.")
     if num_bursts > 0 and burst_length < 1:
         raise ValueError(
             f"burst_length must be at least 1 when num_bursts > 0, got burst_length={burst_length}."

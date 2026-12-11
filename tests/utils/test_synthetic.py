@@ -149,3 +149,91 @@ def test_generate_stream_burst_constant_offset():
     assert np.allclose(offsets, offsets[0])
     assert np.isclose(np.linalg.norm(offsets[0]), magnitude)
     np.testing.assert_array_equal(X[y == 0], baseline[y == 0])
+
+
+@pytest.mark.parametrize("num_instances", [0, -1, -200])
+def test_generate_stream_invalid_num_instances_value(num_instances):
+    from pysad.utils import generate_stream
+
+    with pytest.raises(ValueError, match="num_instances"):
+        generate_stream(num_instances=num_instances, num_points=0, num_bursts=0, num_drifts=0)
+
+
+@pytest.mark.parametrize("num_instances", [True, False, 10.5, "10", None])
+def test_generate_stream_invalid_num_instances_type(num_instances):
+    from pysad.utils import generate_stream
+
+    with pytest.raises(TypeError, match="num_instances"):
+        generate_stream(num_instances=num_instances, num_points=0, num_bursts=0, num_drifts=0)
+
+
+@pytest.mark.parametrize("num_features", [0, -1, -5])
+def test_generate_stream_invalid_num_features_value(num_features):
+    from pysad.utils import generate_stream
+
+    with pytest.raises(ValueError, match="num_features"):
+        generate_stream(
+            num_instances=10, num_features=num_features, num_points=0, num_bursts=0, num_drifts=0
+        )
+
+
+@pytest.mark.parametrize("num_features", [True, False, 2.5, "2", None])
+def test_generate_stream_invalid_num_features_type(num_features):
+    from pysad.utils import generate_stream
+
+    with pytest.raises(TypeError, match="num_features"):
+        generate_stream(
+            num_instances=10, num_features=num_features, num_points=0, num_bursts=0, num_drifts=0
+        )
+
+
+@pytest.mark.parametrize("magnitude", [-0.1, -5.0, np.nan, np.inf, -np.inf])
+def test_generate_stream_invalid_magnitude_value(magnitude):
+    from pysad.utils import generate_stream
+
+    with pytest.raises(ValueError, match="magnitude"):
+        generate_stream(
+            num_instances=10, magnitude=magnitude, num_points=0, num_bursts=0, num_drifts=0
+        )
+
+
+@pytest.mark.parametrize("magnitude", [True, False, "5.0", None])
+def test_generate_stream_invalid_magnitude_type(magnitude):
+    from pysad.utils import generate_stream
+
+    with pytest.raises(TypeError, match="magnitude"):
+        generate_stream(
+            num_instances=10, magnitude=magnitude, num_points=0, num_bursts=0, num_drifts=0
+        )
+
+
+def test_generate_stream_boundary_valid_inputs():
+    from pysad.utils import generate_stream
+
+    X_min, y_min = generate_stream(
+        num_instances=np.int64(1),
+        num_features=np.int64(1),
+        num_points=0,
+        num_bursts=0,
+        num_drifts=0,
+        magnitude=np.float64(0.0),
+        random_state=0,
+    )
+    assert X_min.shape == (1, 1)
+    assert y_min.shape == (1,)
+
+    seed = 7
+    X_zero, y_zero = generate_stream(
+        num_instances=200,
+        num_features=3,
+        num_points=3,
+        num_bursts=1,
+        burst_length=10,
+        num_drifts=1,
+        drift_length=20,
+        magnitude=0.0,
+        random_state=seed,
+    )
+    baseline = np.random.RandomState(seed).standard_normal((200, 3))
+    np.testing.assert_allclose(X_zero, baseline)
+    assert y_zero.sum() == 3 + 10 + 20

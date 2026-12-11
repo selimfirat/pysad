@@ -48,6 +48,13 @@ def fix_seed(seed: int) -> None:
 
     Args:
         seed (int): Seed used to reproduce random draws.
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.utils import fix_seed
+        >>> fix_seed(0)
+        >>> round(float(np.random.random()), 4)
+        0.5488
     """
     random.seed(seed)
     np.random.seed(seed)
@@ -64,6 +71,16 @@ def get_minmax_array(X: NDArray[np.float64]) -> tuple[NDArray[np.float64], NDArr
 
     Returns:
         tuple[np.ndarray, np.ndarray]: The minimum and the maximum of each feature, each a np.float64 array of shape (num_features,).
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.utils import get_minmax_array
+        >>> X = np.array([[1.0, 5.0], [3.0, 2.0], [0.0, 8.0]])
+        >>> mins, maxes = get_minmax_array(X)
+        >>> mins.tolist()
+        [0.0, 2.0]
+        >>> maxes.tolist()
+        [3.0, 8.0]
     """
     return np.min(X, axis=0), np.max(X, axis=0)
 

@@ -15,6 +15,19 @@ class ArrayStreamer(BaseStreamer[NDArray[Any], NDArray[Any]]):
     Args:
         shuffle (bool): Whether to shuffle the data initially (Default=False).
         random_state (int, np.random.RandomState or None): Seed or random number generator for the shuffling. None draws from NumPy's global random state, which `pysad.utils.fix_seed` seeds (Default=None).
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.utils import ArrayStreamer
+        >>> X = np.array([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]])
+        >>> [row.tolist() for row in ArrayStreamer().iter(X)]
+        [[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]]
+        >>> y = np.array([0, 1, 0])
+        >>> for row, label in ArrayStreamer().iter(X, y):
+        ...     print(row.tolist(), int(label))
+        [1.0, 2.0] 0
+        [3.0, 4.0] 1
+        [5.0, 6.0] 0
     """
 
     def __init__(

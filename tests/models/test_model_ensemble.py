@@ -203,3 +203,36 @@ def test_model_ensemble_model_storing_global_rng_fits_in_batch():
     assert ens.fit(X, y) is ens
     scores = ens.score(X)
     assert scores.shape == (20,) and scores.dtype == np.float64 and np.isfinite(scores).all()
+
+
+def test_model_ensemble_nested_fit_score_fallback_matches_partial_loop():
+    import numpy as np
+
+    from pysad.models import LODA, ModelEnsemble
+    from pysad.utils import fix_seed
+
+    X = np.random.RandomState(4).rand(30, 3)
+
+    # A nested ensemble of unseeded models draws NumPy's global RNG, so batching
+    # is disabled and fit/score/fit_score fall back to the partial-instance loop.
+    # Batch results must match the prequential partial loop bit for bit. Reseed
+    # before the stream computation so both start from the same RNG state.
+    fix_seed(8)
+    batch_ens = ModelEnsemble([ModelEnsemble([LODA(), LODA()]), LODA()])
+    batch_scores = batch_ens.fit_score(X[:15])
+    fix_seed(8)
+    stream_ens = ModelEnsemble([ModelEnsemble([LODA(), LODA()]), LODA()])
+    stream_scores = [stream_ens.fit_score_partial(x) for x in X[:15]]
+    np.testing.assert_array_equal(batch_scores, stream_scores)
+
+    fix_seed(8)
+    batch_ens = ModelEnsemble([ModelEnsemble([LODA(), LODA()]), LODA()])
+    batch_ens.fit(X[:15])  # advance state to match the stream ensemble below
+    fix_seed(8)
+    stream_ens = ModelEnsemble([ModelEnsemble([LODA(), LODA()]), LODA()])
+    for x in X[:15]:
+        stream_ens.fit_partial(x)
+    np.testing.assert_array_equal(
+        batch_ens.score(X[15:]),
+        [stream_ens.score_partial(x) for x in X[15:]],
+    )

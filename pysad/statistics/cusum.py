@@ -46,6 +46,18 @@ class CUSUMMeter(BaseStatistic):
         g_plus_ (float): The upward cumulative deviation, at least zero.
         g_minus_ (float): The downward cumulative deviation, at most zero.
         drift_detected (bool): Whether the last update detected a shift.
+
+    Examples:
+        >>> from pysad.statistics import CUSUMMeter
+        >>> meter = CUSUMMeter()
+        >>> for value in [0.0, 0.5, 2.5, 2.5, 2.5]:
+        ...     _ = meter.update(value)
+        ...     print(meter.get(), meter.drift_detected)
+        0.0 False
+        0.0 False
+        2.0 False
+        4.0 False
+        6.0 True
     """
 
     def __init__(

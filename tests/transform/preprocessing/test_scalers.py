@@ -5,6 +5,8 @@ from __future__ import annotations
 import numpy as np
 
 from pysad.transform.preprocessing import (
+    InstanceStandardScaler,
+    InstanceUnitNormScaler,
     MinMaxScaler,
     StandardScaler,
 )
@@ -22,3 +24,55 @@ def test_min_max_and_standard_scalers_match_batch_and_window() -> None:
     probe = np.array([5.0, 35.0])
     expected = (probe - X.mean(axis=0)) / X.std(axis=0, ddof=0)
     np.testing.assert_allclose(ss.transform_partial(probe), expected)
+
+
+def test_instance_standard_scaler_transform_empty_batch() -> None:
+    scaler = InstanceStandardScaler()
+    out = scaler.transform(np.empty((0, 3)))
+    assert out.shape == (0, 3)
+    assert out.dtype == np.float64
+
+
+def test_instance_standard_scaler_transform_mixed_constant_and_non_constant_rows() -> None:
+    scaler = InstanceStandardScaler()
+    X = np.array([[5.0, 5.0, 5.0], [1.0, 2.0, 3.0], [7.0, 7.0, 7.0]])
+    out = scaler.transform(X)
+    expected = np.array(
+        [
+            [0.0, 0.0, 0.0],
+            [-1.224744871391589, 0.0, 1.224744871391589],
+            [0.0, 0.0, 0.0],
+        ]
+    )
+    np.testing.assert_allclose(out, expected)
+
+
+def test_instance_standard_scaler_transform_non_2d_fallback() -> None:
+    scaler = InstanceStandardScaler()
+    X = [np.array([1.0, 2.0]), np.array([3.0, 4.0])]
+    out = scaler.transform(X)
+    expected = np.array([[-1.0, 1.0], [-1.0, 1.0]])
+    np.testing.assert_allclose(out, expected)
+
+
+def test_instance_unit_norm_scaler_transform_empty_batch() -> None:
+    scaler = InstanceUnitNormScaler()
+    out = scaler.transform(np.empty((0, 3)))
+    assert out.shape == (0, 3)
+    assert out.dtype == np.float64
+
+
+def test_instance_unit_norm_scaler_transform_zero_norm_rows_returned_unchanged() -> None:
+    scaler = InstanceUnitNormScaler()
+    X = np.array([[0.0, 0.0, 0.0], [3.0, 4.0, 0.0]])
+    out = scaler.transform(X)
+    expected = np.array([[0.0, 0.0, 0.0], [0.6, 0.8, 0.0]])
+    np.testing.assert_allclose(out, expected)
+
+
+def test_instance_unit_norm_scaler_transform_non_2d_fallback() -> None:
+    scaler = InstanceUnitNormScaler()
+    X = [[1.0, 2.0], [3.0, 4.0]]
+    out = scaler.transform(X)
+    expected = np.array([[0.4472135954999579, 0.8944271909999159], [0.6, 0.8]])
+    np.testing.assert_allclose(out, expected)

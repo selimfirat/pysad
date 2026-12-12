@@ -58,6 +58,20 @@ class FluxEV(BaseModel):
         calibration_size (int): Number k of initial smoothed fluctuations for threshold calibration (Default=1000).
         alpha (float): EWMA weight in (0, 1] (Default=0.2).
         risk (float): Tail probability q in (0, 0.02) (Default=0.001).
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.models import FluxEV
+        >>> model = FluxEV(window_size=2, period=None, calibration_size=2)
+        >>> for x in [1.0, 1.0, 1.0, 1.0, 1.0, 5.0]:
+        ...     score = model.fit_score_partial(np.array([x]))
+        ...     print(round(score, 4))
+        0.0
+        0.0
+        0.0
+        0.0
+        0.0
+        1.8856
     """
 
     _has_decision_rule: ClassVar[bool] = True

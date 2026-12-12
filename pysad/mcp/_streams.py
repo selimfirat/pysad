@@ -8,11 +8,8 @@ from numpy.typing import NDArray
 
 from pysad.utils import ArrayStreamer, CSVStreamer, Data, generate_stream
 
-_BUNDLED_SOURCES = {
-    "nyc_taxi": ("nab/realKnownCause/nyc_taxi.csv", True),
-    "arrhythmia": ("arrhythmia.mat", False),
-    "creditcard": ("creditcard/creditcard.arff", False),
-}
+# Every built-in dataset name that Data.get_data can load, across all dataset groups.
+_DATASET_NAMES = frozenset(name for group in Data.dataset_groups() for name in Data.datasets(group))
 
 
 def _load_csv(
@@ -48,27 +45,32 @@ def load_stream(
 ) -> tuple[list[NDArray[Any]], list[int] | None] | None:
     """Load a named stream or CSV file. Return None for an unknown source.
 
+    Dataset sources are the file names returned by ``Data.datasets()`` for every
+    dataset group, for example ``"odds/cardio.mat"``,
+    ``"nab/realKnownCause/nyc_taxi.csv"``, ``"smd/machine-1-1.txt"``, or
+    ``"yahoo/real_1.csv"``. They are loaded through ``Data.get_data``. Local CSV
+    file paths still end with ``.csv`` and are read with :func:`_load_csv`.
+
     Args:
-        source: Built-in source name or CSV path.
+        source: Built-in dataset name, "synthetic", or CSV file path.
         max_points: Point limit. Synthetic streams contain at least 200 points.
         feature_columns: Comma-separated CSV column indices, or None for all features.
+            Only used for local CSV files.
         label_column: CSV label column index, or None for no label column.
+            Only used for local CSV files.
 
     Returns:
         Feature vectors and labels, or None for an unknown source.
     """
-    if source.endswith(".csv"):
-        return _load_csv(source, max_points, feature_columns, label_column)
-    if source == "synthetic":
-        X, y = generate_stream(num_instances=max(max_points or 1000, 200))
-    elif source in _BUNDLED_SOURCES:
-        path, drop_first = _BUNDLED_SOURCES[source]
-        X, y = Data().get_data(path, download=True)
-        if drop_first:
-            X = X[:, 1:]
+    if source in _DATASET_NAMES:
+        X, y = Data().get_data(source, download=True)
         if max_points:
             X = X[:max_points]
             y = y[:max_points] if y is not None else None
+    elif source == "synthetic":
+        X, y = generate_stream(num_instances=max(max_points or 1000, 200))
+    elif source.endswith(".csv"):
+        return _load_csv(source, max_points, feature_columns, label_column)
     else:
         return None
     return list(ArrayStreamer().iter(X)), y.tolist() if y is not None else None

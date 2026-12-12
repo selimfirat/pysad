@@ -397,6 +397,7 @@ These starting points come from the design of each method. They are not benchmar
 | `DenStream` | DenStream density-based streaming anomaly detector (Cao et al., 2006) |
 | `OnlineKMeans` | Scores each instance by its squared Euclidean distance to the nearest center of the online k-means clustering of Liberty et al. (Liberty et al., 2016) |
 | `StreamingRHF` | Scores each instance with a streaming random histogram forest (Nesic et al., 2022) |
+| `SedanSpot` | Scores each edge of a graph stream by bridge anomaly on a bounded reservoir sample (Eswaran & Faloutsos, 2018) |
 
 **Univariate**
 

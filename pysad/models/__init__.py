@@ -56,6 +56,7 @@ from .rs_hash import RSHash
 from .sand import SAND
 from .sdostream import SDOstream
 from .seasonal_esd import SeasonalESD, SeasonalHybridESD
+from .sedanspot import SedanSpot
 from .smart_sifter import SmartSifter
 from .spectral_residual import SpectralResidual
 from .standard_absolute_deviation import StandardAbsoluteDeviation
@@ -127,6 +128,7 @@ __all__ = [
     "SDOstream",
     "SeasonalESD",
     "SeasonalHybridESD",
+    "SedanSpot",
     "SmartSifter",
     "SpectralResidual",
     "StandardAbsoluteDeviation",

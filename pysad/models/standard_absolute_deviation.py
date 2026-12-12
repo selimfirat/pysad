@@ -30,6 +30,19 @@ class StandardAbsoluteDeviation(BaseModel):
 
     Raises:
         ValueError: If ``window_size`` is less than 1 or ``subtracted_statistic`` is not "mean" or "median".
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.models import StandardAbsoluteDeviation
+        >>> model = StandardAbsoluteDeviation()
+        >>> for x in [1.0, 2.0, 1.0, 2.0, 10.0]:
+        ...     score = model.fit_score_partial(np.array([x]))
+        ...     print(round(score, 4))
+        0.0
+        10000000000.0
+        1.0
+        1.4142
+        17.0
     """
 
     def __init__(

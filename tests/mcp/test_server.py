@@ -371,13 +371,19 @@ async def test_list_calibrators_returns_names_and_descriptions(mock_context) -> 
 
 
 async def test_list_data_sources_returns_names_and_descriptions(mock_context) -> None:
-    """The data source list includes the documented source choices."""
+    """The data source list includes every dataset group from Data.dataset_groups()."""
+    from pysad.utils import Data
+
     result = await list_data_sources(ctx=mock_context)
 
     assert result["success"] is True
-    names = {item["name"] for item in result["sources"]}
-    assert {"synthetic", "nyc_taxi", "arrhythmia", "creditcard", "csv_file"} <= names
-    assert all(item["description"] for item in result["sources"])
+    sources = {item["name"]: item["description"] for item in result["sources"]}
+    names = set(sources)
+    assert set(Data.dataset_groups()) <= names
+    assert {"synthetic", "csv_file"} <= names
+    for group in Data.dataset_groups():
+        assert sources[group] == Data.dataset_group_description(group)
+    assert all(desc for desc in sources.values())
 
 
 async def test_session_state_isolation() -> None:

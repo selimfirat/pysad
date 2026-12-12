@@ -32,6 +32,7 @@ from numpy.typing import NDArray
 from pysad.mcp._streams import load_stream
 from pysad.mcp.tools import register_all_tools
 from pysad.models import __all__ as MODEL_NAMES
+from pysad.utils import Data
 from pysad.utils._naming import calibrator_alias, snake_case
 
 _CALIBRATION_MODULE = "pysad.transform.probability_calibration"
@@ -126,7 +127,9 @@ def create_mcp_server(*, allow_local_csv: bool = True) -> MCPServer:
                 "success": False,
                 "error": (
                     "Local CSV file paths are disabled on the hosted MCP server. "
-                    "Use 'synthetic', 'nyc_taxi', 'arrhythmia', or 'creditcard', "
+                    "Use 'synthetic' or a dataset group such as 'odds/cardio.mat', "
+                    "'nab/realKnownCause/nyc_taxi.csv', 'smd/machine-1-1.txt', "
+                    "'smap/P-1.npy', 'yahoo/real_1.csv', or 'swat/swat_test.csv', "
                     "or pass feature vectors directly."
                 ),
             }
@@ -286,7 +289,10 @@ async def initialize_stream(
     """Initialize a data stream for anomaly detection.
 
     Args:
-        source: Data source (synthetic, nyc_taxi, arrhythmia, creditcard, or CSV file path).
+        source: Data source ("synthetic", a dataset group file name such as
+            "odds/cardio.mat", "nab/realKnownCause/nyc_taxi.csv",
+            "smd/machine-1-1.txt", "smap/P-1.npy", "yahoo/real_1.csv", or
+            "swat/swat_test.csv"), or CSV file path.
         max_points: Maximum number of points to process.
         feature_columns: Feature column names for CSV files (comma-separated).
         label_column: Label column name for CSV files.
@@ -547,13 +553,11 @@ async def list_data_sources(ctx: Context[Any, Any] | None = None) -> dict[str, A
     Returns:
         Dictionary with list of available data sources.
     """
-    sources = {
+    sources: dict[str, str] = {
         "synthetic": "Synthetic stream with injected anomalies",
-        "nyc_taxi": "NYC Taxi passenger count (NAB dataset)",
-        "arrhythmia": "Arrhythmia dataset (ODDS)",
-        "creditcard": "Credit card fraud dataset (ULB)",
-        "csv_file": "Custom CSV file (provide path as source)",
     }
+    sources.update({name: Data.dataset_group_description(name) for name in Data.dataset_groups()})
+    sources["csv_file"] = "Custom CSV file (provide path as source)"
 
     return {
         "success": True,

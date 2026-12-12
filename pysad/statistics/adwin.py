@@ -53,6 +53,16 @@ class ADWINMeter(BaseStatistic):
         max_buckets (int): The largest number of buckets of each size.
         width (int): The number of items in the window.
         drift_detected (bool): Whether the last update shrank the window.
+
+    Examples:
+        >>> from pysad.statistics import ADWINMeter
+        >>> meter = ADWINMeter()
+        >>> for value in [0.25, 0.5, 0.75]:
+        ...     _ = meter.update(value)
+        >>> meter.get()
+        0.5
+        >>> meter.width
+        3
     """
 
     __slots__ = (

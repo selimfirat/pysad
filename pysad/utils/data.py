@@ -72,20 +72,28 @@ _TSB_DRIFT_PREFIX = "tsb-drift/"
 _YAHOO_PREFIX = "yahoo/"
 _SWAT_PREFIX = "swat/"
 
-_DATASET_GROUPS: dict[str, tuple[str, Callable[[], Any]]] = {
-    "odds": ("", lambda: _CHECKSUMS),
-    "nab": ("nab/", lambda: _NAB_CHECKSUMS),
-    "nab-real-world": ("nab/", lambda: _NAB_REAL_WORLD),
-    "ucr": ("ucr/", lambda: _UCR_SERIES),
-    "kddcup99": ("", lambda: ["kddcup99/http.csv"]),
-    "smd": ("smd/", lambda: _SMD_CHECKSUMS),
-    "smap": (_SMAP_PREFIX, lambda: _SMAP_CHECKSUMS),
-    "msl": ("msl/", lambda: _MSL_CHECKSUMS),
-    "creditcard": ("", lambda: [_CREDITCARD_FILE]),
-    "insects": ("insects/", lambda: _INSECTS_FILES),
-    "tsb-drift": (_TSB_DRIFT_PREFIX, lambda: _TSB_DRIFT_SERIES),
-    "yahoo": (_YAHOO_PREFIX, lambda: _YAHOO_CHECKSUMS),
-    "swat": (_SWAT_PREFIX, lambda: _SWAT_CHECKSUMS),
+_DATASET_GROUPS: dict[str, tuple[str, Callable[[], Any], str]] = {
+    "odds": ("", lambda: _CHECKSUMS, "17 multivariate ODDS anomaly detection datasets"),
+    "nab": ("nab/", lambda: _NAB_CHECKSUMS, "58 univariate NAB time series"),
+    "nab-real-world": ("nab/", lambda: _NAB_REAL_WORLD, "47 real-world NAB time series"),
+    "ucr": ("ucr/", lambda: _UCR_SERIES, "250 univariate UCR time series anomaly archive entries"),
+    "kddcup99": ("", lambda: ["kddcup99/http.csv"], "KDD Cup 99 http connections"),
+    "smd": ("smd/", lambda: _SMD_CHECKSUMS, "28 Server Machine Dataset test machines"),
+    "smap": (_SMAP_PREFIX, lambda: _SMAP_CHECKSUMS, "54 SMAP satellite telemetry channels"),
+    "msl": ("msl/", lambda: _MSL_CHECKSUMS, "27 MSL rover telemetry channels"),
+    "creditcard": ("", lambda: [_CREDITCARD_FILE], "credit card fraud transactions"),
+    "insects": ("insects/", lambda: _INSECTS_FILES, "4 INSECTS insect flight streams"),
+    "tsb-drift": (
+        _TSB_DRIFT_PREFIX,
+        lambda: _TSB_DRIFT_SERIES,
+        "75 TSB-drift distribution-drift series",
+    ),
+    "yahoo": (
+        _YAHOO_PREFIX,
+        lambda: _YAHOO_CHECKSUMS,
+        "67 Yahoo S5 A1Benchmark production-traffic series",
+    ),
+    "swat": (_SWAT_PREFIX, lambda: _SWAT_CHECKSUMS, "SWaT secure water treatment sensor readings"),
 }
 
 
@@ -302,9 +310,35 @@ class Data:
         """
         if source not in _DATASET_GROUPS:
             raise ValueError(f"source must be one of {_SOURCES}, got {source!r}.")
-        prefix, get_entries = _DATASET_GROUPS[source]
+        prefix, get_entries, _ = _DATASET_GROUPS[source]
         entries = get_entries()
         return [prefix + name for name in entries] if prefix else list(entries)
+
+    @staticmethod
+    def dataset_groups() -> list[str]:
+        """Return the names of all dataset groups.
+
+        Returns:
+            list[str]: The names of the dataset groups, in sorted order.
+        """
+        return sorted(_DATASET_GROUPS)
+
+    @staticmethod
+    def dataset_group_description(group: str) -> str:
+        """Return the short description of a dataset group.
+
+        Args:
+            group (str): The name of a dataset group, as returned by :meth:`dataset_groups`.
+
+        Returns:
+            str: The short description of the dataset group.
+
+        Raises:
+            ValueError: If ``group`` is not a known dataset group.
+        """
+        if group not in _DATASET_GROUPS:
+            raise ValueError(f"Unknown dataset group: {group!r}.")
+        return _DATASET_GROUPS[group][2]
 
     @staticmethod
     def metadata(data_file: str) -> dict[str, str]:

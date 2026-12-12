@@ -54,6 +54,14 @@ class EWMAControlChartMeter(BaseStatistic):
         limit_ (float): The current half-width of the control limits, or 0.0
             before the first update.
         drift_detected (bool): Whether the last update fell outside the limits.
+
+    Examples:
+        >>> from pysad.statistics import EWMAControlChartMeter
+        >>> meter = EWMAControlChartMeter()
+        >>> for value in [1.0, 2.0, 3.0]:
+        ...     _ = meter.update(value)
+        >>> print(meter.get(), meter.drift_detected)
+        1.048 True
     """
 
     def __init__(

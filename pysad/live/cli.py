@@ -168,8 +168,7 @@ Examples:
         type=_parse_json_object,
         default="{}",
         help=(
-            "Additional detector arguments as JSON string, "
-            "e.g. '{\"num_bins\": 20}' (default: {})"
+            "Additional detector arguments as JSON string, e.g. '{\"num_bins\": 20}' (default: {})"
         ),
     )
 

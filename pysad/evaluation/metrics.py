@@ -417,6 +417,13 @@ class PrecisionMetric(_ConfusionMatrixMetric):
 
     Args:
         threshold (float or None): The score at or above which an instance is predicted anomalous. None expects 0/1 predictions (Default=None).
+
+    Examples:
+        >>> from pysad.evaluation import PrecisionMetric
+        >>> metric = PrecisionMetric(threshold=0.5)
+        >>> _ = metric.update_batch([1, 1, 1, 0, 0], [0.9, 0.8, 0.7, 0.6, 0.1])
+        >>> metric.get()
+        0.75
     """
 
     def get(self) -> float:
@@ -435,6 +442,13 @@ class RecallMetric(_ConfusionMatrixMetric):
 
     Args:
         threshold (float or None): The score at or above which an instance is predicted anomalous. None expects 0/1 predictions (Default=None).
+
+    Examples:
+        >>> from pysad.evaluation import RecallMetric
+        >>> metric = RecallMetric(threshold=0.5)
+        >>> _ = metric.update_batch([1, 1, 1, 1, 0], [0.9, 0.8, 0.7, 0.2, 0.1])
+        >>> metric.get()
+        0.75
     """
 
     def get(self) -> float:
@@ -453,6 +467,13 @@ class F1Metric(_ConfusionMatrixMetric):
 
     Args:
         threshold (float or None): The score at or above which an instance is predicted anomalous. None expects 0/1 predictions (Default=None).
+
+    Examples:
+        >>> from pysad.evaluation import F1Metric
+        >>> metric = F1Metric(threshold=0.5)
+        >>> _ = metric.update_batch([1, 1, 1, 1, 0, 0], [0.9, 0.8, 0.7, 0.2, 0.6, 0.1])
+        >>> metric.get()
+        0.75
     """
 
     def get(self) -> float:

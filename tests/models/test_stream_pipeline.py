@@ -315,3 +315,54 @@ def _assert_pipeline_matches_manual_loop(model_factory, X, stage_factories):
     continuation = stream_pipe.fit_score(X)
     for pipeline in (batch_pipe, fitted, partial_fitted):
         np.testing.assert_array_equal(pipeline.fit_score(X), continuation)
+
+
+def test_stream_pipeline_init_raises_valueerror_when_probability_postprocessor_follows_decision_model():
+    from pysad.models import FRAHST, StreamPipeline
+    from pysad.transform.probability_calibration import ConformalProbabilityCalibrator
+
+    with pytest.raises(ValueError, match="binary decision output"):
+        StreamPipeline(
+            model=FRAHST(random_state=0),
+            postprocessors=[ConformalProbabilityCalibrator(window_size=50)],
+        )
+
+
+def test_stream_pipeline_output_kind_falls_back_to_model_when_no_postprocessors():
+    from pysad.models import FRAHST, LODA, StreamPipeline
+
+    score_pipe = StreamPipeline(model=LODA(random_state=0))
+    assert score_pipe.postprocessors == ()
+    assert score_pipe.output_kind == "score"
+
+    decision_pipe = StreamPipeline(model=FRAHST(random_state=0))
+    assert decision_pipe.postprocessors == ()
+    assert decision_pipe.output_kind == "decision"
+
+
+def test_stream_pipeline_or_and_ror_return_notimplemented_for_incompatible_operands():
+    from pysad.models import LODA
+    from pysad.transform.preprocessing import InstanceStandardScaler
+
+    pipe = InstanceStandardScaler() | LODA(random_state=0)
+
+    assert pipe.__or__(5) is NotImplemented
+    assert pipe.__ror__(5) is NotImplemented
+
+
+def test_stream_pipeline_predict_paths_raise_typeerror_on_score_only_pipeline():
+    import numpy as np
+
+    from pysad.models import LODA, StreamPipeline
+
+    pipe = StreamPipeline(model=LODA(random_state=0))
+    X = np.random.RandomState(0).rand(10, 3)
+
+    with pytest.raises(TypeError):
+        pipe.predict_partial(X[0])
+    with pytest.raises(TypeError):
+        pipe.fit_predict_partial(X[0])
+    with pytest.raises(TypeError):
+        pipe.predict(X)
+    with pytest.raises(TypeError):
+        pipe.fit_predict(X)

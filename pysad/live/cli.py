@@ -167,7 +167,9 @@ Examples:
         "--detector-kwargs",
         type=_parse_json_object,
         default="{}",
-        help="Additional detector arguments as JSON string (default: {})",
+        help=(
+            "Additional detector arguments as JSON string, e.g. '{\"num_bins\": 20}' (default: {})"
+        ),
     )
 
     # Calibrator options
@@ -191,7 +193,10 @@ Examples:
         "--calibrator-kwargs",
         type=_parse_json_object,
         default="{}",
-        help="Additional calibrator arguments as JSON string (default: {})",
+        help=(
+            "Additional calibrator arguments as JSON string, "
+            "e.g. '{\"window_size\": 50}' (default: {})"
+        ),
     )
 
     # Alert threshold

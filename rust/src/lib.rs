@@ -26,6 +26,7 @@ fn pysad_kernels(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<models::exact_storm::PyExactStormEngine>()?;
     module.add_class::<models::pewma::PyPewmaEngine>()?;
     module.add_class::<models::mad::PyMadEngine>()?;
+    module.add_class::<models::sad::PySadEngine>()?;
     module.add_class::<models::knn_cad::PyKnnCadEngine>()?;
     module.add_class::<models::rs_hash::PyRsHashEngine>()?;
     module.add_class::<models::xstream::PyXStreamEngine>()?;
@@ -40,6 +41,7 @@ fn pysad_kernels(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<models::incremental_lof::PyIncrementalLofEngine>()?;
     module.add_class::<models::online_ocsvm::PyOnlineOcsvmEngine>()?;
     module.add_class::<models::midas::PyMidasEngine>()?;
+    module.add_class::<models::fluxev::PyFluxEvEngine>()?;
     module.add_class::<models::denstream::PyDenStreamEngine>()?;
     module.add_class::<models::kitnet::PyKitNetEngine>()?;
     module.add_class::<models::absad::PyAbsadEngine>()?;
@@ -52,5 +54,9 @@ fn pysad_kernels(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<transforms::postprocessors::PyMaxPostprocessorEngine>()?;
     module.add_class::<transforms::postprocessors::PyZScorePostprocessorEngine>()?;
     module.add_class::<transforms::standard_scaler::PyStandardScalerEngine>()?;
+    module.add_class::<statistics::adwin::PyAdwinEngine>()?;
+    module.add_class::<statistics::ddm::PyDdmEngine>()?;
+    module.add_class::<statistics::ddm::PyEddmEngine>()?;
+    module.add_class::<statistics::page_hinkley::PyPageHinkleyEngine>()?;
     Ok(())
 }

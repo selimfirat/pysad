@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 
+from pysad import _kernels
 from pysad.core.base_statistic import BaseStatistic
 
 
@@ -68,11 +69,12 @@ class ADWINMeter(BaseStatistic):
     __slots__ = (
         "delta",
         "max_buckets",
-        "width",
-        "drift_detected",
+        "_py_width",
+        "_py_drift_detected",
         "_sum",
         "_sq_dev",
         "_buckets",
+        "_rust_engine",
     )
 
     def __init__(self, delta: float = 0.002, max_buckets: int = 5) -> None:
@@ -81,11 +83,36 @@ class ADWINMeter(BaseStatistic):
 
         self.delta = delta
         self.max_buckets = max_buckets
-        self.width = 0
-        self.drift_detected = False
+        self._py_width = 0
+        self._py_drift_detected = False
         self._sum = 0.0
         self._sq_dev = 0.0
         self._buckets: list[list[list[float]]] = []
+        self._rust_engine = (
+            _kernels.AdwinEngine(delta=float(delta), max_buckets=int(max_buckets))
+            if _kernels.should_use_rust(None, _kernels.AdwinEngine)
+            else None
+        )
+
+    @property
+    def width(self) -> int:
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return int(self._rust_engine.width)
+        return self._py_width
+
+    @width.setter
+    def width(self, value: int) -> None:
+        self._py_width = value
+
+    @property
+    def drift_detected(self) -> bool:
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return bool(self._rust_engine.drift_detected)
+        return self._py_drift_detected
+
+    @drift_detected.setter
+    def drift_detected(self, value: bool) -> None:
+        self._py_drift_detected = value
 
     def update(self, num: float) -> ADWINMeter:
         """Updates the statistic with the value for a timestep.
@@ -96,22 +123,30 @@ class ADWINMeter(BaseStatistic):
         Returns:
             object: self.
         """
-        if self.width > 0:
-            diff = num - self._sum / self.width
-            self._sq_dev += diff * diff * self.width / (self.width + 1)
+        if self._rust_engine is not None:
+            self._rust_engine.update(float(num))
+            if not _kernels.is_verify_mode():
+                return self
+
+        if self._py_width > 0:
+            diff = num - self._sum / self._py_width
+            self._sq_dev += diff * diff * self._py_width / (self._py_width + 1)
         self._sum += num
-        self.width += 1
+        self._py_width += 1
 
         if not self._buckets:
             self._buckets.append([])
         self._buckets[0].append([num, 0.0])
         self._compress()
 
-        self.drift_detected = False
+        self._py_drift_detected = False
         while self._has_cut():
             self._drop_oldest()
-            self.drift_detected = True
+            self._py_drift_detected = True
 
+        if self._rust_engine is not None:
+            assert self._rust_engine.width == self._py_width
+            assert self._rust_engine.drift_detected == self._py_drift_detected
         return self
 
     def get(self) -> float:
@@ -120,7 +155,9 @@ class ADWINMeter(BaseStatistic):
         Returns:
             float: The mean of the window, or 0.0 before any value has been added.
         """
-        return self._sum / self.width if self.width else 0.0
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return float(self._rust_engine.get())
+        return self._sum / self._py_width if self._py_width else 0.0
 
     def _compress(self) -> None:
         for level, buckets in enumerate(self._buckets):
@@ -143,7 +180,7 @@ class ADWINMeter(BaseStatistic):
         Tests splits from newest to oldest (smallest W0 first), as in the
         original ADWIN2 bucket-based implementation.
         """
-        n = self.width
+        n = self._py_width
         if n < 2:
             return False
 
@@ -178,16 +215,16 @@ class ADWINMeter(BaseStatistic):
 
         size = 2**level
         bucket_sum, bucket_sq_dev = self._buckets[level].pop(0)
-        rest = self.width - size
+        rest = self._py_width - size
         if rest > 0:
             diff = bucket_sum / size - (self._sum - bucket_sum) / rest
             self._sq_dev = max(
-                0.0, self._sq_dev - bucket_sq_dev - diff * diff * size * rest / self.width
+                0.0, self._sq_dev - bucket_sq_dev - diff * diff * size * rest / self._py_width
             )
         else:
             self._sq_dev = 0.0
         self._sum -= bucket_sum
-        self.width = rest
+        self._py_width = rest
 
         while self._buckets and not self._buckets[-1]:
             self._buckets.pop()

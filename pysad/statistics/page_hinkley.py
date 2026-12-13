@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from pysad import _kernels
 from pysad.core.base_statistic import BaseStatistic
 
 
@@ -67,11 +68,12 @@ class PageHinkleyMeter(BaseStatistic):
         "delta",
         "threshold",
         "min_instances",
-        "num_items",
-        "mean",
-        "g_plus",
-        "g_minus",
-        "drift_detected",
+        "_py_num_items",
+        "_py_mean",
+        "_py_g_plus",
+        "_py_g_minus",
+        "_py_drift_detected",
+        "_rust_engine",
     )
 
     def __init__(
@@ -90,11 +92,70 @@ class PageHinkleyMeter(BaseStatistic):
         self.delta = delta
         self.threshold = threshold
         self.min_instances = min_instances
-        self.num_items = 0
-        self.mean = 0.0
-        self.g_plus = 0.0
-        self.g_minus = 0.0
-        self.drift_detected = False
+        self._py_num_items = 0
+        self._py_mean = 0.0
+        self._py_g_plus = 0.0
+        self._py_g_minus = 0.0
+        self._py_drift_detected = False
+        self._rust_engine = (
+            _kernels.PageHinkleyEngine(
+                delta=float(delta),
+                threshold=float(threshold),
+                min_instances=int(min_instances),
+            )
+            if _kernels.should_use_rust(None, _kernels.PageHinkleyEngine)
+            else None
+        )
+
+    @property
+    def num_items(self) -> int:
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return int(self._rust_engine.num_items)
+        return self._py_num_items
+
+    @num_items.setter
+    def num_items(self, value: int) -> None:
+        self._py_num_items = value
+
+    @property
+    def mean(self) -> float:
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return float(self._rust_engine.mean)
+        return self._py_mean
+
+    @mean.setter
+    def mean(self, value: float) -> None:
+        self._py_mean = value
+
+    @property
+    def g_plus(self) -> float:
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return float(self._rust_engine.g_plus)
+        return self._py_g_plus
+
+    @g_plus.setter
+    def g_plus(self, value: float) -> None:
+        self._py_g_plus = value
+
+    @property
+    def g_minus(self) -> float:
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return float(self._rust_engine.g_minus)
+        return self._py_g_minus
+
+    @g_minus.setter
+    def g_minus(self, value: float) -> None:
+        self._py_g_minus = value
+
+    @property
+    def drift_detected(self) -> bool:
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return bool(self._rust_engine.drift_detected)
+        return self._py_drift_detected
+
+    @drift_detected.setter
+    def drift_detected(self, value: bool) -> None:
+        self._py_drift_detected = value
 
     def update(self, num: float) -> PageHinkleyMeter:
         """Updates the statistic with the value for a timestep.
@@ -105,23 +166,31 @@ class PageHinkleyMeter(BaseStatistic):
         Returns:
             PageHinkleyMeter: self.
         """
-        if self.drift_detected:
-            self.g_plus = self.g_minus = 0.0
-            self.num_items = 0
-            self.mean = 0.0
+        if self._rust_engine is not None:
+            self._rust_engine.update(float(num))
+            if not _kernels.is_verify_mode():
+                return self
 
-        self.num_items += 1
-        self.mean += (num - self.mean) / self.num_items
+        if self._py_drift_detected:
+            self._py_g_plus = self._py_g_minus = 0.0
+            self._py_num_items = 0
+            self._py_mean = 0.0
 
-        deviation = num - self.mean
-        self.g_plus = max(0.0, self.g_plus + deviation - self.delta)
-        self.g_minus = min(0.0, self.g_minus + deviation + self.delta)
+        self._py_num_items += 1
+        self._py_mean += (num - self._py_mean) / self._py_num_items
 
-        if self.num_items >= self.min_instances:
-            self.drift_detected = self.get() > self.threshold
+        deviation = num - self._py_mean
+        self._py_g_plus = max(0.0, self._py_g_plus + deviation - self.delta)
+        self._py_g_minus = min(0.0, self._py_g_minus + deviation + self.delta)
+
+        if self._py_num_items >= self.min_instances:
+            self._py_drift_detected = max(self._py_g_plus, -self._py_g_minus) > self.threshold
         else:
-            self.drift_detected = False
+            self._py_drift_detected = False
 
+        if self._rust_engine is not None:
+            assert abs(self._rust_engine.get() - max(self._py_g_plus, -self._py_g_minus)) <= 1e-10
+            assert self._rust_engine.drift_detected == self._py_drift_detected
         return self
 
     def get(self) -> float:
@@ -130,4 +199,6 @@ class PageHinkleyMeter(BaseStatistic):
         Returns:
             float: The two-sided Page-Hinkley statistic, ``max(g+, -g-)``.
         """
-        return max(self.g_plus, -self.g_minus)
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return float(self._rust_engine.get())
+        return max(self._py_g_plus, -self._py_g_minus)

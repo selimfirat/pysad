@@ -82,6 +82,18 @@ def check_feature_bounds(
 
     Raises:
         ValueError: If the arrays are empty, have different shapes, are not 1-D, have non-finite values, or have a minimum above its maximum.
+
+    Examples:
+        >>> from pysad.utils import check_feature_bounds
+        >>> mins, maxes = check_feature_bounds([0, 1], [10, 5])
+        >>> mins.tolist()
+        [0.0, 1.0]
+        >>> maxes.tolist()
+        [10.0, 5.0]
+        >>> check_feature_bounds([3.0], [1.0])
+        Traceback (most recent call last):
+            ...
+        ValueError: feature_mins must not exceed feature_maxes.
     """
     mins = np.array(feature_mins, dtype=np.float64)
     maxes = np.array(feature_maxes, dtype=np.float64)
@@ -113,6 +125,15 @@ def check_univariate(X: Any, name: str = "Model", *, reject_nan: bool = False) -
 
     Raises:
         ValueError: If the instance does not hold exactly one value, or if reject_nan is True and the value is NaN.
+
+    Examples:
+        >>> from pysad.utils import check_univariate
+        >>> check_univariate([2.5])
+        2.5
+        >>> check_univariate([1.0, 2.0], name="MyModel")
+        Traceback (most recent call last):
+            ...
+        ValueError: MyModel is univariate: expected an instance with one value, got an instance of shape (2,).
     """
     values = np.asarray(X, dtype=np.float64).ravel()
     if values.size != 1:

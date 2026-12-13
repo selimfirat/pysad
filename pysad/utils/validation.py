@@ -135,6 +135,18 @@ def check_univariate(X: Any, name: str = "Model", *, reject_nan: bool = False) -
             ...
         ValueError: MyModel is univariate: expected an instance with one value, got an instance of shape (2,).
     """
+    if isinstance(X, np.ndarray) and X.size == 1 and X.dtype.kind in "fiu":
+        val = float(X.item())
+        if reject_nan and math.isnan(val):
+            raise ValueError(f"{name} does not accept NaN values.")
+        return val
+    t = type(X)
+    if t is float or t is int:
+        val = float(X)
+        if reject_nan and math.isnan(val):
+            raise ValueError(f"{name} does not accept NaN values.")
+        return val
+
     values = np.asarray(X, dtype=np.float64).ravel()
     if values.size != 1:
         raise ValueError(

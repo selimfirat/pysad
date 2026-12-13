@@ -129,8 +129,8 @@ AdwinEngine = _load_kernel(_mod, "AdwinEngine")
 DdmEngine = _load_kernel(_mod, "DdmEngine")
 EddmEngine = _load_kernel(_mod, "EddmEngine")
 PageHinkleyEngine = _load_kernel(_mod, "PageHinkleyEngine")
-TimeDecayedAurocEngine: Any = None
-WindowedAurocEngine: Any = None
+TimeDecayedAurocEngine = _load_kernel(_mod, "TimeDecayedAurocEngine")
+WindowedAurocEngine = _load_kernel(_mod, "WindowedAurocEngine")
 
 fused_pipeline_fit_score = _load_kernel(_mod, "fused_pipeline_fit_score")
 fused_pipeline_score = _load_kernel(_mod, "fused_pipeline_score")

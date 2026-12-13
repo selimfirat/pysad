@@ -132,12 +132,12 @@ PageHinkleyEngine = _load_kernel(_mod, "PageHinkleyEngine")
 TimeDecayedAurocEngine: Any = None
 WindowedAurocEngine: Any = None
 
-fused_pipeline_fit_score: Any = None
-fused_pipeline_score: Any = None
-run_multi_stream_fit_score: Any = None
-fused_ensemble_fit_score_batch: Any = None
-fused_ensemble_score_batch: Any = None
-fused_drift_adaptive_run_segment: Any = None
+fused_pipeline_fit_score = _load_kernel(_mod, "fused_pipeline_fit_score")
+fused_pipeline_score = _load_kernel(_mod, "fused_pipeline_score")
+run_multi_stream_fit_score = _load_kernel(_mod, "run_multi_stream_fit_score")
+fused_ensemble_fit_score_batch = _load_kernel(_mod, "fused_ensemble_fit_score_batch")
+fused_ensemble_score_batch = _load_kernel(_mod, "fused_ensemble_score_batch")
+fused_drift_adaptive_run_segment = _load_kernel(_mod, "fused_drift_adaptive_run_segment")
 
 import contextlib as _contextlib  # noqa: E402
 import os as _os  # noqa: E402

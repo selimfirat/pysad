@@ -1,5 +1,6 @@
 pub mod core;
 pub mod models;
+pub mod pipeline;
 pub mod statistics;
 pub mod transforms;
 
@@ -58,5 +59,11 @@ fn pysad_kernels(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<statistics::ddm::PyDdmEngine>()?;
     module.add_class::<statistics::ddm::PyEddmEngine>()?;
     module.add_class::<statistics::page_hinkley::PyPageHinkleyEngine>()?;
+    module.add_function(wrap_pyfunction!(pipeline::fused_pipeline_fit_score, module)?)?;
+    module.add_function(wrap_pyfunction!(pipeline::fused_pipeline_score, module)?)?;
+    module.add_function(wrap_pyfunction!(pipeline::run_multi_stream_fit_score, module)?)?;
+    module.add_function(wrap_pyfunction!(pipeline::fused_ensemble_fit_score_batch, module)?)?;
+    module.add_function(wrap_pyfunction!(pipeline::fused_ensemble_score_batch, module)?)?;
+    module.add_function(wrap_pyfunction!(pipeline::fused_drift_adaptive_run_segment, module)?)?;
     Ok(())
 }

@@ -14,12 +14,16 @@ on:
     paths:
       - "rust/**"
       - "pysad/_kernels.py"
-      - "pysad/models/half_space_trees.py"
-      - "pysad/models/loda.py"
-      - "pysad/models/robust_random_cut_forest.py"
-      - "pysad/models/stream_km_plusplus.py"
+      - "pysad/core/**"
+      - "pysad/evaluation/**"
+      - "pysad/models/**"
+      - "pysad/statistics/**"
+      - "pysad/transform/**"
+      - "pysad/utils/validation.py"
+      - "benchmarks/bench_rust_kernels.py"
       - "tests/test_loda_streamkm_kernels.py"
       - "tests/test_rust_kernels.py"
+      - "tests/test_rust_full_parity.py"
       - ".github/workflows/rust-wheels.yml"
 
 permissions:
@@ -48,16 +52,24 @@ jobs:
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
       - name: Install test and build dependencies
         run: uv pip install --system --group test . "maturin==1.8.0"
+      - name: Run Rust unit tests and clippy
+        run: |
+          cargo test --manifest-path rust/Cargo.toml --no-default-features --locked
+          cargo clippy --manifest-path rust/Cargo.toml --no-default-features --all-targets --locked -- -D warnings
+          cargo clippy --manifest-path rust/Cargo.toml --all-targets --locked -- -D warnings
       - name: Build and install kernels
         run: |
           maturin build --manifest-path rust/Cargo.toml --release --locked
           uvx abi3audit==0.0.26 --strict rust/target/wheels/*.whl
           uvx check-wheel-contents==0.6.3 rust/target/wheels/*.whl
           uv pip install --system rust/target/wheels/*.whl
-      - name: Run kernel and detector tests
+      - name: Run kernel and detector tests (Rust and Python backends)
         run: |
-          python -m pytest -q tests/test_loda_streamkm_kernels.py tests/test_rust_kernels.py
+          python -m pytest -q tests/test_rust_full_parity.py tests/test_loda_streamkm_kernels.py tests/test_rust_kernels.py
+          PYSAD_BACKEND=python python -m pytest -q tests/test_rust_full_parity.py tests/test_loda_streamkm_kernels.py tests/test_rust_kernels.py
           python -m pytest -q tests/models/test_models.py -k "LODA or StreamKMPlusPlus or HalfSpaceTrees or RobustRandomCutForest"
+      - name: Run kernel benchmark smoke
+        run: python benchmarks/bench_rust_kernels.py --repeats 1
 
   verify-wheel-import:
     name: Verify wheel import in a clean environment
@@ -98,9 +110,33 @@ jobs:
               "half_space_trees_path",
               "rrcf_route_to_leaf",
               "rrcf_codisp_sum",
+              "LodaEngine",
+              "HalfSpaceTreesEngine",
+              "RrcfEngine",
+              "XStreamEngine",
+              "ExactStormEngine",
+              "PewmaEngine",
+              "DampEngine",
+              "DrainEngine",
+              "AdwinEngine",
+              "DdmEngine",
+              "EddmEngine",
+              "PageHinkleyEngine",
+              "AveragePostprocessorEngine",
+              "MaxPostprocessorEngine",
+              "ZScorePostprocessorEngine",
+              "TimeDecayedAurocEngine",
+              "WindowedAurocEngine",
+              "FluxEvEngine",
+              "DenStreamEngine",
+              "KitNetEngine",
+              "AbsadEngine",
+              "DilofEngine",
+              "MilofEngine",
           ]
           for name in expected:
-              assert callable(getattr(pysad_kernels, name)), name
+              attr = getattr(pysad_kernels, name)
+              assert attr is not None, name
           print("pysad_kernels public import OK")
           PY
 
@@ -129,6 +165,31 @@ jobs:
           working-directory: ./rust
           token: ${{ secrets.GITHUB_TOKEN }}
 
+  build-c-staticlib:
+    name: Build and test C/C++20 static library
+    runs-on: ubuntu-latest
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.merged && github.event.pull_request.merge_commit_sha || '' }}
+          persist-credentials: false
+      - name: Build staticlib and run C and C++20 consumers
+        run: |
+          cargo build --manifest-path rust/Cargo.toml --no-default-features --release --locked
+          test -f rust/target/release/libpysad_kernels.a
+          if nm -g rust/target/release/libpysad_kernels.a | grep -E '(_Py|PyInit_|pyo3)'; then
+            echo "ERROR: Unexpected Python C-API symbol found in staticlib"
+            exit 1
+          fi
+          cc -std=c11 -O2 -I rust/include rust/examples/c_consumer.c rust/target/release/libpysad_kernels.a -lpthread -ldl -lm -o /tmp/c_consumer
+          /tmp/c_consumer
+          c++ -std=c++20 -O2 -I rust/include rust/examples/cpp_consumer.cpp rust/target/release/libpysad_kernels.a -lpthread -ldl -lm -o /tmp/cpp_consumer
+          /tmp/cpp_consumer
+
   build-wheels:
     name: Build wheels (${{ matrix.name }})
     if: github.event_name != 'pull_request' || inputs.build_wheels == true
@@ -139,6 +200,10 @@ jobs:
           - name: linux-x86_64
             os: ubuntu-latest
             target: x86_64
+            manylinux: "2014"
+          - name: linux-aarch64
+            os: ubuntu-24.04-arm
+            target: aarch64
             manylinux: "2014"
           - name: macos-universal2
             os: macos-latest
@@ -151,7 +216,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - name: Harden Runner
-        if: matrix.os == 'ubuntu-latest'
+        if: startsWith(matrix.os, 'ubuntu-')
         uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: audit

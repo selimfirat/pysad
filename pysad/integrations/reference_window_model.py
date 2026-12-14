@@ -24,6 +24,22 @@ class ReferenceWindowModel(_BatchModel):
         initial_window_X (np.float64 array of shape (num_initial_instances, num_features)): Initial instances to fit (Default=None).
         initial_window_y (np.int32 array of shape (num_initial_instances,)): Initial window's ground truth labels. Used if not None. Needs to be ``None`` for the unsupervised ``model_cls`` models (Default=None).
         **kwargs (Keyword arguments): Keyword arguments that are passed to the ``model_cls``.
+
+    Examples:
+        >>> import numpy as np
+        >>> from sklearn.ensemble import IsolationForest
+        >>> from pysad.integrations import ReferenceWindowModel
+        >>> rng = np.random.default_rng(0)
+        >>> X = rng.normal(size=(10, 2))
+        >>> model = ReferenceWindowModel(
+        ...     model_cls=IsolationForest,
+        ...     window_size=4,
+        ...     sliding_size=2,
+        ...     random_state=0,
+        ... )
+        >>> scores = [model.fit_score_partial(x) for x in X]
+        >>> len(scores)
+        10
     """
 
     def __init__(

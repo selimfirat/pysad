@@ -26,6 +26,18 @@ class TEDA(BaseModel):
 
     - The model returns :math:`\lVert x - \mu_k \rVert^2 / \sigma_k^2` instead of the normalized eccentricity. The paper threshold changes with :math:`k`, so the normalized eccentricities of two points are not comparable. The returned score is above :math:`m^2` exactly when the paper flags the point, so the paper's rule with :math:`m = 3` is the fixed threshold 9.
     - The paper divides by zero when :math:`\sigma_k^2 = 0`, for example at the first point or on a constant stream. The model scores such a point 0.
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.models import TEDA
+        >>> model = TEDA()
+        >>> for x in [1.0, 2.0, 3.0, 10.0]:
+        ...     score = model.fit_score_partial(np.array([x]))
+        ...     print(round(score, 4))
+        0.0
+        1.0
+        1.5
+        2.88
     """
 
     __bibtex__: ClassVar[str | None] = """

@@ -7,6 +7,7 @@ from pysad.models import (
     FRAHST,
     GNGA,
     LODA,
+    TEDA,
     DriftAdaptiveDetector,
     FluxEV,
     OeSNNUAD,
@@ -179,6 +180,21 @@ def test_decision_models_predict_matches_paper_threshold_and_pre_fit_semantics()
     o_scores = o_ref.fit_score(X_uni)
     o_preds = o_pred.fit_predict(X_uni)
     np.testing.assert_array_equal(o_preds, (o_scores > o_ref.epsilon).astype(np.int64))
+
+    # TEDA: score above the paper's fixed threshold 9 triggers binary prediction 1.
+    X_uni2 = rng.normal(loc=0.0, scale=0.2, size=(40, 1))
+    X_uni2[30] = 8.0
+    t_ref = TEDA()
+    t_pred = TEDA()
+    t_scores = t_ref.fit_score(X_uni2)
+    t_preds = t_pred.fit_predict(X_uni2)
+    assert t_preds.dtype == np.int64
+    np.testing.assert_array_equal(t_preds, (t_scores > 9.0).astype(np.int64))
+    assert type(t_pred.predict_partial(X_uni2[0])) is int
+    np.testing.assert_array_equal(
+        t_pred.predict(X_uni2[:5]),
+        (t_ref.score(X_uni2[:5]) > 9.0).astype(np.int64),
+    )
 
 
 def test_decision_pipelines_and_drift_wrapper():

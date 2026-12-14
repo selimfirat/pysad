@@ -55,6 +55,7 @@ class TEDA(BaseModel):
         "Nothing",
         "Fixed: the count, the mean and the variance",
     )
+    _has_decision_rule: ClassVar[bool] = True
 
     def __init__(self) -> None:
         self.count_ = 0
@@ -98,3 +99,6 @@ class TEDA(BaseModel):
         _, _, variance, sq_dist = self._updated(X)
 
         return sq_dist / variance if variance > 0.0 else 0.0
+
+    def _decide_from_score(self, score: float) -> int:
+        return 1 if score > 9.0 else 0

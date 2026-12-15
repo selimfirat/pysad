@@ -493,48 +493,108 @@ impl StreamingDetector for MilofEngine {
     fn fit_partial(&mut self, x: &[f64]) -> KernelResult<()> {
         let full = self.fit_insert_only(x)?;
         if full {
-            // Standalone built-in c-means summary when used directly without sklearn
+            // Native Mt19937-seeded multi-restart k-means++ summary (10 restarts, 30 max Lloyd iters)
             let half = self.window_size / 2;
             let d = self.num_features;
             let ns = self.num_summaries;
+            let pts = &self.x_buf[..half * d];
+
+            let mut best_inertia = f64::INFINITY;
+            let mut best_centers = vec![0.0f64; ns * d];
+            let mut best_labels = vec![0usize; half];
+
             let mut centers = vec![0.0f64; ns * d];
-            for j in 0..ns {
-                let src = (j * half / ns).min(half - 1);
-                centers[j * d..(j + 1) * d].copy_from_slice(&self.x_buf[src * d..(src + 1) * d]);
-            }
+            let mut min_sq = vec![0.0f64; half];
             let mut labels = vec![0usize; half];
-            for _ in 0..10 {
+            let mut counts = vec![0usize; ns];
+            let mut sums = vec![0.0f64; ns * d];
+
+            for _restart in 0..10 {
+                // k-means++ initialization
+                let c0 = self.rng.randint_usize(0, half);
+                centers[..d].copy_from_slice(&pts[c0 * d..(c0 + 1) * d]);
                 for i in 0..half {
-                    let pt = &self.x_buf[i * d..(i + 1) * d];
-                    let mut best = 0usize;
-                    let mut best_d = f64::INFINITY;
-                    for j in 0..ns {
-                        let dv = sq_dist_f64(pt, &centers[j * d..(j + 1) * d]);
-                        if dv < best_d {
-                            best_d = dv;
-                            best = j;
+                    min_sq[i] = sq_dist_f64(&pts[i * d..(i + 1) * d], &centers[..d]);
+                }
+                for c in 1..ns {
+                    let total: f64 = min_sq.iter().sum();
+                    let chosen = if total <= 0.0 || !total.is_finite() {
+                        self.rng.randint_usize(0, half)
+                    } else {
+                        let target = self.rng.uniform(0.0, total);
+                        let mut acc = 0.0f64;
+                        let mut picked = half - 1;
+                        for (i, &w) in min_sq.iter().enumerate() {
+                            acc += w;
+                            if acc >= target {
+                                picked = i;
+                                break;
+                            }
+                        }
+                        picked
+                    };
+                    let new_c = &mut centers[c * d..(c + 1) * d];
+                    new_c.copy_from_slice(&pts[chosen * d..(chosen + 1) * d]);
+                    for i in 0..half {
+                        let dv = sq_dist_f64(&pts[i * d..(i + 1) * d], new_c);
+                        if dv < min_sq[i] {
+                            min_sq[i] = dv;
                         }
                     }
-                    labels[i] = best;
                 }
-                for j in 0..ns {
-                    let mut cnt = 0usize;
-                    let mut acc = vec![0.0f64; d];
+
+                // Lloyd refinement with early convergence break
+                let mut cur_inertia = f64::INFINITY;
+                for _iter in 0..30 {
+                    let mut changed = false;
+                    let mut inertia = 0.0f64;
+                    counts.fill(0);
+                    sums.fill(0.0);
                     for i in 0..half {
-                        if labels[i] == j {
-                            cnt += 1;
-                            for f in 0..d {
-                                acc[f] += self.x_buf[i * d + f];
+                        let pt = &pts[i * d..(i + 1) * d];
+                        let mut best = 0usize;
+                        let mut best_d = sq_dist_f64(pt, &centers[..d]);
+                        for j in 1..ns {
+                            let dv = sq_dist_f64(pt, &centers[j * d..(j + 1) * d]);
+                            if dv < best_d {
+                                best_d = dv;
+                                best = j;
+                            }
+                        }
+                        if labels[i] != best {
+                            labels[i] = best;
+                            changed = true;
+                        }
+                        inertia += best_d;
+                        counts[best] += 1;
+                        let sum_slice = &mut sums[best * d..(best + 1) * d];
+                        for (dst, &val) in sum_slice.iter_mut().zip(pt.iter()) {
+                            *dst += val;
+                        }
+                    }
+                    cur_inertia = inertia;
+                    for j in 0..ns {
+                        let cnt = counts[j];
+                        if cnt > 0 {
+                            let inv = 1.0 / (cnt as f64);
+                            let dst = &mut centers[j * d..(j + 1) * d];
+                            let src = &sums[j * d..(j + 1) * d];
+                            for (c_val, &s_val) in dst.iter_mut().zip(src.iter()) {
+                                *c_val = s_val * inv;
                             }
                         }
                     }
-                    if cnt > 0 {
-                        for f in 0..d {
-                            centers[j * d + f] = acc[f] / (cnt as f64);
-                        }
+                    if !changed && _iter > 0 {
+                        break;
                     }
                 }
+                if cur_inertia < best_inertia {
+                    best_inertia = cur_inertia;
+                    best_centers.copy_from_slice(&centers);
+                    best_labels.copy_from_slice(&labels);
+                }
             }
+
             let (fb_k, fb_r) = self.old_half_means();
             let mut weights = vec![0.0f64; ns];
             let mut kd = vec![0.0f64; ns];
@@ -544,7 +604,7 @@ impl StreamingDetector for MilofEngine {
                 let mut ks = 0.0f64;
                 let mut ir = 0.0f64;
                 for i in 0..half {
-                    if labels[i] == j {
+                    if best_labels[i] == j {
                         cnt += 1;
                         ks += self.k_dists[i];
                         ir += 1.0 / self.reach_dists[i];
@@ -559,7 +619,7 @@ impl StreamingDetector for MilofEngine {
                     rd[j] = fb_r;
                 }
             }
-            self.apply_summary(&centers, &weights, &kd, &rd)?;
+            self.apply_summary(&best_centers, &weights, &kd, &rd)?;
         }
         Ok(())
     }
@@ -644,9 +704,11 @@ impl PyMilofEngine {
     fn fit_insert_only(&mut self, x: PyReadonlyArray1<'_, f64>) -> PyResult<bool> {
         let arr = x.as_array();
         let full = if let Some(sl) = arr.as_slice() {
+            crate::models::ensure_no_nan(sl, "MiLOF")?;
             self.inner.fit_insert_only(sl)?
         } else {
             let v: Vec<f64> = arr.iter().copied().collect();
+            crate::models::ensure_no_nan(&v, "MiLOF")?;
             self.inner.fit_insert_only(&v)?
         };
         Ok(full)
@@ -676,36 +738,79 @@ impl PyMilofEngine {
     }
 
     fn score_partial(&self, x: PyReadonlyArray1<'_, f64>) -> PyResult<f64> {
-        let arr = x.as_array();
-        let s = if let Some(sl) = arr.as_slice() {
-            self.inner.score_partial(sl)?
-        } else {
-            let v: Vec<f64> = arr.iter().copied().collect();
-            self.inner.score_partial(&v)?
-        };
-        Ok(s)
+        crate::models::py_score_partial_checked(&self.inner, x, "MiLOF")
     }
 
     fn fit_partial(&mut self, x: PyReadonlyArray1<'_, f64>) -> PyResult<()> {
-        let arr = x.as_array();
-        if let Some(sl) = arr.as_slice() {
-            self.inner.fit_partial(sl)?;
-        } else {
-            let v: Vec<f64> = arr.iter().copied().collect();
-            self.inner.fit_partial(&v)?;
-        }
-        Ok(())
+        crate::models::py_fit_partial_checked(&mut self.inner, x, "MiLOF")
     }
 
     fn fit_score_partial(&mut self, x: PyReadonlyArray1<'_, f64>) -> PyResult<f64> {
+        crate::models::py_fit_score_partial_checked(&mut self.inner, x, "MiLOF")
+    }
+
+    fn fit_batch(&mut self, py: Python<'_>, x: PyReadonlyArray2<'_, f64>) -> PyResult<()> {
         let arr = x.as_array();
-        let s = if let Some(sl) = arr.as_slice() {
-            self.inner.fit_score_partial(sl)?
+        let (n, d) = arr.dim();
+        let owned;
+        let slice = if let Some(s) = arr.as_slice() {
+            s
         } else {
-            let v: Vec<f64> = arr.iter().copied().collect();
-            self.inner.fit_score_partial(&v)?
+            owned = arr.iter().copied().collect::<Vec<f64>>();
+            &owned
         };
-        Ok(s)
+        py.detach(|| self.inner.fit_batch(slice, n, d))?;
+        Ok(())
+    }
+
+    fn score_batch<'py>(
+        &self,
+        py: Python<'py>,
+        x: PyReadonlyArray2<'_, f64>,
+    ) -> PyResult<Bound<'py, PyArray1<f64>>> {
+        let arr = x.as_array();
+        let (n, d) = arr.dim();
+        let owned;
+        let slice = if let Some(s) = arr.as_slice() {
+            s
+        } else {
+            owned = arr.iter().copied().collect::<Vec<f64>>();
+            &owned
+        };
+        let mut out = vec![0.0f64; n];
+        py.detach(|| self.inner.score_batch(slice, n, d, &mut out))?;
+        Ok(out.into_pyarray(py))
+    }
+
+    fn fit_score_batch<'py>(
+        &mut self,
+        py: Python<'py>,
+        x: PyReadonlyArray2<'_, f64>,
+    ) -> PyResult<Bound<'py, PyArray1<f64>>> {
+        let arr = x.as_array();
+        let (n, d) = arr.dim();
+        let owned;
+        let slice = if let Some(s) = arr.as_slice() {
+            s
+        } else {
+            owned = arr.iter().copied().collect::<Vec<f64>>();
+            &owned
+        };
+        let mut out = vec![0.0f64; n];
+        py.detach(|| self.inner.fit_score_batch(slice, n, d, &mut out))?;
+        Ok(out.into_pyarray(py))
+    }
+
+    #[pyo3(signature = (keys, pos, has_gauss=0, gauss=0.0))]
+    fn set_mt_state(
+        &mut self,
+        keys: Vec<u32>,
+        pos: usize,
+        has_gauss: i32,
+        gauss: f64,
+    ) -> PyResult<()> {
+        self.inner.rng = Mt19937::from_state_slice(&keys, pos, has_gauss, gauss)?;
+        Ok(())
     }
 
     fn fit_score_until_full<'py>(

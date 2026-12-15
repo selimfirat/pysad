@@ -100,15 +100,15 @@ impl LodaEngine {
         self.projections.resize(self.num_random_cuts * d, 0.0);
         self.projections.fill(0.0);
 
-        let mut perm: Vec<usize> = (0..d).collect();
+        let mut perm: Vec<usize> = vec![0; d];
         for cut in 0..self.num_random_cuts {
-            // Partial Fisher-Yates shuffle matching rng.permutation(d)[:n_nonzero]
+            for (idx, slot) in perm.iter_mut().enumerate() {
+                *slot = idx;
+            }
             for j in (1..d).rev() {
                 let k = self.rng.randint_usize(0, j + 1);
                 perm.swap(j, k);
             }
-            // Wait: standard NumPy `rng.permutation(d)` swaps forward or backward;
-            // either way it yields uniform distinct nonzero coordinates for n_nonzero << d.
             let base = cut * d;
             for &feat in &perm[..n_nonzero] {
                 self.projections[base + feat] = self.rng.standard_normal();
@@ -476,36 +476,15 @@ impl PyLodaEngine {
     }
 
     fn fit_partial(&mut self, x: PyReadonlyArray1<'_, f64>) -> PyResult<()> {
-        let arr = x.as_array();
-        if let Some(s) = arr.as_slice() {
-            self.inner.fit_partial(s)?;
-        } else {
-            let v: Vec<f64> = arr.iter().copied().collect();
-            self.inner.fit_partial(&v)?;
-        }
-        Ok(())
+        crate::models::py_fit_partial_checked(&mut self.inner, x, "LODA")
     }
 
     fn score_partial(&self, x: PyReadonlyArray1<'_, f64>) -> PyResult<f64> {
-        let arr = x.as_array();
-        let s = if let Some(sl) = arr.as_slice() {
-            self.inner.score_partial(sl)?
-        } else {
-            let v: Vec<f64> = arr.iter().copied().collect();
-            self.inner.score_partial(&v)?
-        };
-        Ok(s)
+        crate::models::py_score_partial_checked(&self.inner, x, "LODA")
     }
 
     fn fit_score_partial(&mut self, x: PyReadonlyArray1<'_, f64>) -> PyResult<f64> {
-        let arr = x.as_array();
-        let s = if let Some(sl) = arr.as_slice() {
-            self.inner.fit_score_partial(sl)?
-        } else {
-            let v: Vec<f64> = arr.iter().copied().collect();
-            self.inner.fit_score_partial(&v)?
-        };
-        Ok(s)
+        crate::models::py_fit_score_partial_checked(&mut self.inner, x, "LODA")
     }
 
     fn fit_score_batch<'py>(

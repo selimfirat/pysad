@@ -133,6 +133,26 @@ unsafe fn sq_dist_f64_neon(a: &[f64], b: &[f64]) -> f64 {
     total
 }
 
+#[cfg(all(feature = "accelerate", target_os = "macos"))]
+extern "C" {
+    fn cblas_dgemm(
+        order: i32,
+        transa: i32,
+        transb: i32,
+        m: i32,
+        n: i32,
+        k: i32,
+        alpha: f64,
+        a: *const f64,
+        lda: i32,
+        b: *const f64,
+        ldb: i32,
+        beta: f64,
+        c: *mut f64,
+        ldc: i32,
+    );
+}
+
 /// Computes C (m x n) = A (m x k) * B^T (k x n), all row-major.
 pub fn matmul_nt(a: &[f64], b: &[f64], out: &mut [f64], m: usize, k: usize, n: usize) {
     debug_assert_eq!(a.len(), m * k);
@@ -147,6 +167,34 @@ pub fn matmul_nt(a: &[f64], b: &[f64], out: &mut [f64], m: usize, k: usize, n: u
             out[j] = dot_f64(a_row, &b[j * k..(j + 1) * k]);
         }
         return;
+    }
+    #[cfg(all(feature = "accelerate", target_os = "macos"))]
+    {
+        if m.saturating_mul(k).saturating_mul(n) >= 4096
+            && m <= i32::MAX as usize
+            && n <= i32::MAX as usize
+            && k <= i32::MAX as usize
+        {
+            unsafe {
+                cblas_dgemm(
+                    101, // CblasRowMajor
+                    111, // CblasNoTrans
+                    112, // CblasTrans
+                    m as i32,
+                    n as i32,
+                    k as i32,
+                    1.0,
+                    a.as_ptr(),
+                    k as i32,
+                    b.as_ptr(),
+                    k as i32,
+                    0.0,
+                    out.as_mut_ptr(),
+                    n as i32,
+                );
+            }
+            return;
+        }
     }
     unsafe {
         matrixmultiply::dgemm(

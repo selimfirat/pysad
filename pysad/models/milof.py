@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import warnings
+from typing import ClassVar
 
 import numpy as np
 from numpy.typing import NDArray
@@ -30,6 +31,8 @@ class MiLOF(IncrementalLOF):
         num_summaries (int): The number of cluster centers summarizing older points, c in the paper. Must be between 1 and `window_size // 2` (Default=10).
         random_state (int, np.random.RandomState or None): The seed or random number generator for the c-means clustering. None draws from NumPy's global random state (Default=None).
     """
+
+    _rust_validates_1d_f64: ClassVar[bool] = True
 
     def __init__(
         self,
@@ -78,6 +81,8 @@ class MiLOF(IncrementalLOF):
             else None
         )
         self._rust_engine = self._milof_rust_engine
+        if self._milof_rust_engine is not None:
+            self._milof_rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(random_state))
 
     @property
     def centers_(self) -> NDArray[np.float64] | None:
@@ -177,12 +182,14 @@ class MiLOF(IncrementalLOF):
             object: self.
         """
         if self._milof_rust_engine is not None:
-            full = self._milof_rust_engine.fit_insert_only(np.asarray(X, dtype=np.float64).ravel())
-            if full:
-                self._run_rust_summary()
-            if not _kernels.is_verify_mode():
+            arr = _kernels.as_1d_f64(X)
+            if not _kernels._verify_active:
+                self._milof_rust_engine.fit_partial(arr)
                 self.num_instances_ = int(self._milof_rust_engine.num_instances)
                 return self
+            full = self._milof_rust_engine.fit_insert_only(arr)
+            if full:
+                self._run_rust_summary()
 
         super().fit_partial(X)
         if self.num_instances_ == self.window_size:
@@ -190,11 +197,8 @@ class MiLOF(IncrementalLOF):
         return self
 
     def fit_score_partial(self, X: NDArray[np.float64], y: int | None = None) -> float:
-        if self._milof_rust_engine is not None and not _kernels.is_verify_mode():
-            arr = np.asarray(X, dtype=np.float64).ravel()
-            score = float(self._milof_rust_engine.score_partial(arr))
-            if self._milof_rust_engine.fit_insert_only(arr):
-                self._run_rust_summary()
+        if self._milof_rust_engine is not None and not _kernels._verify_active:
+            score = float(self._milof_rust_engine.fit_score_partial(_kernels.as_1d_f64(X)))
             self.num_instances_ = int(self._milof_rust_engine.num_instances)
             return score
         return super().fit_score_partial(X, y)
@@ -203,7 +207,7 @@ class MiLOF(IncrementalLOF):
         X = maybe_arrow_to_numpy(X)
         if (
             self._milof_rust_engine is not None
-            and not _kernels.is_verify_mode()
+            and not _kernels._verify_active
             and isinstance(X, np.ndarray)
             and X.ndim == 2
             and X.dtype.kind in "fiu"
@@ -212,17 +216,9 @@ class MiLOF(IncrementalLOF):
             if y is not None and len(X) != len(y):
                 raise ValueError("X and y must have the same length.")
             arr = np.asarray(X, dtype=np.float64)
-            n = len(arr)
-            if n == 0:
+            if len(arr) == 0:
                 return np.empty(0, dtype=np.float64)
-            out = np.empty(n, dtype=np.float64)
-            idx = 0
-            while idx < n:
-                chunk, next_idx, hit_full = self._milof_rust_engine.fit_score_until_full(arr, idx)
-                out[idx:next_idx] = np.asarray(chunk, dtype=np.float64)
-                if hit_full:
-                    self._run_rust_summary()
-                idx = next_idx
+            out = np.asarray(self._milof_rust_engine.fit_score_batch(arr), dtype=np.float64)
             self.num_instances_ = int(self._milof_rust_engine.num_instances)
             return out
         return super().fit_score(X, y)
@@ -461,8 +457,8 @@ class MiLOF(IncrementalLOF):
             float: The LOF of the instance. Higher scores represent more anomalous instances.
         """
         if self._milof_rust_engine is not None:
-            s_rs = float(self._milof_rust_engine.score_partial(np.asarray(X, dtype=np.float64).ravel()))
-            if not _kernels.is_verify_mode():
+            s_rs = float(self._milof_rust_engine.score_partial(_kernels.as_1d_f64(X)))
+            if not _kernels._verify_active:
                 return s_rs
         else:
             s_rs = None

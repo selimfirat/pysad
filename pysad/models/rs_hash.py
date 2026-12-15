@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+from typing import ClassVar
 
 import numpy as np
 from numpy.typing import NDArray
@@ -32,6 +33,8 @@ class RSHash(BaseModel):
         TypeError: If `decay` is not a real number (or is a bool), or if `num_components`, `num_hash_fns` or `hash_range` is not an integer (or is a bool).
         ValueError: If `decay` is not positive and finite, if `num_components`, `num_hash_fns` or `hash_range` is below 1, or if `feature_mins` and `feature_maxes` are not finite 1-D arrays of the same length with every minimum at most its maximum.
     """
+
+    _rust_validates_1d_f64: ClassVar[bool] = True
 
     def __init__(
         self,
@@ -142,8 +145,8 @@ class RSHash(BaseModel):
             object: The model itself.
         """
         if self._rust_engine is not None:
-            self._rust_engine.fit_partial(np.asarray(X, dtype=np.float64).ravel())
-            if not _kernels.is_verify_mode():
+            self._rust_engine.fit_partial(_kernels.as_1d_f64(X))
+            if not _kernels._verify_active:
                 self.index += 1
                 return self
 
@@ -160,8 +163,8 @@ class RSHash(BaseModel):
         Returns:
             float: The anomalousness score of the input instance. Higher scores represent more anomalous instances.
         """
-        if self._rust_engine is not None and not _kernels.is_verify_mode():
-            return float(self._rust_engine.score_partial(np.asarray(X, dtype=np.float64).ravel()))
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return float(self._rust_engine.score_partial(_kernels.as_1d_f64(X)))
         return self._score_slots([self._cell_slots(key) for key in self._cell_keys(X)])
 
     def fit_score_partial(self, X: NDArray[np.float64], y: int | None = None) -> float:
@@ -176,8 +179,8 @@ class RSHash(BaseModel):
         Returns:
             float: The anomalousness score of the input instance.
         """
-        if self._rust_engine is not None and not _kernels.is_verify_mode():
-            s = float(self._rust_engine.fit_score_partial(np.asarray(X, dtype=np.float64).ravel()))
+        if self._rust_engine is not None and not _kernels._verify_active:
+            s = float(self._rust_engine.fit_score_partial(_kernels.as_1d_f64(X)))
             self.index += 1
             return s
         slots = [self._cell_slots(key) for key in self._cell_keys(X)]
@@ -190,7 +193,7 @@ class RSHash(BaseModel):
         X = maybe_arrow_to_numpy(X)
         if (
             self._rust_engine is not None
-            and not _kernels.is_verify_mode()
+            and not _kernels._verify_active
             and isinstance(X, np.ndarray)
             and X.ndim == 2
             and X.dtype.kind in "fiu"

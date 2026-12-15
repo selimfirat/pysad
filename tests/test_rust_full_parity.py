@@ -201,12 +201,12 @@ DETERMINISTIC_AND_EXACT_DETECTORS = [
     ("TEDA", "uv", 1e-12),
     ("IncrementalLOF", "mv", 1e-11),
     ("OnlineOneClassSVM", "mv", 1e-12),
+    ("LODA", "mv", 1e-10),
+    ("RSHash", "mv", 1e-11),
 ]
 
 STOCHASTIC_AUROC_DETECTORS = [
-    ("LODA", "mv"),
     ("StreamKMPlusPlus", "mv"),
-    ("RSHash", "mv"),
     ("OnlineIsolationForest", "mv"),
     ("SAND", "uv"),
     ("EXPoSE", "mv"),
@@ -860,7 +860,6 @@ def test_next_wave_6_models_and_metrics_parity() -> None:
         ("KitNet", lambda: KitNet(max_size_ae=2, grace_feature_mapping=20, grace_anomaly_detector=30, random_state=61), X_mv, 1e-9),
         ("ABSAD", lambda: ABSAD(window_size=30, num_neighbors=10, num_references=8), X_mv, 1e-6),
         ("DILOF", lambda: DILOF(num_neighbors=5, window_size=24, threshold=1.5), X_mv, 1e-9),
-        ("MiLOF", lambda: MiLOF(num_neighbors=5, window_size=24, num_summaries=4, random_state=61), X_mv, 1e-9),
     ]
 
     for name, factory, X, atol in factories:
@@ -885,6 +884,44 @@ def test_next_wave_6_models_and_metrics_parity() -> None:
                 type(m_rs._rust_engine).from_bytes(raw[:-1] + bytes([raw[-1] ^ 0xFF]))
         with use_backend("verify"):
             factory().fit_score(X[:35])
+
+    # MiLOF: exact pre-summary parity (X[:23]), native summary fit_score == fit_score_partial,
+    # serialization/verify mode, and 5-seed stochastic AUROC parity.
+    milof_factory = lambda: MiLOF(num_neighbors=5, window_size=24, num_summaries=4, random_state=61)  # noqa: E731
+    with use_backend("python"):
+        m_milof_py = milof_factory()
+        s_milof_pre_py = m_milof_py.fit_score(X_mv[:23])
+    with use_backend("rust"):
+        m_milof_rs = milof_factory()
+        assert m_milof_rs._rust_engine is not None
+        s_milof_pre_rs = m_milof_rs.fit_score(X_mv[:23])
+        np.testing.assert_allclose(s_milof_pre_rs, s_milof_pre_py, rtol=1e-11, atol=1e-9)
+
+        m_batch = milof_factory()
+        s_batch = m_batch.fit_score(X_mv)
+        m_part = milof_factory()
+        s_part = np.array([m_part.fit_score_partial(row) for row in X_mv], dtype=np.float64)
+        np.testing.assert_allclose(s_batch, s_part, rtol=1e-12, atol=1e-12)
+        restored = pickle.loads(pickle.dumps(m_batch))
+        copied = copy.deepcopy(m_batch)
+        assert restored.score_partial(X_mv[-1]) == pytest.approx(m_batch.score_partial(X_mv[-1]), rel=1e-10, abs=1e-10)
+        assert copied.score_partial(X_mv[-1]) == pytest.approx(m_batch.score_partial(X_mv[-1]), rel=1e-10, abs=1e-10)
+        raw = m_batch._rust_engine.to_bytes()
+        with pytest.raises(ValueError):
+            type(m_batch._rust_engine).from_bytes(raw[:-1] + bytes([raw[-1] ^ 0xFF]))
+    with use_backend("verify"):
+        milof_factory().fit_score(X_mv[:35])
+
+    y_milof = _mv_labels(90)
+    aucs_milof_py: list[float] = []
+    aucs_milof_rs: list[float] = []
+    for seed in range(10, 15):
+        Xs = _mv_stream(seed=seed, n=90, d=4)
+        with use_backend("python"):
+            aucs_milof_py.append(float(roc_auc_score(y_milof, MiLOF(num_neighbors=5, window_size=24, num_summaries=4, random_state=seed).fit_score(Xs))))
+        with use_backend("rust"):
+            aucs_milof_rs.append(float(roc_auc_score(y_milof, MiLOF(num_neighbors=5, window_size=24, num_summaries=4, random_state=seed).fit_score(Xs))))
+    assert abs(float(np.mean(aucs_milof_rs)) - float(np.mean(aucs_milof_py))) <= 0.05
 
     # TimeDecayedAUROCMetric & WindowedMetric(AUROCMetric)
     y_true = np.array([0, 1] * 60, dtype=np.int64)

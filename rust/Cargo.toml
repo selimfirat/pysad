@@ -16,6 +16,7 @@ crate-type = ["cdylib", "rlib", "staticlib"]
 default = ["extension-module"]
 python = ["dep:pyo3", "dep:numpy"]
 extension-module = ["python", "pyo3/extension-module"]
+accelerate = []
 
 [dependencies]
 matrixmultiply = "0.3"

@@ -11,19 +11,30 @@ use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyType};
 
 const MERSENNE_P: u128 = (1u128 << 61) - 1;
+const PY_TUPLE_P1: u64 = 11_400_714_785_074_694_791;
+const PY_TUPLE_P2: u64 = 14_029_467_366_897_019_727;
+const PY_TUPLE_P5: u64 = 2_870_177_450_012_600_261;
 
 #[inline]
 fn hash_cell_key(comp_idx: usize, coords: &[i64]) -> u128 {
-    // 128-bit SplitMix/FNV avalanche over component index and zigzag coordinates
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325 ^ (comp_idx as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    // Exact CPython 64-bit xxHash64 tuplehash over (comp_idx, *coords) reduced modulo 2^61 - 1.
+    let n_items = 1 + coords.len();
+    let mut acc = PY_TUPLE_P5;
+    let step = |mut acc: u64, lane: u64| -> u64 {
+        acc = acc.wrapping_add(lane.wrapping_mul(PY_TUPLE_P2));
+        acc = acc.rotate_left(31);
+        acc.wrapping_mul(PY_TUPLE_P1)
+    };
+    acc = step(acc, comp_idx as u64);
     for &c in coords {
-        let mut x = (c as u64).wrapping_add(0x9e37_79b9_7f4a_7c15);
-        x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        h ^= x ^ (x >> 31);
-        h = h.rotate_left(17).wrapping_mul(0x0100_0000_01b3);
+        acc = step(acc, c as u64);
     }
-    (h as u128) % MERSENNE_P
+    acc = acc.wrapping_add((n_items as u64) ^ (PY_TUPLE_P5 ^ 3_527_539));
+    if acc == u64::MAX {
+        acc = 1_546_275_796;
+    }
+    let h_signed = acc as i64 as i128;
+    h_signed.rem_euclid(MERSENNE_P as i128) as u128
 }
 
 #[derive(Debug, Clone, Default)]
@@ -250,9 +261,10 @@ impl RsHashEngine {
                 c_slice[k] = if y >= 0 { 2 * y } else { -2 * y - 1 };
             }
             let h = hash_cell_key(r, c_slice);
+            let p_mersenne = MERSENNE_P;
             let p_range = self.hash_range as u128;
             for w in 0..self.num_hash {
-                let slot = (((self.hash_a[w] * h + self.hash_b[w]) % MERSENNE_P) % p_range) as usize;
+                let slot = (((self.hash_a[w] * h + self.hash_b[w]) % p_mersenne) % p_range) as usize;
                 slots_out[r * self.num_hash + w] = slot;
             }
         }
@@ -522,36 +534,15 @@ impl PyRsHashEngine {
     }
 
     fn fit_partial(&mut self, x: PyReadonlyArray1<'_, f64>) -> PyResult<()> {
-        let arr = x.as_array();
-        if let Some(sl) = arr.as_slice() {
-            self.inner.fit_partial(sl)?;
-        } else {
-            let v: Vec<f64> = arr.iter().copied().collect();
-            self.inner.fit_partial(&v)?;
-        }
-        Ok(())
+        crate::models::py_fit_partial_checked(&mut self.inner, x, "RSHash")
     }
 
     fn score_partial(&self, x: PyReadonlyArray1<'_, f64>) -> PyResult<f64> {
-        let arr = x.as_array();
-        let s = if let Some(sl) = arr.as_slice() {
-            self.inner.score_partial(sl)?
-        } else {
-            let v: Vec<f64> = arr.iter().copied().collect();
-            self.inner.score_partial(&v)?
-        };
-        Ok(s)
+        crate::models::py_score_partial_checked(&self.inner, x, "RSHash")
     }
 
     fn fit_score_partial(&mut self, x: PyReadonlyArray1<'_, f64>) -> PyResult<f64> {
-        let arr = x.as_array();
-        let s = if let Some(sl) = arr.as_slice() {
-            self.inner.fit_score_partial(sl)?
-        } else {
-            let v: Vec<f64> = arr.iter().copied().collect();
-            self.inner.fit_score_partial(&v)?
-        };
-        Ok(s)
+        crate::models::py_fit_score_partial_checked(&mut self.inner, x, "RSHash")
     }
 
     fn fit_score_batch<'py>(

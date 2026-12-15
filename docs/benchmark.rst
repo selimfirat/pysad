@@ -28,7 +28,7 @@ Protocol, kernels, and local runs
 
 - :doc:`benchmarks/methodology`: prequential evaluation protocol, metric definitions, and benchmark limitations.
 - :doc:`benchmark_history`: saved snapshots, source changes, and reproducibility audits.
-- :doc:`benchmarks/kernels`: optional ``pysad_kernels`` PyO3 tree traversal timings.
+- :doc:`benchmarks/kernels`: optional ``pysad_kernels`` Rust backend coverage, backend controls, and measured speedups.
 - :doc:`benchmarks/run`: local commands to rerun detectors, add custom models, check against ``master``, and regenerate tables.
 
 .. toctree::

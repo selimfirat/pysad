@@ -485,24 +485,20 @@ If you use uv, run the live dashboard with ``uvx``:
 - The :doc:`live dashboard <api/live>` displays streaming scores and alerts in your terminal. Add ``--web`` to open the web dashboard, or use ``--source data.csv`` for your own data.
 - :doc:`pysad.mcp <guides/mcp>` exposes detectors, drift meters, and explanations through the Model Context Protocol (MCP). Install ``pysad[mcp]``, then run ``pysad-mcp``. The server auto-discovers detectors from ``pysad.models.__all__`` and statistics from ``pysad.statistics.__all__``. Tool names use ``pysad_<lowercase_name>``. Each tool includes metadata for constructor parameters and defaults.
 
-Optional PyO3 kernels
+Optional Rust kernels
 ^^^^^^^^^^^^^^^^^^^^^
 
-Install the optional PyO3 Rust kernels with PySAD:
+Install the optional Rust extension with PySAD:
 
 .. code-block:: console
 
    $ pip install "pysad[kernels]"
 
-The extension provides kernels for four detectors:
+When installed, ``pysad_kernels`` accelerates 28 detectors, 4 drift meters, 4 preprocessors/calibrators, 3 postprocessors, 2 metrics, and fused :class:`~pysad.models.StreamPipeline`, :class:`~pysad.models.ModelEnsemble`, and :class:`~pysad.models.DriftAdaptiveDetector` execution automatically (with ``pysad.set_backend("python")`` to override globally).
 
-* :class:`~pysad.models.HalfSpaceTrees` and :class:`~pysad.models.RobustRandomCutForest` use the available tree kernels automatically.
-* :class:`~pysad.models.LODA` uses NumPy by default. Set ``use_rust=True`` to use the density kernel.
-* :class:`~pysad.models.StreamKMPlusPlus` uses NumPy by default. Set ``use_rust=True`` to use the weighted Lloyd kernel. Sampling stays in Python. Floating-point rounding can change cluster assignments.
+Without the extension, PySAD falls back to pure Python and NumPy automatically, and pickled models work across both environments.
 
-If a kernel is unavailable, the detector uses NumPy. Pickles store the option and model arrays, so they also work without the extension.
-
-See :doc:`benchmarks/kernels` for the traversal timings of the optional kernels.
+See :doc:`benchmarks/kernels` for per-component speedups and :doc:`installation` for Rust, C/C++20, and WebAssembly packages.
 
 Migration guides
 ----------------

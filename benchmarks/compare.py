@@ -474,7 +474,7 @@ def write_table(results, versions, library):
             f"{rank[i]:.1f}",
             f"{mean_auroc[i]:.3f}",
             f"{mean_aupr[i]:.3f}",
-            f"{ms[i]:.2f}",
+            benchmark._format_ms(ms[i]),
             versions[detectors[i][0]],
         ]
         for i in order

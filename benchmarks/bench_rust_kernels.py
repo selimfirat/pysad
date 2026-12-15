@@ -1,4 +1,4 @@
-"""Benchmark all 26 Rust-accelerated PySAD engines, pipeline fusion, and multi-stream parallelism."""
+"""Benchmark all 28 Rust-accelerated detectors (41 engines), pipeline fusion, and multi-stream parallelism."""
 
 from __future__ import annotations
 

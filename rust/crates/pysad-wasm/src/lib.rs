@@ -1434,5 +1434,11 @@ mod tests {
         let id1 = drain.fit_transform_line("User admin logged in from 10.0.0.1");
         let id2 = drain.transform_line("User admin logged in from 10.0.0.2");
         assert_eq!(id1, id2);
+
+        let mut stl = OneShotStlEngine::new(12, 1.0, 3, 4, 2, 5.0).unwrap();
+        let stl_in: Vec<f64> = (0..48).map(|i| (i as f64).sin()).collect();
+        let mut stl_out = vec![0.0; 48];
+        stl.fit_transform_batch(&stl_in, &mut stl_out);
+        assert!(stl_out.iter().all(|v| v.is_finite()));
     }
 }

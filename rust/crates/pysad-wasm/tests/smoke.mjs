@@ -89,9 +89,9 @@ const id1 = drain.fitTransformPartial("User admin logged in from 10.0.0.1");
 const id2 = drain.transformPartial("User admin logged in from 10.0.0.2");
 assert.equal(id1, id2);
 
-const stl = new wasm.OneShotStl(12, 1.0, 2, 4, 2, 5.0);
-const res = stl.fitTransformBatch(new Float64Array(Array.from({ length: 36 }, (_, i) => Math.sin(i))));
-assert.equal(res.length, 36);
+const stl = new wasm.OneShotStl(12, 1.0, 3, 4, 2, 5.0);
+const res = stl.fitTransformBatch(new Float64Array(Array.from({ length: 48 }, (_, i) => Math.sin(i))));
+assert.equal(res.length, 48);
 
 const auroc = new wasm.TimeDecayedAuroc(0.95);
 auroc.updateBatch(new Int32Array([0, 0, 1, 1]), new Float64Array([0.1, 0.2, 0.8, 0.9]));

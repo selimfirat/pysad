@@ -4,20 +4,25 @@ class Pysad < Formula
   license "BSD-3-Clause"
   version "@VERSION@"
 
+  livecheck do
+    url :homepage
+    strategy :github_latest
+  end
+
   on_macos do
     on_arm do
-      url "https://github.com/selimfirat/pysad/releases/download/v@VERSION@/pysad-c-sdk-macos-arm64.tar.gz"
+      url "https://github.com/selimfirat/pysad/releases/download/@TAG@/pysad-c-sdk-macos-arm64.tar.gz"
       sha256 "@SHA256_MACOS_ARM64@"
     end
   end
 
   on_linux do
     on_intel do
-      url "https://github.com/selimfirat/pysad/releases/download/v@VERSION@/pysad-c-sdk-linux-x86_64.tar.gz"
+      url "https://github.com/selimfirat/pysad/releases/download/@TAG@/pysad-c-sdk-linux-x86_64.tar.gz"
       sha256 "@SHA256_LINUX_X86_64@"
     end
     on_arm do
-      url "https://github.com/selimfirat/pysad/releases/download/v@VERSION@/pysad-c-sdk-linux-aarch64.tar.gz"
+      url "https://github.com/selimfirat/pysad/releases/download/@TAG@/pysad-c-sdk-linux-aarch64.tar.gz"
       sha256 "@SHA256_LINUX_AARCH64@"
     end
   end
@@ -34,9 +39,11 @@ class Pysad < Formula
   end
 
   test do
+    assert_path_exists lib/"pkgconfig/pysad.pc"
     (testpath/"smoke.cpp").write <<~CPP
       #include <pysad.hpp>
       #include <cassert>
+      #include <cmath>
       #include <vector>
       int main() {
         auto det = pysad::Detector::teda();

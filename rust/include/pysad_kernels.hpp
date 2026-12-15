@@ -3,8 +3,10 @@
 
 #include "pysad_kernels.h"
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <span>
 #include <stdexcept>
@@ -106,6 +108,70 @@ public:
 
     static Detector midas(size_t num_hash_fns = 2, size_t num_buckets = 1024, size_t tick_size = 1000, uint32_t seed = 0) {
         return Detector(detail::check_ptr(::pysad_detector_new_midas(num_hash_fns, num_buckets, tick_size, seed), "Failed to create MIDAS"));
+    }
+
+    static Detector stream_km(size_t num_clusters = 5, size_t coreset_size = 200, size_t num_iterations = 10, size_t n_max = 1000000, uint32_t seed = 0) {
+        return Detector(detail::check_ptr(::pysad_detector_new_stream_km(num_clusters, coreset_size, num_iterations, n_max, seed), "Failed to create StreamKMPlusPlus"));
+    }
+
+    static Detector knn_cad(size_t probationary_period = 150) {
+        return Detector(detail::check_ptr(::pysad_detector_new_knn_cad(probationary_period), "Failed to create KNNCAD"));
+    }
+
+    static Detector rs_hash(std::span<const double> feature_mins, std::span<const double> feature_maxes, double decay = 0.015, size_t num_components = 100, size_t num_hash = 1, size_t hash_range = 10000, uint32_t seed = 0) {
+        if (feature_mins.size() != feature_maxes.size()) {
+            throw std::invalid_argument("feature_mins and feature_maxes size mismatch");
+        }
+        return Detector(detail::check_ptr(
+            ::pysad_detector_new_rs_hash(feature_mins.data(), feature_maxes.data(), feature_mins.size(), decay, num_components, num_hash, hash_range, seed),
+            "Failed to create RSHash"));
+    }
+
+    static Detector sand(size_t subsequence_length = 10, size_t centroid_length = 20, size_t num_clusters = 6, size_t batch_size = 50, double alpha = 0.25, double min_weight = 0.0, uint32_t seed = 0) {
+        return Detector(detail::check_ptr(::pysad_detector_new_sand(subsequence_length, centroid_length, num_clusters, batch_size, alpha, min_weight, seed), "Failed to create SAND"));
+    }
+
+    static Detector sdostream(size_t num_observers = 100, size_t num_neighbors = 6, double idle_fraction = 0.3, double time_param = 250.0, uint32_t seed = 0) {
+        return Detector(detail::check_ptr(::pysad_detector_new_sdostream(num_observers, num_neighbors, idle_fraction, time_param, seed), "Failed to create SDOstream"));
+    }
+
+    static Detector loop(std::span<const double> initial_x, size_t n_initial, size_t num_features, size_t num_neighbors = 10, double extent = 3.0) {
+        if (initial_x.size() != n_initial * num_features) {
+            throw std::invalid_argument("initial_x size mismatch");
+        }
+        return Detector(detail::check_ptr(::pysad_detector_new_loop(initial_x.data(), n_initial, num_features, num_neighbors, extent), "Failed to create LocalOutlierProbability"));
+    }
+
+    static Detector incremental_lof(size_t num_neighbors = 10, size_t window_size = 1000) {
+        return Detector(detail::check_ptr(::pysad_detector_new_incremental_lof(num_neighbors, window_size), "Failed to create IncrementalLOF"));
+    }
+
+    static Detector online_ocsvm(double nu = 0.5, double learning_rate = 0.01, double gamma = -1.0, size_t window_size = 1000) {
+        return Detector(detail::check_ptr(::pysad_detector_new_online_ocsvm(nu, learning_rate, gamma, window_size), "Failed to create OnlineOneClassSVM"));
+    }
+
+    static Detector fluxev(size_t window_size = 20, size_t period = 0, size_t num_periods = 3, size_t drift = 2, size_t calibration_size = 200, double alpha = 0.2, double risk = 1e-4) {
+        return Detector(detail::check_ptr(::pysad_detector_new_fluxev(window_size, period, num_periods, drift, calibration_size, alpha, risk), "Failed to create FluxEV"));
+    }
+
+    static Detector denstream(double decaying_factor = 0.05, double epsilon = 1.5, double beta = 0.5, double mu = 3.0, size_t init_samples = 50, size_t stream_speed = 1, size_t prune_interval = 0) {
+        return Detector(detail::check_ptr(::pysad_detector_new_denstream(decaying_factor, epsilon, beta, mu, init_samples, stream_speed, prune_interval), "Failed to create DenStream"));
+    }
+
+    static Detector kitnet(size_t max_size_ae = 10, size_t fm_grace_period = 100, size_t ad_grace_period = 1000, double lr = 0.1, double hidden_ratio = 0.75, uint32_t seed = 0) {
+        return Detector(detail::check_ptr(::pysad_detector_new_kitnet(max_size_ae, fm_grace_period, ad_grace_period, lr, hidden_ratio, seed), "Failed to create KitNet"));
+    }
+
+    static Detector absad(size_t window_size = 750, size_t num_neighbors = 100, size_t num_references = 100, double theta = 0.4, double confidence = 0.99) {
+        return Detector(detail::check_ptr(::pysad_detector_new_absad(window_size, num_neighbors, num_references, theta, confidence), "Failed to create ABSAD"));
+    }
+
+    static Detector dilof(size_t num_neighbors = 8, size_t window_size = 400, double threshold = 1.5) {
+        return Detector(detail::check_ptr(::pysad_detector_new_dilof(num_neighbors, window_size, threshold), "Failed to create DILOF"));
+    }
+
+    static Detector milof(size_t num_neighbors = 10, size_t window_size = 1000, size_t num_summaries = 10, uint32_t seed = 0) {
+        return Detector(detail::check_ptr(::pysad_detector_new_milof(num_neighbors, window_size, num_summaries, seed), "Failed to create MiLOF"));
     }
 
     void fit_partial(std::span<const double> x) {
@@ -229,6 +295,244 @@ private:
         void operator()(PySadPipelineBuilder* p) const noexcept { ::pysad_pipeline_builder_free(p); }
     };
     std::unique_ptr<PySadPipelineBuilder, Deleter> handle_;
+};
+
+// Typed C++20 Detector Subclasses
+class LODA : public Detector {
+public:
+    explicit LODA(size_t num_bins = 10, size_t num_random_cuts = 100, size_t window_size = 256, uint32_t seed = 0)
+        : Detector(Detector::loda(num_bins, num_random_cuts, window_size, seed)) {}
+};
+
+class HalfSpaceTrees : public Detector {
+public:
+    HalfSpaceTrees(std::span<const double> feature_mins, std::span<const double> feature_maxes, size_t num_trees = 25, size_t max_depth = 15, size_t window_size = 250, uint32_t seed = 0)
+        : Detector(Detector::half_space_trees(feature_mins, feature_maxes, num_trees, max_depth, window_size, seed)) {}
+};
+
+class RRCF : public Detector {
+public:
+    explicit RRCF(size_t num_trees = 40, size_t shingle_size = 1, size_t tree_size = 256, double time_decay = 0.0, uint32_t seed = 0)
+        : Detector(Detector::rrcf(num_trees, shingle_size, tree_size, time_decay, seed)) {}
+};
+
+class ExactStorm : public Detector {
+public:
+    explicit ExactStorm(size_t window_size = 10000, double max_radius = -1.0, size_t calibration_size = 256, double outlier_fraction = 0.05)
+        : Detector(Detector::exact_storm(window_size, max_radius, calibration_size, outlier_fraction)) {}
+};
+
+class PEWMA : public Detector {
+public:
+    explicit PEWMA(double alpha = 0.99, double beta = 1.0, size_t training_period = 14)
+        : Detector(Detector::pewma(alpha, beta, training_period)) {}
+};
+
+class MAD : public Detector {
+public:
+    explicit MAD(size_t window_size = 500, double b = 1.4826, bool absolute = true)
+        : Detector(Detector::mad(window_size, b, absolute)) {}
+};
+
+class SAD : public Detector {
+public:
+    explicit SAD(size_t window_size = 500, bool use_median = false, bool absolute = true)
+        : Detector(Detector::sad(window_size, use_median, absolute)) {}
+};
+
+class TEDA : public Detector {
+public:
+    TEDA() : Detector(Detector::teda()) {}
+};
+
+class DAMP : public Detector {
+public:
+    explicit DAMP(size_t window_length, size_t history_size = 10000, size_t probationary_period = 0)
+        : Detector(Detector::damp(window_length, history_size, probationary_period)) {}
+};
+
+class EXPoSE : public Detector {
+public:
+    explicit EXPoSE(size_t num_random_features = 2000, double gamma = 1.0, double decay = -1.0, uint32_t seed = 0)
+        : Detector(Detector::expose(num_random_features, gamma, decay, seed)) {}
+};
+
+class XStream : public Detector {
+public:
+    explicit XStream(size_t num_components = 100, size_t n_chains = 100, size_t depth = 15, size_t window_size = 256, uint32_t seed = 0)
+        : Detector(Detector::xstream(num_components, n_chains, depth, window_size, seed)) {}
+};
+
+class OnlineIsolationForest : public Detector {
+public:
+    explicit OnlineIsolationForest(size_t num_trees = 100, size_t max_leaf_samples = 32, size_t window_size = 2048, bool adaptive = true, double subsample = 1.0, size_t branching_factor = 2, uint32_t seed = 0)
+        : Detector(Detector::online_isolation_forest(num_trees, max_leaf_samples, window_size, adaptive, subsample, branching_factor, seed)) {}
+};
+
+class FluxEV : public Detector {
+public:
+    explicit FluxEV(size_t window_size = 20, size_t period = 0, size_t num_periods = 3, size_t drift = 2, size_t calibration_size = 200, double alpha = 0.2, double risk = 1e-4)
+        : Detector(Detector::fluxev(window_size, period, num_periods, drift, calibration_size, alpha, risk)) {}
+};
+
+class DenStream : public Detector {
+public:
+    explicit DenStream(double decaying_factor = 0.05, double epsilon = 1.5, double beta = 0.5, double mu = 3.0, size_t init_samples = 50, size_t stream_speed = 1, size_t prune_interval = 0)
+        : Detector(Detector::denstream(decaying_factor, epsilon, beta, mu, init_samples, stream_speed, prune_interval)) {}
+};
+
+class KitNet : public Detector {
+public:
+    explicit KitNet(size_t max_size_ae = 10, size_t fm_grace_period = 100, size_t ad_grace_period = 1000, double lr = 0.1, double hidden_ratio = 0.75, uint32_t seed = 0)
+        : Detector(Detector::kitnet(max_size_ae, fm_grace_period, ad_grace_period, lr, hidden_ratio, seed)) {}
+};
+
+class ABSAD : public Detector {
+public:
+    explicit ABSAD(size_t window_size = 750, size_t num_neighbors = 100, size_t num_references = 100, double theta = 0.4, double confidence = 0.99)
+        : Detector(Detector::absad(window_size, num_neighbors, num_references, theta, confidence)) {}
+};
+
+class DILOF : public Detector {
+public:
+    explicit DILOF(size_t num_neighbors = 8, size_t window_size = 400, double threshold = 1.5)
+        : Detector(Detector::dilof(num_neighbors, window_size, threshold)) {}
+};
+
+class MiLOF : public Detector {
+public:
+    explicit MiLOF(size_t num_neighbors = 10, size_t window_size = 1000, size_t num_summaries = 10, uint32_t seed = 0)
+        : Detector(Detector::milof(num_neighbors, window_size, num_summaries, seed)) {}
+};
+
+// Drift Meters, Postprocessors, and Metrics RAII wrappers
+class DriftMeter {
+public:
+    DriftMeter() = default;
+    explicit DriftMeter(PySadDriftMeter* raw) noexcept : handle_(raw) {}
+    DriftMeter(const DriftMeter&) = delete;
+    DriftMeter& operator=(const DriftMeter&) = delete;
+    DriftMeter(DriftMeter&&) noexcept = default;
+    DriftMeter& operator=(DriftMeter&&) noexcept = default;
+
+    static DriftMeter adwin(double delta = 0.002, size_t max_buckets = 5) {
+        return DriftMeter(detail::check_ptr(::pysad_drift_meter_new_adwin(delta, max_buckets), "Failed to create ADWIN"));
+    }
+
+    static DriftMeter ddm(double warning_level = 2.0, double drift_level = 3.0, size_t min_num_items = 30) {
+        return DriftMeter(detail::check_ptr(::pysad_drift_meter_new_ddm(warning_level, drift_level, min_num_items), "Failed to create DDM"));
+    }
+
+    static DriftMeter eddm(double warning_threshold = 0.95, double drift_threshold = 0.9, size_t min_num_errors = 30) {
+        return DriftMeter(detail::check_ptr(::pysad_drift_meter_new_eddm(warning_threshold, drift_threshold, min_num_errors), "Failed to create EDDM"));
+    }
+
+    static DriftMeter page_hinkley(double delta = 0.0, double threshold = 50.0, size_t min_instances = 30) {
+        return DriftMeter(detail::check_ptr(::pysad_drift_meter_new_page_hinkley(delta, threshold, min_instances), "Failed to create PageHinkley"));
+    }
+
+    bool update(double value) {
+        bool drift = false;
+        detail::check_rc(::pysad_drift_meter_update(handle_.get(), value, &drift), "drift_meter update failed");
+        return drift;
+    }
+
+    [[nodiscard]] double get() const {
+        double val = 0.0;
+        detail::check_rc(::pysad_drift_meter_get(handle_.get(), &val), "drift_meter get failed");
+        return val;
+    }
+
+    [[nodiscard]] bool drift_detected() const noexcept {
+        return ::pysad_drift_meter_drift_detected(handle_.get());
+    }
+
+private:
+    struct Deleter {
+        void operator()(PySadDriftMeter* p) const noexcept { ::pysad_drift_meter_free(p); }
+    };
+    std::unique_ptr<PySadDriftMeter, Deleter> handle_;
+};
+
+class Postprocessor {
+public:
+    Postprocessor() = default;
+    explicit Postprocessor(PySadPostprocessor* raw) noexcept : handle_(raw) {}
+    Postprocessor(const Postprocessor&) = delete;
+    Postprocessor& operator=(const Postprocessor&) = delete;
+    Postprocessor(Postprocessor&&) noexcept = default;
+    Postprocessor& operator=(Postprocessor&&) noexcept = default;
+
+    static Postprocessor average(size_t window_size = 0) {
+        return Postprocessor(detail::check_ptr(::pysad_postprocessor_new_average(window_size), "Failed to create AveragePostprocessor"));
+    }
+
+    static Postprocessor max(size_t window_size = 0) {
+        return Postprocessor(detail::check_ptr(::pysad_postprocessor_new_max(window_size), "Failed to create MaxPostprocessor"));
+    }
+
+    static Postprocessor zscore(size_t window_size = 0) {
+        return Postprocessor(detail::check_ptr(::pysad_postprocessor_new_zscore(window_size), "Failed to create ZScorePostprocessor"));
+    }
+
+    double fit_transform_scalar(double score) {
+        double out = 0.0;
+        detail::check_rc(::pysad_postprocessor_fit_transform_scalar(handle_.get(), score, &out), "postprocessor fit_transform_scalar failed");
+        return out;
+    }
+
+    [[nodiscard]] double transform_scalar(double score) const {
+        double out = 0.0;
+        detail::check_rc(::pysad_postprocessor_transform_scalar(handle_.get(), score, &out), "postprocessor transform_scalar failed");
+        return out;
+    }
+
+private:
+    struct Deleter {
+        void operator()(PySadPostprocessor* p) const noexcept { ::pysad_postprocessor_free(p); }
+    };
+    std::unique_ptr<PySadPostprocessor, Deleter> handle_;
+};
+
+class Metric {
+public:
+    Metric() = default;
+    explicit Metric(PySadMetric* raw) noexcept : handle_(raw) {}
+    Metric(const Metric&) = delete;
+    Metric& operator=(const Metric&) = delete;
+    Metric(Metric&&) noexcept = default;
+    Metric& operator=(Metric&&) noexcept = default;
+
+    static Metric time_decayed_auroc(double decay_factor = 0.99) {
+        return Metric(detail::check_ptr(::pysad_metric_new_time_decayed_auroc(decay_factor), "Failed to create TimeDecayedAUROC"));
+    }
+
+    static Metric windowed_auroc(size_t window_size = 100, bool ignore_nonempty_last = false) {
+        return Metric(detail::check_ptr(::pysad_metric_new_windowed_auroc(window_size, ignore_nonempty_last), "Failed to create WindowedAUROC"));
+    }
+
+    void update(int64_t y_true, double y_pred) {
+        detail::check_rc(::pysad_metric_update(handle_.get(), y_true, y_pred), "metric update failed");
+    }
+
+    void update_batch(std::span<const int64_t> y_true, std::span<const double> y_pred) {
+        if (y_true.size() != y_pred.size()) {
+            throw std::invalid_argument("y_true and y_pred size mismatch");
+        }
+        detail::check_rc(::pysad_metric_update_batch(handle_.get(), y_true.data(), y_pred.data(), y_true.size()), "metric update_batch failed");
+    }
+
+    [[nodiscard]] double get() const {
+        double val = 0.0;
+        detail::check_rc(::pysad_metric_get(handle_.get(), &val), "metric get failed");
+        return val;
+    }
+
+private:
+    struct Deleter {
+        void operator()(PySadMetric* p) const noexcept { ::pysad_metric_free(p); }
+    };
+    std::unique_ptr<PySadMetric, Deleter> handle_;
 };
 
 }  // namespace pysad

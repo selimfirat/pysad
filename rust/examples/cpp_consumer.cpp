@@ -50,7 +50,64 @@ int main() {
     CHECK(probs.size() == 120, "Pipeline output size");
     CHECK(probs.back() > 0.9, "Pipeline flags multivariate spike");
 
-    std::printf("cpp_consumer OK: teda_spike=%.2f pipe_spike=%.4f snap_bytes=%zu\n",
-                teda_scores.back(), probs.back(), snap.size());
+    // 3. Typed C++20 detector subclasses + Track-4 detectors
+    pysad::LODA loda(8, 12, 32, 42);
+    pysad::FluxEV fluxev(4, 12, 3, 1, 16, 0.2, 1e-4);
+    pysad::DenStream denstream(0.05, 1.5, 0.5, 3.0, 12, 1, 0);
+    pysad::KitNet kitnet(2, 12, 16, 0.1, 0.75, 42);
+    pysad::ABSAD absad(20, 6, 4, 0.4, 0.99);
+    pysad::DILOF dilof(4, 16, 1.5);
+    pysad::MiLOF milof(4, 16, 3, 42);
+
+    std::vector<double> pt(4, 0.0);
+    double s_loda = 0.0, s_milof = 0.0, s_flux = 0.0;
+    for (size_t i = 0; i < 40; ++i) {
+        for (size_t j = 0; j < 4; ++j) {
+            pt[j] = ((i % 5) * 0.05) + static_cast<double>(j) * 0.01;
+        }
+        if (i == 39) {
+            pt[0] = 12.0;
+        }
+        s_loda = loda.fit_score_partial(pt);
+        (void)denstream.fit_score_partial(pt);
+        (void)kitnet.fit_score_partial(pt);
+        (void)absad.fit_score_partial(pt);
+        (void)dilof.fit_score_partial(pt);
+        s_milof = milof.fit_score_partial(pt);
+        double uv = (i == 39) ? 25.0 : static_cast<double>(i % 4) * 0.2;
+        s_flux = fluxev.fit_score_partial(std::span<const double>(&uv, 1));
+    }
+    CHECK(std::isfinite(s_loda) && s_milof > 1.0 && std::isfinite(s_flux), "Typed C++20 subclasses valid");
+
+    // 4. DriftMeter, Postprocessor, and Metric RAII wrappers
+    auto adwin = pysad::DriftMeter::adwin(0.01, 5);
+    auto ph = pysad::DriftMeter::page_hinkley(0.0, 15.0, 10);
+    bool ph_drift = false;
+    for (int i = 0; i < 40; ++i) {
+        double v = (i < 25) ? 0.0 : 10.0;
+        (void)adwin.update(v);
+        if (ph.update(v)) {
+            ph_drift = true;
+        }
+    }
+    CHECK(adwin.get() > 1.0 && ph_drift, "DriftMeter detects distribution shift");
+
+    auto zpost = pysad::Postprocessor::zscore(32);
+    for (int i = 0; i < 20; ++i) {
+        (void)zpost.fit_transform_scalar((i % 2 == 0) ? 0.1 : -0.1);
+    }
+    double z_hi = zpost.fit_transform_scalar(5.0);
+    CHECK(z_hi > 5.0, "ZScorePostprocessor flags elevated score");
+
+    auto td_auc = pysad::Metric::time_decayed_auroc(0.95);
+    auto win_auc = pysad::Metric::windowed_auroc(6, true);
+    std::vector<int64_t> y_true{0, 0, 0, 1, 1, 1, 0, 0, 0, 1, 1, 1};
+    std::vector<double> y_pred{0.1, 0.2, 0.3, 0.7, 0.8, 0.9, 0.1, 0.2, 0.2, 0.8, 0.9, 0.95};
+    td_auc.update_batch(y_true, y_pred);
+    win_auc.update_batch(y_true, y_pred);
+    CHECK(td_auc.get() > 0.99 && win_auc.get() > 0.99, "AUROC metrics exact");
+
+    std::printf("cpp_consumer OK: teda_spike=%.2f pipe_spike=%.4f milof_spike=%.2f auc=%.3f snap_bytes=%zu\n",
+                teda_scores.back(), probs.back(), s_milof, win_auc.get(), snap.size());
     return 0;
 }

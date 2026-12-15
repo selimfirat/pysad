@@ -160,6 +160,12 @@ PySadDetector* pysad_detector_new_mstream(size_t num_hash_fns, size_t num_bucket
 PySadDetector* pysad_detector_new_incremental_lof(size_t num_neighbors, size_t window_size);
 PySadDetector* pysad_detector_new_online_ocsvm(double nu, double learning_rate, double gamma, size_t window_size);
 PySadDetector* pysad_detector_new_midas(size_t num_hash_fns, size_t num_buckets, size_t tick_size, uint32_t seed);
+PySadDetector* pysad_detector_new_fluxev(size_t window_size, size_t period, size_t num_periods, size_t drift, size_t calibration_size, double alpha, double risk);
+PySadDetector* pysad_detector_new_denstream(double decaying_factor, double epsilon, double beta, double mu, size_t init_samples, size_t stream_speed, size_t prune_interval);
+PySadDetector* pysad_detector_new_kitnet(size_t max_size_ae, size_t fm_grace_period, size_t ad_grace_period, double lr, double hidden_ratio, uint32_t seed);
+PySadDetector* pysad_detector_new_absad(size_t window_size, size_t num_neighbors, size_t num_references, double theta, double confidence);
+PySadDetector* pysad_detector_new_dilof(size_t num_neighbors, size_t window_size, double threshold);
+PySadDetector* pysad_detector_new_milof(size_t num_neighbors, size_t window_size, size_t num_summaries, uint32_t seed);
 
 PySadPipelineBuilder* pysad_pipeline_builder_new(void);
 void pysad_pipeline_builder_free(PySadPipelineBuilder* ptr);
@@ -174,6 +180,34 @@ PySadPipeline* pysad_pipeline_builder_build(PySadPipelineBuilder* ptr);
 void pysad_pipeline_free(PySadPipeline* ptr);
 int32_t pysad_pipeline_fit_score_batch(PySadPipeline* ptr, const double* x, size_t n, size_t dim, double* out_scores);
 int32_t pysad_pipeline_score_batch(PySadPipeline* ptr, const double* x, size_t n, size_t dim, double* out_scores);
+
+/* Drift Meters, Postprocessors, and Metrics C ABI */
+typedef struct PySadDriftMeter PySadDriftMeter;
+typedef struct PySadPostprocessor PySadPostprocessor;
+typedef struct PySadMetric PySadMetric;
+
+PySadDriftMeter* pysad_drift_meter_new_adwin(double delta, size_t max_buckets);
+PySadDriftMeter* pysad_drift_meter_new_ddm(double warning_level, double drift_level, size_t min_num_items);
+PySadDriftMeter* pysad_drift_meter_new_eddm(double warning_threshold, double drift_threshold, size_t min_num_errors);
+PySadDriftMeter* pysad_drift_meter_new_page_hinkley(double delta, double threshold, size_t min_instances);
+void pysad_drift_meter_free(PySadDriftMeter* ptr);
+int32_t pysad_drift_meter_update(PySadDriftMeter* ptr, double value, bool* out_drift_detected);
+int32_t pysad_drift_meter_get(const PySadDriftMeter* ptr, double* out_val);
+bool pysad_drift_meter_drift_detected(const PySadDriftMeter* ptr);
+
+PySadPostprocessor* pysad_postprocessor_new_average(size_t window_size);
+PySadPostprocessor* pysad_postprocessor_new_max(size_t window_size);
+PySadPostprocessor* pysad_postprocessor_new_zscore(size_t window_size);
+void pysad_postprocessor_free(PySadPostprocessor* ptr);
+int32_t pysad_postprocessor_fit_transform_scalar(PySadPostprocessor* ptr, double score, double* out_score);
+int32_t pysad_postprocessor_transform_scalar(const PySadPostprocessor* ptr, double score, double* out_score);
+
+PySadMetric* pysad_metric_new_time_decayed_auroc(double decay_factor);
+PySadMetric* pysad_metric_new_windowed_auroc(size_t window_size, bool ignore_nonempty_last);
+void pysad_metric_free(PySadMetric* ptr);
+int32_t pysad_metric_update(PySadMetric* ptr, int64_t y_true, double y_pred);
+int32_t pysad_metric_update_batch(PySadMetric* ptr, const int64_t* y_true, const double* y_pred, size_t n);
+int32_t pysad_metric_get(const PySadMetric* ptr, double* out_value);
 
 #ifdef __cplusplus
 }

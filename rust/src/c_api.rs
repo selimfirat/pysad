@@ -6,16 +6,23 @@ use std::ptr;
 
 use crate::core::error::{KernelError, KernelResult};
 use crate::models::{
-    damp::DampEngine, exact_storm::ExactStormEngine, expose::ExposeEngine,
+    absad::AbsadEngine, damp::DampEngine, denstream::DenStreamEngine, dilof::DilofEngine,
+    exact_storm::ExactStormEngine, expose::ExposeEngine, fluxev::FluxEvEngine,
     half_space_trees::HalfSpaceTreesEngine, incremental_lof::IncrementalLofEngine,
-    knn_cad::KnnCadEngine, loda::LodaEngine, loop_detector::LoopEngine, mad::MadEngine,
-    midas::MidasEngine, mstream::MStreamEngine,
+    kitnet::KitNetEngine, knn_cad::KnnCadEngine, loda::LodaEngine, loop_detector::LoopEngine,
+    mad::MadEngine, midas::MidasEngine, milof::MilofEngine, mstream::MStreamEngine,
     online_isolation_forest::OnlineIsolationForestEngine, online_ocsvm::OnlineOcsvmEngine,
     pewma::PewmaEngine, rrcf::RrcfEngine, rs_hash::RsHashEngine, sad::SadEngine,
     sand::SandEngine, sdostream::SdoStreamEngine, stream_km_plusplus::StreamKmPlusPlusEngine,
     teda::TedaEngine, xstream::XStreamEngine, StreamingDetector,
 };
 use crate::pipeline::{DetectorSlot, EnsembleMember, PostprocessorSlot, PreprocessorSlot};
+use crate::statistics::{
+    adwin::AdwinEngine,
+    ddm::{DdmEngine, EddmEngine},
+    metrics::{TimeDecayedAurocEngine, WindowedAurocEngine},
+    page_hinkley::PageHinkleyEngine,
+};
 use crate::transforms::{
     conformal::ConformalEngine,
     one_shot_stl::OneShotStlEngine,
@@ -1277,6 +1284,125 @@ pub extern "C" fn pysad_detector_new_midas(
     )
 }
 
+#[no_mangle]
+pub extern "C" fn pysad_detector_new_fluxev(
+    window_size: usize,
+    period: usize,
+    num_periods: usize,
+    drift: usize,
+    calibration_size: usize,
+    alpha: f64,
+    risk: f64,
+) -> *mut PySadDetector {
+    let p = if period == 0 { None } else { Some(period) };
+    box_detector(
+        FluxEvEngine::new(
+            window_size,
+            p,
+            num_periods,
+            drift,
+            calibration_size,
+            alpha,
+            risk,
+        ),
+        DetectorSlot::FluxEv,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_detector_new_denstream(
+    decaying_factor: f64,
+    epsilon: f64,
+    beta: f64,
+    mu: f64,
+    init_samples: usize,
+    stream_speed: usize,
+    prune_interval: usize,
+) -> *mut PySadDetector {
+    let pi = if prune_interval == 0 {
+        None
+    } else {
+        Some(prune_interval)
+    };
+    box_detector(
+        DenStreamEngine::new(
+            decaying_factor,
+            epsilon,
+            beta,
+            mu,
+            init_samples,
+            stream_speed,
+            pi,
+        ),
+        DetectorSlot::DenStream,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_detector_new_kitnet(
+    max_size_ae: usize,
+    fm_grace_period: usize,
+    ad_grace_period: usize,
+    lr: f64,
+    hidden_ratio: f64,
+    seed: u32,
+) -> *mut PySadDetector {
+    Box::into_raw(Box::new(PySadDetector(DetectorSlot::KitNet(
+        KitNetEngine::new(
+            max_size_ae,
+            fm_grace_period,
+            ad_grace_period,
+            lr,
+            hidden_ratio,
+            seed,
+        ),
+    ))))
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_detector_new_absad(
+    window_size: usize,
+    num_neighbors: usize,
+    num_references: usize,
+    theta: f64,
+    confidence: f64,
+) -> *mut PySadDetector {
+    box_detector(
+        AbsadEngine::new(window_size, num_neighbors, num_references, theta, confidence),
+        DetectorSlot::Absad,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_detector_new_dilof(
+    num_neighbors: usize,
+    window_size: usize,
+    threshold: f64,
+) -> *mut PySadDetector {
+    let th = if threshold.is_nan() {
+        None
+    } else {
+        Some(threshold)
+    };
+    box_detector(
+        DilofEngine::new(num_neighbors, window_size, th),
+        DetectorSlot::Dilof,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_detector_new_milof(
+    num_neighbors: usize,
+    window_size: usize,
+    num_summaries: usize,
+    seed: u32,
+) -> *mut PySadDetector {
+    box_detector(
+        MilofEngine::new(num_neighbors, window_size, num_summaries, seed),
+        DetectorSlot::Milof,
+    )
+}
+
 // =========================================================================
 // Unified Fused Pipeline Builder & Execution C ABI
 // =========================================================================
@@ -1534,6 +1660,390 @@ pub extern "C" fn pysad_pipeline_score_batch(
             if n > 0 {
                 let dst = unsafe { std::slice::from_raw_parts_mut(out_scores, n) };
                 dst.copy_from_slice(&scores);
+            }
+            0
+        }
+        Err(e) => {
+            set_kernel_error(e);
+            -1
+        }
+    }
+}
+
+// =========================================================================
+// Drift Meters, Postprocessors, and Streaming Metrics C ABI
+// =========================================================================
+
+enum DriftMeterSlot {
+    Adwin(AdwinEngine),
+    Ddm(DdmEngine),
+    Eddm(EddmEngine),
+    PageHinkley(PageHinkleyEngine),
+}
+
+impl DriftMeterSlot {
+    #[inline]
+    fn update(&mut self, value: f64) -> bool {
+        match self {
+            DriftMeterSlot::Adwin(e) => {
+                e.update_scalar(value);
+                e.drift_detected
+            }
+            DriftMeterSlot::Ddm(e) => {
+                e.update_scalar(value);
+                e.drift_detected
+            }
+            DriftMeterSlot::Eddm(e) => {
+                e.update_scalar(value);
+                e.drift_detected
+            }
+            DriftMeterSlot::PageHinkley(e) => {
+                e.update_scalar(value);
+                e.drift_detected
+            }
+        }
+    }
+
+    #[inline]
+    fn get(&self) -> f64 {
+        match self {
+            DriftMeterSlot::Adwin(e) => e.get(),
+            DriftMeterSlot::Ddm(e) => e.get(),
+            DriftMeterSlot::Eddm(e) => e.get(),
+            DriftMeterSlot::PageHinkley(e) => e.get(),
+        }
+    }
+
+    #[inline]
+    fn drift_detected(&self) -> bool {
+        match self {
+            DriftMeterSlot::Adwin(e) => e.drift_detected,
+            DriftMeterSlot::Ddm(e) => e.drift_detected,
+            DriftMeterSlot::Eddm(e) => e.drift_detected,
+            DriftMeterSlot::PageHinkley(e) => e.drift_detected,
+        }
+    }
+}
+
+pub struct PySadDriftMeter(DriftMeterSlot);
+
+fn box_drift_meter<T>(
+    res: KernelResult<T>,
+    wrap: fn(T) -> DriftMeterSlot,
+) -> *mut PySadDriftMeter {
+    match res {
+        Ok(eng) => Box::into_raw(Box::new(PySadDriftMeter(wrap(eng)))),
+        Err(e) => {
+            set_kernel_error(e);
+            ptr::null_mut()
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_drift_meter_new_adwin(
+    delta: f64,
+    max_buckets: usize,
+) -> *mut PySadDriftMeter {
+    box_drift_meter(AdwinEngine::new(delta, max_buckets), DriftMeterSlot::Adwin)
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_drift_meter_new_ddm(
+    warning_level: f64,
+    drift_level: f64,
+    min_num_items: usize,
+) -> *mut PySadDriftMeter {
+    box_drift_meter(
+        DdmEngine::new(warning_level, drift_level, min_num_items),
+        DriftMeterSlot::Ddm,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_drift_meter_new_eddm(
+    warning_threshold: f64,
+    drift_threshold: f64,
+    min_num_errors: usize,
+) -> *mut PySadDriftMeter {
+    box_drift_meter(
+        EddmEngine::new(warning_threshold, drift_threshold, min_num_errors),
+        DriftMeterSlot::Eddm,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_drift_meter_new_page_hinkley(
+    delta: f64,
+    threshold: f64,
+    min_instances: usize,
+) -> *mut PySadDriftMeter {
+    box_drift_meter(
+        PageHinkleyEngine::new(delta, threshold, min_instances),
+        DriftMeterSlot::PageHinkley,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_drift_meter_free(ptr: *mut PySadDriftMeter) {
+    if !ptr.is_null() {
+        unsafe {
+            drop(Box::from_raw(ptr));
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_drift_meter_update(
+    ptr: *mut PySadDriftMeter,
+    value: f64,
+    out_drift_detected: *mut bool,
+) -> i32 {
+    if ptr.is_null() {
+        set_error("Null pointer");
+        return -1;
+    }
+    let drift = unsafe { &mut (*ptr).0 }.update(value);
+    if !out_drift_detected.is_null() {
+        unsafe {
+            *out_drift_detected = drift;
+        }
+    }
+    0
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_drift_meter_get(ptr: *const PySadDriftMeter, out_val: *mut f64) -> i32 {
+    if ptr.is_null() || out_val.is_null() {
+        set_error("Null pointer");
+        return -1;
+    }
+    let val = unsafe { &(*ptr).0 }.get();
+    unsafe {
+        *out_val = val;
+    }
+    0
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_drift_meter_drift_detected(ptr: *const PySadDriftMeter) -> bool {
+    if ptr.is_null() {
+        set_error("Null pointer");
+        return false;
+    }
+    unsafe { &(*ptr).0 }.drift_detected()
+}
+
+pub struct PySadPostprocessor(PostprocessorSlot);
+
+fn box_postprocessor<T>(
+    res: KernelResult<T>,
+    wrap: fn(T) -> PostprocessorSlot,
+) -> *mut PySadPostprocessor {
+    match res {
+        Ok(eng) => Box::into_raw(Box::new(PySadPostprocessor(wrap(eng)))),
+        Err(e) => {
+            set_kernel_error(e);
+            ptr::null_mut()
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_postprocessor_new_average(window_size: usize) -> *mut PySadPostprocessor {
+    let w = if window_size == 0 {
+        None
+    } else {
+        Some(window_size)
+    };
+    box_postprocessor(
+        AveragePostprocessorEngine::new(w),
+        PostprocessorSlot::Average,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_postprocessor_new_max(window_size: usize) -> *mut PySadPostprocessor {
+    let w = if window_size == 0 {
+        None
+    } else {
+        Some(window_size)
+    };
+    box_postprocessor(MaxPostprocessorEngine::new(w), PostprocessorSlot::Max)
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_postprocessor_new_zscore(window_size: usize) -> *mut PySadPostprocessor {
+    let w = if window_size == 0 {
+        None
+    } else {
+        Some(window_size)
+    };
+    box_postprocessor(ZScorePostprocessorEngine::new(w), PostprocessorSlot::ZScore)
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_postprocessor_free(ptr: *mut PySadPostprocessor) {
+    if !ptr.is_null() {
+        unsafe {
+            drop(Box::from_raw(ptr));
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_postprocessor_fit_transform_scalar(
+    ptr: *mut PySadPostprocessor,
+    score: f64,
+    out_score: *mut f64,
+) -> i32 {
+    if ptr.is_null() || out_score.is_null() {
+        set_error("Null pointer");
+        return -1;
+    }
+    let val = unsafe { &mut (*ptr).0 }.fit_transform_partial(score);
+    unsafe {
+        *out_score = val;
+    }
+    0
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_postprocessor_transform_scalar(
+    ptr: *const PySadPostprocessor,
+    score: f64,
+    out_score: *mut f64,
+) -> i32 {
+    if ptr.is_null() || out_score.is_null() {
+        set_error("Null pointer");
+        return -1;
+    }
+    let val = unsafe { &(*ptr).0 }.transform_partial(score);
+    unsafe {
+        *out_score = val;
+    }
+    0
+}
+
+enum MetricSlot {
+    TimeDecayedAuroc(TimeDecayedAurocEngine),
+    WindowedAuroc(WindowedAurocEngine),
+}
+
+pub struct PySadMetric(MetricSlot);
+
+fn box_metric<T>(res: KernelResult<T>, wrap: fn(T) -> MetricSlot) -> *mut PySadMetric {
+    match res {
+        Ok(eng) => Box::into_raw(Box::new(PySadMetric(wrap(eng)))),
+        Err(e) => {
+            set_kernel_error(e);
+            ptr::null_mut()
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_metric_new_time_decayed_auroc(decay_factor: f64) -> *mut PySadMetric {
+    box_metric(
+        TimeDecayedAurocEngine::new(decay_factor),
+        MetricSlot::TimeDecayedAuroc,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_metric_new_windowed_auroc(
+    window_size: usize,
+    ignore_nonempty_last: bool,
+) -> *mut PySadMetric {
+    box_metric(
+        WindowedAurocEngine::new(window_size, ignore_nonempty_last),
+        MetricSlot::WindowedAuroc,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_metric_free(ptr: *mut PySadMetric) {
+    if !ptr.is_null() {
+        unsafe {
+            drop(Box::from_raw(ptr));
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_metric_update(ptr: *mut PySadMetric, y_true: i64, y_pred: f64) -> i32 {
+    if ptr.is_null() {
+        set_error("Null pointer");
+        return -1;
+    }
+    let res = match unsafe { &mut (*ptr).0 } {
+        MetricSlot::TimeDecayedAuroc(e) => e.update(y_true, y_pred),
+        MetricSlot::WindowedAuroc(e) => e.update(y_true, y_pred),
+    };
+    match res {
+        Ok(()) => 0,
+        Err(e) => {
+            set_kernel_error(e);
+            -1
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_metric_update_batch(
+    ptr: *mut PySadMetric,
+    y_true: *const i64,
+    y_pred: *const f64,
+    n: usize,
+) -> i32 {
+    if ptr.is_null() || (n > 0 && (y_true.is_null() || y_pred.is_null())) {
+        set_error("Null pointer");
+        return -1;
+    }
+    let yt = if n == 0 {
+        &[]
+    } else {
+        unsafe { std::slice::from_raw_parts(y_true, n) }
+    };
+    let yp = if n == 0 {
+        &[]
+    } else {
+        unsafe { std::slice::from_raw_parts(y_pred, n) }
+    };
+    let res = match unsafe { &mut (*ptr).0 } {
+        MetricSlot::TimeDecayedAuroc(e) => e.update_batch(yt, yp),
+        MetricSlot::WindowedAuroc(e) => e.update_batch(yt, yp),
+    };
+    match res {
+        Ok(()) => 0,
+        Err(e) => {
+            set_kernel_error(e);
+            -1
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_metric_get(ptr: *const PySadMetric, out_value: *mut f64) -> i32 {
+    if ptr.is_null() || out_value.is_null() {
+        set_error("Null pointer");
+        return -1;
+    }
+    let res = match unsafe { &(*ptr).0 } {
+        MetricSlot::TimeDecayedAuroc(e) => e.get(),
+        MetricSlot::WindowedAuroc(e) => match e.get() {
+            Ok(Some(v)) => Ok(v),
+            Ok(None) => {
+                set_error("No valid window available");
+                return -1;
+            }
+            Err(err) => Err(err),
+        },
+    };
+    match res {
+        Ok(val) => {
+            unsafe {
+                *out_value = val;
             }
             0
         }

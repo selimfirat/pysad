@@ -748,11 +748,11 @@ pub extern "C" fn pysad_pewma_from_bytes(data: *const u8, len: usize) -> *mut Py
 // Unified Detector C ABI (All Accelerated Detectors + Fused Pipelines)
 // =========================================================================
 
-pub struct PsadDetector(pub(crate) DetectorSlot);
+pub struct PySadDetector(pub(crate) DetectorSlot);
 
-fn box_detector<T>(res: KernelResult<T>, wrap: fn(T) -> DetectorSlot) -> *mut PsadDetector {
+fn box_detector<T>(res: KernelResult<T>, wrap: fn(T) -> DetectorSlot) -> *mut PySadDetector {
     match res {
-        Ok(eng) => Box::into_raw(Box::new(PsadDetector(wrap(eng)))),
+        Ok(eng) => Box::into_raw(Box::new(PySadDetector(wrap(eng)))),
         Err(e) => {
             set_kernel_error(e);
             ptr::null_mut()
@@ -761,7 +761,7 @@ fn box_detector<T>(res: KernelResult<T>, wrap: fn(T) -> DetectorSlot) -> *mut Ps
 }
 
 #[no_mangle]
-pub extern "C" fn psad_detector_free(ptr: *mut PsadDetector) {
+pub extern "C" fn pysad_detector_free(ptr: *mut PySadDetector) {
     if !ptr.is_null() {
         unsafe {
             drop(Box::from_raw(ptr));
@@ -770,8 +770,8 @@ pub extern "C" fn psad_detector_free(ptr: *mut PsadDetector) {
 }
 
 #[no_mangle]
-pub extern "C" fn psad_detector_fit_partial(
-    ptr: *mut PsadDetector,
+pub extern "C" fn pysad_detector_fit_partial(
+    ptr: *mut PySadDetector,
     x: *const f64,
     dim: usize,
 ) -> i32 {
@@ -794,8 +794,8 @@ pub extern "C" fn psad_detector_fit_partial(
 }
 
 #[no_mangle]
-pub extern "C" fn psad_detector_score_partial(
-    ptr: *const PsadDetector,
+pub extern "C" fn pysad_detector_score_partial(
+    ptr: *const PySadDetector,
     x: *const f64,
     dim: usize,
     out_score: *mut f64,
@@ -824,8 +824,8 @@ pub extern "C" fn psad_detector_score_partial(
 }
 
 #[no_mangle]
-pub extern "C" fn psad_detector_fit_score_partial(
-    ptr: *mut PsadDetector,
+pub extern "C" fn pysad_detector_fit_score_partial(
+    ptr: *mut PySadDetector,
     x: *const f64,
     dim: usize,
     out_score: *mut f64,
@@ -854,8 +854,8 @@ pub extern "C" fn psad_detector_fit_score_partial(
 }
 
 #[no_mangle]
-pub extern "C" fn psad_detector_fit_score_batch(
-    ptr: *mut PsadDetector,
+pub extern "C" fn pysad_detector_fit_score_batch(
+    ptr: *mut PySadDetector,
     x: *const f64,
     n: usize,
     dim: usize,
@@ -885,8 +885,8 @@ pub extern "C" fn psad_detector_fit_score_batch(
 }
 
 #[no_mangle]
-pub extern "C" fn psad_detector_fit_score_batch_f32(
-    ptr: *mut PsadDetector,
+pub extern "C" fn pysad_detector_fit_score_batch_f32(
+    ptr: *mut PySadDetector,
     x: *const f32,
     n: usize,
     dim: usize,
@@ -916,7 +916,7 @@ pub extern "C" fn psad_detector_fit_score_batch_f32(
 }
 
 #[no_mangle]
-pub extern "C" fn psad_detector_to_bytes(ptr: *const PsadDetector, out_len: *mut usize) -> *mut u8 {
+pub extern "C" fn pysad_detector_to_bytes(ptr: *const PySadDetector, out_len: *mut usize) -> *mut u8 {
     if ptr.is_null() {
         set_error("Null pointer");
         return ptr::null_mut();
@@ -925,12 +925,12 @@ pub extern "C" fn psad_detector_to_bytes(ptr: *const PsadDetector, out_len: *mut
 }
 
 #[no_mangle]
-pub extern "C" fn psad_detector_new_loda(
+pub extern "C" fn pysad_detector_new_loda(
     num_bins: usize,
     num_random_cuts: usize,
     window_size: usize,
     seed: u32,
-) -> *mut PsadDetector {
+) -> *mut PySadDetector {
     box_detector(
         LodaEngine::new(num_bins, num_random_cuts, window_size, seed, None),
         DetectorSlot::Loda,
@@ -938,7 +938,7 @@ pub extern "C" fn psad_detector_new_loda(
 }
 
 #[no_mangle]
-pub extern "C" fn psad_detector_new_hst(
+pub extern "C" fn pysad_detector_new_hst(
     feature_mins: *const f64,
     feature_maxes: *const f64,
     dim: usize,
@@ -946,7 +946,7 @@ pub extern "C" fn psad_detector_new_hst(
     max_depth: usize,
     window_size: usize,
     seed: u32,
-) -> *mut PsadDetector {
+) -> *mut PySadDetector {
     if dim == 0 || feature_mins.is_null() || feature_maxes.is_null() {
         set_error("Null feature bounds pointer");
         return ptr::null_mut();
@@ -960,13 +960,13 @@ pub extern "C" fn psad_detector_new_hst(
 }
 
 #[no_mangle]
-pub extern "C" fn psad_detector_new_rrcf(
+pub extern "C" fn pysad_detector_new_rrcf(
     num_trees: usize,
     shingle_size: usize,
     tree_size: usize,
     time_decay: f64,
     seed: u32,
-) -> *mut PsadDetector {
+) -> *mut PySadDetector {
     box_detector(
         RrcfEngine::new(num_trees, shingle_size, tree_size, time_decay, seed),
         DetectorSlot::Rrcf,
@@ -974,13 +974,13 @@ pub extern "C" fn psad_detector_new_rrcf(
 }
 
 #[no_mangle]
-pub extern "C" fn psad_detector_new_stream_km(
+pub extern "C" fn pysad_detector_new_stream_km(
     num_clusters: usize,
     coreset_size: usize,
     num_iterations: usize,
     n_max: usize,
     seed: u32,
-) -> *mut PsadDetector {
+) -> *mut PySadDetector {
     box_detector(
         StreamKmPlusPlusEngine::new(num_clusters, coreset_size, num_iterations, n_max, seed),
         DetectorSlot::StreamKmPlusPlus,
@@ -988,12 +988,12 @@ pub extern "C" fn psad_detector_new_stream_km(
 }
 
 #[no_mangle]
-pub extern "C" fn psad_detector_new_exact_storm(
+pub extern "C" fn pysad_detector_new_exact_storm(
     window_size: usize,
     max_radius: f64,
     calibration_size: usize,
     outlier_fraction: f64,
-) -> *mut PsadDetector {
+) -> *mut PySadDetector {
     let rad = if max_radius < 0.0 || max_radius.is_nan() {
         None
     } else {
@@ -1006,11 +1006,11 @@ pub extern "C" fn psad_detector_new_exact_storm(
 }
 
 #[no_mangle]
-pub extern "C" fn psad_detector_new_pewma(
+pub extern "C" fn pysad_detector_new_pewma(
     alpha: f64,
     beta: f64,
     training_period: usize,
-) -> *mut PsadDetector {
+) -> *mut PySadDetector {
     box_detector(
         PewmaEngine::new(alpha, beta, training_period),
         DetectorSlot::Pewma,
@@ -1018,20 +1018,20 @@ pub extern "C" fn psad_detector_new_pewma(
 }
 
 #[no_mangle]
-pub extern "C" fn psad_detector_new_mad(
+pub extern "C" fn pysad_detector_new_mad(
     window_size: usize,
     b: f64,
     absolute: bool,
-) -> *mut PsadDetector {
+) -> *mut PySadDetector {
     box_detector(MadEngine::new(window_size, b, absolute), DetectorSlot::Mad)
 }
 
 #[no_mangle]
-pub extern "C" fn psad_detector_new_sad(
+pub extern "C" fn pysad_detector_new_sad(
     window_size: usize,
     use_median: bool,
     absolute: bool,
-) -> *mut PsadDetector {
+) -> *mut PySadDetector {
     box_detector(
         SadEngine::new(window_size, use_median, absolute),
         DetectorSlot::Sad,
@@ -1039,12 +1039,12 @@ pub extern "C" fn psad_detector_new_sad(
 }
 
 #[no_mangle]
-pub extern "C" fn psad_detector_new_knn_cad(probationary_period: usize) -> *mut PsadDetector {
+pub extern "C" fn pysad_detector_new_knn_cad(probationary_period: usize) -> *mut PySadDetector {
     box_detector(KnnCadEngine::new(probationary_period), DetectorSlot::KnnCad)
 }
 
 #[no_mangle]
-pub extern "C" fn psad_detector_new_rs_hash(
+pub extern "C" fn pysad_detector_new_rs_hash(
     feature_mins: *const f64,
     feature_maxes: *const f64,
     dim: usize,
@@ -1053,7 +1053,7 @@ pub extern "C" fn psad_detector_new_rs_hash(
     num_hash: usize,
     hash_range: usize,
     seed: u32,
-) -> *mut PsadDetector {
+) -> *mut PySadDetector {
     if dim == 0 || feature_mins.is_null() || feature_maxes.is_null() {
         set_error("Null feature bounds pointer");
         return ptr::null_mut();
@@ -1075,13 +1075,13 @@ pub extern "C" fn psad_detector_new_rs_hash(
 }
 
 #[no_mangle]
-pub extern "C" fn psad_detector_new_xstream(
+pub extern "C" fn pysad_detector_new_xstream(
     num_components: usize,
     n_chains: usize,
     depth: usize,
     window_size: usize,
     seed: u32,
-) -> *mut PsadDetector {
+) -> *mut PySadDetector {
     box_detector(
         XStreamEngine::new(num_components, n_chains, depth, window_size, seed, None),
         DetectorSlot::XStream,
@@ -1089,7 +1089,7 @@ pub extern "C" fn psad_detector_new_xstream(
 }
 
 #[no_mangle]
-pub extern "C" fn psad_detector_new_oif(
+pub extern "C" fn pysad_detector_new_oif(
     num_trees: usize,
     max_leaf_samples: usize,
     window_size: usize,
@@ -1097,7 +1097,7 @@ pub extern "C" fn psad_detector_new_oif(
     subsample: f64,
     branching_factor: usize,
     seed: u32,
-) -> *mut PsadDetector {
+) -> *mut PySadDetector {
     let crit = if adaptive { "adaptive" } else { "fixed" };
     box_detector(
         OnlineIsolationForestEngine::new(
@@ -1114,11 +1114,11 @@ pub extern "C" fn psad_detector_new_oif(
 }
 
 #[no_mangle]
-pub extern "C" fn psad_detector_new_damp(
+pub extern "C" fn pysad_detector_new_damp(
     window_length: usize,
     history_size: usize,
     probationary_period: usize,
-) -> *mut PsadDetector {
+) -> *mut PySadDetector {
     let prob = if probationary_period == 0 {
         None
     } else {
@@ -1131,7 +1131,7 @@ pub extern "C" fn psad_detector_new_damp(
 }
 
 #[no_mangle]
-pub extern "C" fn psad_detector_new_sand(
+pub extern "C" fn pysad_detector_new_sand(
     subsequence_length: usize,
     centroid_length: usize,
     num_clusters: usize,
@@ -1139,7 +1139,7 @@ pub extern "C" fn psad_detector_new_sand(
     alpha: f64,
     min_weight: f64,
     seed: u32,
-) -> *mut PsadDetector {
+) -> *mut PySadDetector {
     let clen = if centroid_length == 0 {
         None
     } else {
@@ -1165,12 +1165,12 @@ pub extern "C" fn psad_detector_new_sand(
 }
 
 #[no_mangle]
-pub extern "C" fn psad_detector_new_expose(
+pub extern "C" fn pysad_detector_new_expose(
     num_random_features: usize,
     gamma: f64,
     decay: f64,
     seed: u32,
-) -> *mut PsadDetector {
+) -> *mut PySadDetector {
     let dec = if decay < 0.0 || decay.is_nan() {
         None
     } else {
@@ -1183,13 +1183,13 @@ pub extern "C" fn psad_detector_new_expose(
 }
 
 #[no_mangle]
-pub extern "C" fn psad_detector_new_sdostream(
+pub extern "C" fn pysad_detector_new_sdostream(
     num_observers: usize,
     num_neighbors: usize,
     idle_fraction: f64,
     time_param: f64,
     seed: u32,
-) -> *mut PsadDetector {
+) -> *mut PySadDetector {
     box_detector(
         SdoStreamEngine::new(num_observers, num_neighbors, idle_fraction, time_param, seed),
         DetectorSlot::SdoStream,
@@ -1197,13 +1197,13 @@ pub extern "C" fn psad_detector_new_sdostream(
 }
 
 #[no_mangle]
-pub extern "C" fn psad_detector_new_loop(
+pub extern "C" fn pysad_detector_new_loop(
     initial_x: *const f64,
     n_initial: usize,
     num_features: usize,
     num_neighbors: usize,
     extent: f64,
-) -> *mut PsadDetector {
+) -> *mut PySadDetector {
     if n_initial == 0 || num_features == 0 || initial_x.is_null() {
         set_error("Null or empty initial_X");
         return ptr::null_mut();
@@ -1216,19 +1216,19 @@ pub extern "C" fn psad_detector_new_loop(
 }
 
 #[no_mangle]
-pub extern "C" fn psad_detector_new_teda() -> *mut PsadDetector {
-    Box::into_raw(Box::new(PsadDetector(DetectorSlot::Teda(TedaEngine::new()))))
+pub extern "C" fn pysad_detector_new_teda() -> *mut PySadDetector {
+    Box::into_raw(Box::new(PySadDetector(DetectorSlot::Teda(TedaEngine::new()))))
 }
 
 #[no_mangle]
-pub extern "C" fn psad_detector_new_mstream(
+pub extern "C" fn pysad_detector_new_mstream(
     num_hash_fns: usize,
     num_buckets: usize,
     alpha: f64,
     tick_size: usize,
     log_transform: bool,
     seed: u32,
-) -> *mut PsadDetector {
+) -> *mut PySadDetector {
     box_detector(
         MStreamEngine::new(num_hash_fns, num_buckets, alpha, tick_size, log_transform, seed, None),
         DetectorSlot::MStream,
@@ -1236,10 +1236,10 @@ pub extern "C" fn psad_detector_new_mstream(
 }
 
 #[no_mangle]
-pub extern "C" fn psad_detector_new_incremental_lof(
+pub extern "C" fn pysad_detector_new_incremental_lof(
     num_neighbors: usize,
     window_size: usize,
-) -> *mut PsadDetector {
+) -> *mut PySadDetector {
     box_detector(
         IncrementalLofEngine::new(num_neighbors, window_size),
         DetectorSlot::IncrementalLof,
@@ -1247,12 +1247,12 @@ pub extern "C" fn psad_detector_new_incremental_lof(
 }
 
 #[no_mangle]
-pub extern "C" fn psad_detector_new_online_ocsvm(
+pub extern "C" fn pysad_detector_new_online_ocsvm(
     nu: f64,
     learning_rate: f64,
     gamma: f64,
     window_size: usize,
-) -> *mut PsadDetector {
+) -> *mut PySadDetector {
     let g = if gamma <= 0.0 || gamma.is_nan() {
         None
     } else {
@@ -1265,12 +1265,12 @@ pub extern "C" fn psad_detector_new_online_ocsvm(
 }
 
 #[no_mangle]
-pub extern "C" fn psad_detector_new_midas(
+pub extern "C" fn pysad_detector_new_midas(
     num_hash_fns: usize,
     num_buckets: usize,
     tick_size: usize,
     seed: u32,
-) -> *mut PsadDetector {
+) -> *mut PySadDetector {
     box_detector(
         MidasEngine::new(num_hash_fns, num_buckets, tick_size, seed, None),
         DetectorSlot::Midas,
@@ -1281,17 +1281,17 @@ pub extern "C" fn psad_detector_new_midas(
 // Unified Fused Pipeline Builder & Execution C ABI
 // =========================================================================
 
-pub struct PsadPipelineBuilder {
+pub struct PySadPipelineBuilder {
     pre: Vec<PreprocessorSlot>,
     det: Option<DetectorSlot>,
     post: Vec<PostprocessorSlot>,
 }
 
-pub struct PsadPipeline(EnsembleMember);
+pub struct PySadPipeline(EnsembleMember);
 
 #[no_mangle]
-pub extern "C" fn psad_pipeline_builder_new() -> *mut PsadPipelineBuilder {
-    Box::into_raw(Box::new(PsadPipelineBuilder {
+pub extern "C" fn pysad_pipeline_builder_new() -> *mut PySadPipelineBuilder {
+    Box::into_raw(Box::new(PySadPipelineBuilder {
         pre: Vec::new(),
         det: None,
         post: Vec::new(),
@@ -1299,7 +1299,7 @@ pub extern "C" fn psad_pipeline_builder_new() -> *mut PsadPipelineBuilder {
 }
 
 #[no_mangle]
-pub extern "C" fn psad_pipeline_builder_free(ptr: *mut PsadPipelineBuilder) {
+pub extern "C" fn pysad_pipeline_builder_free(ptr: *mut PySadPipelineBuilder) {
     if !ptr.is_null() {
         unsafe {
             drop(Box::from_raw(ptr));
@@ -1308,8 +1308,8 @@ pub extern "C" fn psad_pipeline_builder_free(ptr: *mut PsadPipelineBuilder) {
 }
 
 #[no_mangle]
-pub extern "C" fn psad_pipeline_builder_push_standard_scaler(
-    ptr: *mut PsadPipelineBuilder,
+pub extern "C" fn pysad_pipeline_builder_push_standard_scaler(
+    ptr: *mut PySadPipelineBuilder,
 ) -> i32 {
     if ptr.is_null() {
         set_error("Null pointer");
@@ -1320,8 +1320,8 @@ pub extern "C" fn psad_pipeline_builder_push_standard_scaler(
 }
 
 #[no_mangle]
-pub extern "C" fn psad_pipeline_builder_push_one_shot_stl(
-    ptr: *mut PsadPipelineBuilder,
+pub extern "C" fn pysad_pipeline_builder_push_one_shot_stl(
+    ptr: *mut PySadPipelineBuilder,
     period: usize,
     lam: f64,
     num_init_periods: usize,
@@ -1353,9 +1353,9 @@ pub extern "C" fn psad_pipeline_builder_push_one_shot_stl(
 }
 
 #[no_mangle]
-pub extern "C" fn psad_pipeline_builder_set_detector(
-    ptr: *mut PsadPipelineBuilder,
-    det: *mut PsadDetector,
+pub extern "C" fn pysad_pipeline_builder_set_detector(
+    ptr: *mut PySadPipelineBuilder,
+    det: *mut PySadDetector,
 ) -> i32 {
     if ptr.is_null() || det.is_null() {
         set_error("Null pointer");
@@ -1367,8 +1367,8 @@ pub extern "C" fn psad_pipeline_builder_set_detector(
 }
 
 #[no_mangle]
-pub extern "C" fn psad_pipeline_builder_push_conformal(
-    ptr: *mut PsadPipelineBuilder,
+pub extern "C" fn pysad_pipeline_builder_push_conformal(
+    ptr: *mut PySadPipelineBuilder,
     window_size: usize,
 ) -> i32 {
     if ptr.is_null() {
@@ -1388,8 +1388,8 @@ pub extern "C" fn psad_pipeline_builder_push_conformal(
 }
 
 #[no_mangle]
-pub extern "C" fn psad_pipeline_builder_push_average_post(
-    ptr: *mut PsadPipelineBuilder,
+pub extern "C" fn pysad_pipeline_builder_push_average_post(
+    ptr: *mut PySadPipelineBuilder,
     window_size: usize,
 ) -> i32 {
     if ptr.is_null() {
@@ -1410,8 +1410,8 @@ pub extern "C" fn psad_pipeline_builder_push_average_post(
 }
 
 #[no_mangle]
-pub extern "C" fn psad_pipeline_builder_push_max_post(
-    ptr: *mut PsadPipelineBuilder,
+pub extern "C" fn pysad_pipeline_builder_push_max_post(
+    ptr: *mut PySadPipelineBuilder,
     window_size: usize,
 ) -> i32 {
     if ptr.is_null() {
@@ -1432,8 +1432,8 @@ pub extern "C" fn psad_pipeline_builder_push_max_post(
 }
 
 #[no_mangle]
-pub extern "C" fn psad_pipeline_builder_push_zscore_post(
-    ptr: *mut PsadPipelineBuilder,
+pub extern "C" fn pysad_pipeline_builder_push_zscore_post(
+    ptr: *mut PySadPipelineBuilder,
     window_size: usize,
 ) -> i32 {
     if ptr.is_null() {
@@ -1454,7 +1454,7 @@ pub extern "C" fn psad_pipeline_builder_push_zscore_post(
 }
 
 #[no_mangle]
-pub extern "C" fn psad_pipeline_builder_build(ptr: *mut PsadPipelineBuilder) -> *mut PsadPipeline {
+pub extern "C" fn pysad_pipeline_builder_build(ptr: *mut PySadPipelineBuilder) -> *mut PySadPipeline {
     if ptr.is_null() {
         set_error("Null pointer");
         return ptr::null_mut();
@@ -1464,7 +1464,7 @@ pub extern "C" fn psad_pipeline_builder_build(ptr: *mut PsadPipelineBuilder) -> 
         set_error("Pipeline detector was not set");
         return ptr::null_mut();
     };
-    Box::into_raw(Box::new(PsadPipeline(EnsembleMember {
+    Box::into_raw(Box::new(PySadPipeline(EnsembleMember {
         pre: builder.pre,
         det,
         post: builder.post,
@@ -1472,7 +1472,7 @@ pub extern "C" fn psad_pipeline_builder_build(ptr: *mut PsadPipelineBuilder) -> 
 }
 
 #[no_mangle]
-pub extern "C" fn psad_pipeline_free(ptr: *mut PsadPipeline) {
+pub extern "C" fn pysad_pipeline_free(ptr: *mut PySadPipeline) {
     if !ptr.is_null() {
         unsafe {
             drop(Box::from_raw(ptr));
@@ -1481,8 +1481,8 @@ pub extern "C" fn psad_pipeline_free(ptr: *mut PsadPipeline) {
 }
 
 #[no_mangle]
-pub extern "C" fn psad_pipeline_fit_score_batch(
-    ptr: *mut PsadPipeline,
+pub extern "C" fn pysad_pipeline_fit_score_batch(
+    ptr: *mut PySadPipeline,
     x: *const f64,
     n: usize,
     dim: usize,
@@ -1513,8 +1513,8 @@ pub extern "C" fn psad_pipeline_fit_score_batch(
 }
 
 #[no_mangle]
-pub extern "C" fn psad_pipeline_score_batch(
-    ptr: *mut PsadPipeline,
+pub extern "C" fn pysad_pipeline_score_batch(
+    ptr: *mut PySadPipeline,
     x: *const f64,
     n: usize,
     dim: usize,

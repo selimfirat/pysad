@@ -52,14 +52,17 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Install test and build dependencies
         run: uv pip install --system --group test . "maturin==1.8.0"
-      - name: Run Rust unit tests and clippy
+      - name: Run Rust unit tests, doctests, clippy, and package check
         run: |
-          cargo test --manifest-path rust/Cargo.toml --no-default-features --locked
-          cargo clippy --manifest-path rust/Cargo.toml --no-default-features --all-targets --locked -- -D warnings
-          cargo clippy --manifest-path rust/Cargo.toml --all-targets --locked -- -D warnings
+          cargo test --manifest-path rust/Cargo.toml -p pysad -p pysad-c --locked
+          cargo test --manifest-path rust/Cargo.toml -p pysad --no-default-features --locked
+          cargo test --manifest-path rust/Cargo.toml --doc -p pysad --locked
+          cargo clippy --manifest-path rust/Cargo.toml -p pysad -p pysad-c --all-targets --locked -- -D warnings
+          cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets --locked -- -D warnings
+          cargo package --manifest-path rust/Cargo.toml -p pysad --locked --allow-dirty
       - name: Build and install kernels
         run: |
-          maturin build --manifest-path rust/Cargo.toml --release --locked
+          maturin build --manifest-path rust/crates/pysad-py/Cargo.toml --release --locked
           uvx abi3audit==0.0.26 --strict rust/target/wheels/*.whl
           uvx check-wheel-contents==0.6.3 rust/target/wheels/*.whl
           uv pip install --system rust/target/wheels/*.whl
@@ -90,7 +93,7 @@ jobs:
       - name: Build the PyO3 wheel
         run: |
           uv pip install --system maturin==1.8.0
-          maturin build --manifest-path rust/Cargo.toml --release --locked
+          maturin build --manifest-path rust/crates/pysad-py/Cargo.toml --release --locked
       - name: Set up a clean environment
         run: |
           python -m venv "$HOME/kernels-env"
@@ -174,9 +177,15 @@ jobs:
           - name: linux-x86_64
             os: ubuntu-latest
             libs: "-lpthread -ldl -lm"
+          - name: linux-aarch64
+            os: ubuntu-24.04-arm
+            libs: "-lpthread -ldl -lm"
           - name: macos-arm64
             os: macos-latest
             libs: "-framework Security -framework CoreFoundation -lm"
+          - name: windows-x64
+            os: windows-latest
+            libs: ""
     runs-on: ${{ matrix.os }}
     steps:
       - name: Harden Runner
@@ -188,52 +197,90 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.merged && github.event.pull_request.merge_commit_sha || '' }}
           persist-credentials: false
-      - name: Build staticlib and run C and C++20 consumers
+      - name: Build staticlib and run C and C++20 consumers (Unix)
+        if: runner.os != 'Windows'
         shell: bash
         run: |
-          cargo build --manifest-path rust/Cargo.toml --no-default-features --release --locked
-          test -f rust/target/release/libpysad_kernels.a
-          if nm -g rust/target/release/libpysad_kernels.a | grep -E '(_Py|PyInit_|pyo3)'; then
+          cargo build --manifest-path rust/Cargo.toml -p pysad-c --release --locked
+          test -f rust/target/release/libpysad.a
+          if nm -g rust/target/release/libpysad.a | grep -E '(_Py|PyInit_|pyo3)'; then
             echo "ERROR: Unexpected Python C-API symbol found in staticlib"
             exit 1
           fi
-          cc -std=c11 -O2 -I rust/include rust/examples/c_consumer.c rust/target/release/libpysad_kernels.a ${{ matrix.libs }} -o /tmp/c_consumer
+          cc -std=c11 -O2 -I rust/crates/pysad-c/include rust/crates/pysad-c/examples/c_consumer.c rust/target/release/libpysad.a ${{ matrix.libs }} -o /tmp/c_consumer
           /tmp/c_consumer
-          c++ -std=c++20 -O2 -I rust/include rust/examples/cpp_consumer.cpp rust/target/release/libpysad_kernels.a ${{ matrix.libs }} -o /tmp/cpp_consumer
+          c++ -std=c++20 -O2 -I rust/crates/pysad-c/include rust/crates/pysad-c/examples/cpp_consumer.cpp rust/target/release/libpysad.a ${{ matrix.libs }} -o /tmp/cpp_consumer
           /tmp/cpp_consumer
-      - name: Package prebuilt C/C++20 SDK and smoke-test zero-Cargo CMake
+      - name: Package prebuilt C/C++20 SDK and smoke-test zero-Cargo CMake (Unix)
+        if: runner.os != 'Windows'
         shell: bash
         run: |
-          sdk_root="/tmp/pysad-kernels-c-sdk"
+          sdk_root="/tmp/pysad-c-sdk"
           rm -rf "$sdk_root" rust/dist-c-sdk
-          mkdir -p "$sdk_root/include" "$sdk_root/lib" "$sdk_root/examples" rust/dist-c-sdk
-          cp rust/CMakeLists.txt "$sdk_root/"
-          cp rust/include/pysad_kernels.h rust/include/pysad_kernels.hpp "$sdk_root/include/"
-          cp rust/target/release/libpysad_kernels.a "$sdk_root/lib/"
-          cp rust/examples/c_consumer.c rust/examples/cpp_consumer.cpp "$sdk_root/examples/"
-          tar -C /tmp -czf "rust/dist-c-sdk/pysad-kernels-c-sdk-${{ matrix.name }}.tar.gz" pysad-kernels-c-sdk
+          mkdir -p "$sdk_root/include" "$sdk_root/lib/pkgconfig" "$sdk_root/cmake" "$sdk_root/examples" rust/dist-c-sdk
+          cp rust/crates/pysad-c/CMakeLists.txt "$sdk_root/"
+          cp rust/crates/pysad-c/cmake/pysadConfig.cmake "$sdk_root/cmake/"
+          cp rust/crates/pysad-c/include/*.h rust/crates/pysad-c/include/*.hpp "$sdk_root/include/"
+          cp rust/target/release/libpysad.a "$sdk_root/lib/"
+          cp rust/crates/pysad-c/examples/c_consumer.c rust/crates/pysad-c/examples/cpp_consumer.cpp "$sdk_root/examples/"
+          VERSION=$(sed -n 's/^version = "\([^"]*\)"/\1/p' rust/Cargo.toml | head -n1)
+          sed -e 's|@PREFIX@|/usr/local|g' -e "s|@VERSION@|${VERSION}|g" -e "s|@LIBS_PRIVATE@|${{ matrix.libs }}|g" \
+            rust/crates/pysad-c/pysad.pc.in > "$sdk_root/lib/pkgconfig/pysad.pc"
+          tar -C /tmp -czf "rust/dist-c-sdk/pysad-c-sdk-${{ matrix.name }}.tar.gz" pysad-c-sdk
 
           smoke_dir="/tmp/pysad-cmake-smoke"
           rm -rf "$smoke_dir"
           mkdir -p "$smoke_dir"
-          tar -C "$smoke_dir" -xzf "rust/dist-c-sdk/pysad-kernels-c-sdk-${{ matrix.name }}.tar.gz"
+          tar -C "$smoke_dir" -xzf "rust/dist-c-sdk/pysad-c-sdk-${{ matrix.name }}.tar.gz"
           cat > "$smoke_dir/CMakeLists.txt" <<'EOF'
           cmake_minimum_required(VERSION 3.20)
           project(pysad_sdk_smoke LANGUAGES C CXX)
           set(CMAKE_CXX_STANDARD 20)
           set(CMAKE_CXX_STANDARD_REQUIRED ON)
-          add_subdirectory(pysad-kernels-c-sdk)
-          add_executable(sdk_smoke pysad-kernels-c-sdk/examples/cpp_consumer.cpp)
-          target_link_libraries(sdk_smoke PRIVATE pysad_kernels::pysad_kernels)
+          add_subdirectory(pysad-c-sdk)
+          add_executable(sdk_smoke pysad-c-sdk/examples/cpp_consumer.cpp)
+          target_link_libraries(sdk_smoke PRIVATE pysad::pysad)
           EOF
           cmake -S "$smoke_dir" -B "$smoke_dir/build"
           cmake --build "$smoke_dir/build" --parallel
           "$smoke_dir/build/sdk_smoke"
+      - name: Build, package, and smoke-test prebuilt C/C++20 SDK (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          cargo build --manifest-path rust/Cargo.toml -p pysad-c --release --locked
+          if (-not (Test-Path rust/target/release/pysad.lib)) { throw "pysad.lib not found" }
+          $sdkRoot = "$env:TEMP\pysad-c-sdk"
+          if (Test-Path $sdkRoot) { Remove-Item -Recurse -Force $sdkRoot }
+          if (Test-Path rust/dist-c-sdk) { Remove-Item -Recurse -Force rust/dist-c-sdk }
+          New-Item -ItemType Directory -Force -Path "$sdkRoot\include", "$sdkRoot\lib", "$sdkRoot\cmake", "$sdkRoot\examples", "rust\dist-c-sdk" | Out-Null
+          Copy-Item rust/crates/pysad-c/CMakeLists.txt "$sdkRoot\"
+          Copy-Item rust/crates/pysad-c/cmake/pysadConfig.cmake "$sdkRoot\cmake\"
+          Copy-Item rust/crates/pysad-c/include/*.h, rust/crates/pysad-c/include/*.hpp "$sdkRoot\include\"
+          Copy-Item rust/target/release/pysad.lib "$sdkRoot\lib\"
+          Copy-Item rust/crates/pysad-c/examples/c_consumer.c, rust/crates/pysad-c/examples/cpp_consumer.cpp "$sdkRoot\examples\"
+          Compress-Archive -Path $sdkRoot -DestinationPath "rust\dist-c-sdk\pysad-c-sdk-${{ matrix.name }}.zip"
+
+          $smokeDir = "$env:TEMP\pysad-cmake-smoke"
+          if (Test-Path $smokeDir) { Remove-Item -Recurse -Force $smokeDir }
+          Expand-Archive -Path "rust\dist-c-sdk\pysad-c-sdk-${{ matrix.name }}.zip" -DestinationPath $smokeDir
+          @'
+          cmake_minimum_required(VERSION 3.20)
+          project(pysad_sdk_smoke LANGUAGES C CXX)
+          set(CMAKE_CXX_STANDARD 20)
+          set(CMAKE_CXX_STANDARD_REQUIRED ON)
+          add_subdirectory(pysad-c-sdk)
+          add_executable(sdk_smoke pysad-c-sdk/examples/cpp_consumer.cpp)
+          target_link_libraries(sdk_smoke PRIVATE pysad::pysad)
+          '@ | Set-Content -Path "$smokeDir\CMakeLists.txt"
+          cmake -S $smokeDir -B "$smokeDir\build"
+          cmake --build "$smokeDir\build" --config Release --parallel
+          & "$smokeDir\build\Release\sdk_smoke.exe"
       - name: Upload C/C++20 SDK archive
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: pysad-kernels-c-sdk-${{ matrix.name }}
-          path: rust/dist-c-sdk/*.tar.gz
+          name: pysad-c-sdk-${{ matrix.name }}
+          path: rust/dist-c-sdk/*
 
   build-wheels:
     name: Build wheels (${{ matrix.name }})
@@ -279,14 +326,14 @@ jobs:
       - name: Build source distribution
         if: matrix.name == 'linux-x86_64'
         shell: bash
-        run: uvx maturin==1.8.0 sdist --manifest-path rust/Cargo.toml --out rust/dist
+        run: uvx maturin==1.8.0 sdist --manifest-path rust/crates/pysad-py/Cargo.toml --out rust/dist
 
       - name: Build wheel
         uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
         with:
-          working-directory: rust
+          working-directory: rust/crates/pysad-py
           target: ${{ matrix.target }}
-          args: --release --locked --out dist
+          args: --release --locked --out ../../dist
           manylinux: ${{ matrix.manylinux }}
 
       - name: Audit built wheels

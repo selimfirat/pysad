@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import ClassVar
+
 import numpy as np
 import scipy
 from numpy.typing import NDArray
@@ -24,6 +26,8 @@ class ExactStorm(BaseModel):
         calibration_size (int): The number of first instances that set the radius when ``max_radius`` is None (Default=256).
         outlier_fraction (float): The fraction of the first instances with no neighbor in the radius, when ``max_radius`` is None (Default=0.05).
     """
+
+    _rust_validates_1d_f64: ClassVar[bool] = True
 
     def __init__(
         self,
@@ -76,9 +80,9 @@ class ExactStorm(BaseModel):
             object: self.
         """
         if self._rust_engine is not None:
-            arr = np.asarray(X, dtype=np.float64).ravel()
+            arr = _kernels.as_1d_f64(X)
             self._rust_engine.fit_partial(arr)
-            if _kernels.is_verify_mode():
+            if _kernels._verify_active:
                 self._py_radius = _fit_window_point(self._buffer, self._calibrator, self._py_radius, X)
                 assert self._rust_engine.radius == self._py_radius or (
                     self._rust_engine.radius is not None
@@ -103,8 +107,8 @@ class ExactStorm(BaseModel):
             float: The anomalousness score of the input instance.
         """
         if self._rust_engine is not None:
-            s_rs = float(self._rust_engine.score_partial(np.asarray(X, dtype=np.float64).ravel()))
-            if not _kernels.is_verify_mode():
+            s_rs = float(self._rust_engine.score_partial(_kernels.as_1d_f64(X)))
+            if not _kernels._verify_active:
                 return s_rs
         else:
             s_rs = None
@@ -128,15 +132,15 @@ class ExactStorm(BaseModel):
         return s_py
 
     def fit_score_partial(self, X: NDArray[np.float64], y: int | None = None) -> float:
-        if self._rust_engine is not None and not _kernels.is_verify_mode():
-            return float(self._rust_engine.fit_score_partial(np.asarray(X, dtype=np.float64).ravel()))
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return float(self._rust_engine.fit_score_partial(_kernels.as_1d_f64(X)))
         return super().fit_score_partial(X, y)
 
     def fit_score(self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None) -> NDArray[np.float64]:
         X = maybe_arrow_to_numpy(X)
         if (
             self._rust_engine is not None
-            and not _kernels.is_verify_mode()
+            and not _kernels._verify_active
             and isinstance(X, np.ndarray)
             and X.ndim == 2
             and X.dtype.kind in "fiu"

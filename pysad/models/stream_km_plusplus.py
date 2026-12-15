@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+from typing import ClassVar
 
 import numpy as np
 from numpy.typing import NDArray
@@ -55,6 +56,8 @@ class StreamKMPlusPlus(BaseModel):
         random_state (int, np.random.RandomState or None): Seed or random number generator for the coreset sampling and the k-means++ seeding. None draws from NumPy's global random state, which `pysad.utils.fix_seed` seeds (Default=None).
         use_rust (bool or None): Whether to use the Rust engine when available. None follows the active PySAD backend (Default=None).
     """
+
+    _rust_validates_1d_f64: ClassVar[bool] = True
 
     def __init__(
         self,
@@ -444,14 +447,11 @@ class StreamKMPlusPlus(BaseModel):
         Returns:
             object: self.
         """
-        if self._rust_engine is not None and not _kernels.is_verify_mode():
-            x = np.asarray(X, dtype=np.float64).ravel()
-            if not np.all(np.isfinite(x)):
-                return self
+        if self._rust_engine is not None and not _kernels._verify_active:
             if not self._rng_synced:
                 self._rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(None))
                 self._rng_synced = True
-            self._rust_engine.fit_partial(x)
+            self._rust_engine.fit_partial(_kernels.as_1d_f64(X))
             self._sync_from_rust()
             return self
         x = np.array(X, dtype=np.float64, copy=True)
@@ -482,8 +482,8 @@ class StreamKMPlusPlus(BaseModel):
         Returns:
             float: The anomalousness score of the input instance.
         """
-        if self._rust_engine is not None and not _kernels.is_verify_mode():
-            return float(self._rust_engine.score_partial(np.asarray(X, dtype=np.float64).ravel()))
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return float(self._rust_engine.score_partial(_kernels.as_1d_f64(X)))
         if self.centers_.shape[0] == 0:
             return 0.0
 
@@ -491,14 +491,11 @@ class StreamKMPlusPlus(BaseModel):
         return float(np.linalg.norm(self.centers_ - x, axis=1).min())
 
     def fit_score_partial(self, X: NDArray[np.float64], y: int | None = None) -> float:
-        if self._rust_engine is not None and not _kernels.is_verify_mode():
-            x = np.asarray(X, dtype=np.float64).ravel()
-            if not np.all(np.isfinite(x)):
-                return float(self._rust_engine.score_partial(x))
+        if self._rust_engine is not None and not _kernels._verify_active:
             if not self._rng_synced:
                 self._rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(None))
                 self._rng_synced = True
-            s = float(self._rust_engine.fit_score_partial(x))
+            s = float(self._rust_engine.fit_score_partial(_kernels.as_1d_f64(X)))
             self._sync_from_rust()
             return s
         return super().fit_score_partial(X, y)
@@ -507,7 +504,7 @@ class StreamKMPlusPlus(BaseModel):
         X = maybe_arrow_to_numpy(X)
         if (
             self._rust_engine is not None
-            and not _kernels.is_verify_mode()
+            and not _kernels._verify_active
             and isinstance(X, np.ndarray)
             and X.ndim == 2
             and X.dtype.kind in "fiu"

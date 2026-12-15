@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import numbers
-from typing import Any
+from typing import Any, ClassVar
 
 import numpy as np
 from numpy.typing import NDArray
@@ -46,6 +46,8 @@ class HalfSpaceTrees(BaseModel):
     Raises:
         ValueError: If `window_size`, `num_trees` or `max_depth` is not a positive integer, if `random_work_space` is not a bool, or if `feature_mins` and `feature_maxes` are not finite 1-D arrays of the same length with every minimum at most its maximum.
     """
+
+    _rust_validates_1d_f64: ClassVar[bool] = True
 
     def __init__(
         self,
@@ -283,8 +285,8 @@ class HalfSpaceTrees(BaseModel):
         Returns:
             object: The model itself.
         """
-        if self._rust_engine is not None and not _kernels.is_verify_mode():
-            self._rust_engine.fit_partial(np.asarray(X, dtype=np.float64).ravel())
+        if self._rust_engine is not None and not _kernels._verify_active:
+            self._rust_engine.fit_partial(_kernels.as_1d_f64(X))
             self._sync_light()
             return self
         self._fit_path(self._path(X))
@@ -300,8 +302,8 @@ class HalfSpaceTrees(BaseModel):
         Returns:
             float: The anomalousness score of the input instance. During the first window there is no previous window to score against, and Algorithm 3 does not score these instances. pysad scores them against the partial profile of the n instances recorded so far in that window, rescaled by `window_size / n` to the scale of a full window (0.0 when nothing has been recorded yet). This rescaling is pysad's own and is not part of the paper.
         """
-        if self._rust_engine is not None and not _kernels.is_verify_mode():
-            return float(self._rust_engine.score_partial(np.asarray(X, dtype=np.float64).ravel()))
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return float(self._rust_engine.score_partial(_kernels.as_1d_f64(X)))
         return self._score_path(self._path(X))
 
     def explain_partial(self, X: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -528,8 +530,8 @@ class HalfSpaceTrees(BaseModel):
         Returns:
             float: The anomalousness score of the input instance.
         """
-        if self._rust_engine is not None and not _kernels.is_verify_mode():
-            s = float(self._rust_engine.fit_score_partial(np.asarray(X, dtype=np.float64).ravel()))
+        if self._rust_engine is not None and not _kernels._verify_active:
+            s = float(self._rust_engine.fit_score_partial(_kernels.as_1d_f64(X)))
             self._sync_light()
             return s
         path = self._path(X)
@@ -542,7 +544,7 @@ class HalfSpaceTrees(BaseModel):
         X = maybe_arrow_to_numpy(X)
         if (
             self._rust_engine is not None
-            and not _kernels.is_verify_mode()
+            and not _kernels._verify_active
             and isinstance(X, np.ndarray)
             and X.ndim == 2
             and X.dtype.kind in "fiu"

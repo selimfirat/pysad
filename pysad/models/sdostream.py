@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import ClassVar
+
 import numpy as np
 from numpy.typing import NDArray
 from sklearn.utils import check_random_state
@@ -80,6 +82,8 @@ class SDOstream(BaseModel):
         size_ (int): The number of observers in the model, at most `num_observers`.
         index_ (int): The number of instances that the model processed, which is the current time.
     """
+
+    _rust_validates_1d_f64: ClassVar[bool] = True
 
     def __init__(
         self,
@@ -166,11 +170,11 @@ class SDOstream(BaseModel):
         Returns:
             object: The model itself.
         """
-        if self._rust_engine is not None and not _kernels.is_verify_mode():
+        if self._rust_engine is not None and not _kernels._verify_active:
             if not self._rng_synced:
                 self._rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(None))
                 self._rng_synced = True
-            self._rust_engine.fit_partial(np.asarray(X, dtype=np.float64).ravel())
+            self._rust_engine.fit_partial(_kernels.as_1d_f64(X))
             if self.size_ < self.num_observers:
                 self.size_ += 1
             self.index_ += 1
@@ -231,8 +235,8 @@ class SDOstream(BaseModel):
         Returns:
             float: The anomalousness score of the input instance.
         """
-        if self._rust_engine is not None and not _kernels.is_verify_mode():
-            return float(self._rust_engine.score_partial(np.asarray(X, dtype=np.float64).ravel()))
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return float(self._rust_engine.score_partial(_kernels.as_1d_f64(X)))
         n = self.size_
         if n == 0:
             return 0.0  # the reference implementation scores the first instance 0
@@ -255,7 +259,7 @@ class SDOstream(BaseModel):
         X = maybe_arrow_to_numpy(X)
         if (
             self._rust_engine is not None
-            and not _kernels.is_verify_mode()
+            and not _kernels._verify_active
             and isinstance(X, np.ndarray)
             and X.ndim == 2
             and X.dtype.kind in "fiu"

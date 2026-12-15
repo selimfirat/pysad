@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+from typing import ClassVar
 
 import numpy as np
 from numpy.typing import NDArray
@@ -42,6 +43,8 @@ class MStream(BaseModel):
     Raises:
         ValueError: If ``alpha`` is not in (0, 1).
     """
+
+    _rust_validates_1d_f64: ClassVar[bool] = True
 
     def __init__(
         self,
@@ -112,11 +115,11 @@ class MStream(BaseModel):
         Returns:
             object: The model itself.
         """
-        if self._rust_engine is not None and not _kernels.is_verify_mode():
+        if self._rust_engine is not None and not _kernels._verify_active:
             if not self._rng_synced:
                 self._rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(None))
                 self._rng_synced = True
-            self._rust_engine.fit_partial(np.asarray(X, dtype=np.float64).ravel())
+            self._rust_engine.fit_partial(_kernels.as_1d_f64(X))
             self.num_fitted_ += 1
             return self
         x = self._transform(X)
@@ -160,8 +163,8 @@ class MStream(BaseModel):
         Returns:
             float: The anomalousness score of the record, at least 0.0. Higher scores represent more anomalous records.
         """
-        if self._rust_engine is not None and not _kernels.is_verify_mode():
-            return float(self._rust_engine.score_partial(np.asarray(X, dtype=np.float64).ravel()))
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return float(self._rust_engine.score_partial(_kernels.as_1d_f64(X)))
         x = self._transform(X)
         t = self.num_fitted_ // self.tick_size + 1
         if t == 1:
@@ -186,11 +189,11 @@ class MStream(BaseModel):
         return float(((current - total / t) ** 2 / total).sum() * t * t / (t - 1))
 
     def fit_score_partial(self, X: NDArray[np.float64], y: int | None = None) -> float:
-        if self._rust_engine is not None and not _kernels.is_verify_mode():
+        if self._rust_engine is not None and not _kernels._verify_active:
             if not self._rng_synced:
                 self._rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(None))
                 self._rng_synced = True
-            s = float(self._rust_engine.fit_score_partial(np.asarray(X, dtype=np.float64).ravel()))
+            s = float(self._rust_engine.fit_score_partial(_kernels.as_1d_f64(X)))
             self.num_fitted_ += 1
             return s
         return super().fit_score_partial(X, y)
@@ -199,7 +202,7 @@ class MStream(BaseModel):
         X = maybe_arrow_to_numpy(X)
         if (
             self._rust_engine is not None
-            and not _kernels.is_verify_mode()
+            and not _kernels._verify_active
             and isinstance(X, np.ndarray)
             and X.ndim == 2
             and X.dtype.kind in "fiu"

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import ClassVar
+
 import numpy as np
 from numpy.typing import NDArray
 from scipy.optimize import brentq
@@ -328,6 +330,7 @@ class ABSAD(BaseModel):
     """
 
     _short_stream_params = {"window_size": 10, "num_neighbors": 5, "num_references": 5}
+    _rust_validates_1d_f64: ClassVar[bool] = True
 
     __bibtex__ = """
 @article{zhang2017sliding,
@@ -447,8 +450,8 @@ class ABSAD(BaseModel):
             ABSAD: self.
         """
         if self._rust_engine is not None:
-            self._rust_engine.fit_partial(np.asarray(X, dtype=np.float64).ravel())
-            if not _kernels.is_verify_mode():
+            self._rust_engine.fit_partial(_kernels.as_1d_f64(X))
+            if not _kernels._verify_active:
                 return self
         x = np.asarray(X, dtype=np.float64)
         score = self.score_partial(x) if len(self._window) >= max(2, self.num_references) else 0.0
@@ -472,14 +475,14 @@ class ABSAD(BaseModel):
         Returns:
             float: The anomalousness score of the input instance.
         """
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return float(self._rust_engine.fit_score_partial(_kernels.as_1d_f64(X)))
         if _has_nan(X):
             raise ValueError(f"{type(self).__name__} does not accept NaN values.")
-        if self._rust_engine is not None and not _kernels.is_verify_mode():
-            return float(self._rust_engine.fit_score_partial(np.asarray(X, dtype=np.float64).ravel()))
         x = np.asarray(X, dtype=np.float64)
         score = self.score_partial(x)
         if self._rust_engine is not None:
-            self._rust_engine.fit_partial(x.ravel())
+            self._rust_engine.fit_partial(_kernels.as_1d_f64(x))
         self._update_with_score(x, score)
         return score
 
@@ -493,8 +496,8 @@ class ABSAD(BaseModel):
             float: Local Outlier Score (LOS). Higher scores indicate greater anomalousness.
         """
         if self._rust_engine is not None:
-            s_rs = float(self._rust_engine.score_partial(np.asarray(X, dtype=np.float64).ravel()))
-            if not _kernels.is_verify_mode():
+            s_rs = float(self._rust_engine.score_partial(_kernels.as_1d_f64(X)))
+            if not _kernels._verify_active:
                 return s_rs
         else:
             s_rs = None
@@ -522,7 +525,7 @@ class ABSAD(BaseModel):
         X = maybe_arrow_to_numpy(X)
         if (
             self._rust_engine is not None
-            and not _kernels.is_verify_mode()
+            and not _kernels._verify_active
             and isinstance(X, np.ndarray)
             and X.ndim == 2
             and X.dtype.kind in "fiu"

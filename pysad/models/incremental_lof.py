@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import ClassVar
+
 import numpy as np
 from numpy.typing import NDArray
 from scipy.spatial.distance import cdist
@@ -68,6 +70,8 @@ class IncrementalLOF(BaseModel):
             least `num_neighbors + 2` (Default=1000).
     """
 
+    _rust_validates_1d_f64: ClassVar[bool] = True
+
     def __init__(self, num_neighbors: int = 10, window_size: int = 1000) -> None:
         if window_size < num_neighbors + 2:
             raise ValueError(
@@ -101,8 +105,8 @@ class IncrementalLOF(BaseModel):
             object: self.
         """
         if type(self) is IncrementalLOF and self._rust_engine is not None:
-            self._rust_engine.fit_partial(np.asarray(X, dtype=np.float64).ravel())
-            if not _kernels.is_verify_mode():
+            self._rust_engine.fit_partial(_kernels.as_1d_f64(X))
+            if not _kernels._verify_active:
                 if self.num_instances_ < self.window_size:
                     self.num_instances_ += 1
                 self._next = (self._next + 1) % self.window_size
@@ -194,8 +198,8 @@ class IncrementalLOF(BaseModel):
             float: The LOF of the instance. Higher scores represent more anomalous instances.
         """
         if type(self) is IncrementalLOF and self._rust_engine is not None:
-            s_rs = float(self._rust_engine.score_partial(np.asarray(X, dtype=np.float64).ravel()))
-            if not _kernels.is_verify_mode():
+            s_rs = float(self._rust_engine.score_partial(_kernels.as_1d_f64(X)))
+            if not _kernels._verify_active:
                 return s_rs
         else:
             s_rs = None
@@ -218,9 +222,9 @@ class IncrementalLOF(BaseModel):
         if (
             type(self) is IncrementalLOF
             and self._rust_engine is not None
-            and not _kernels.is_verify_mode()
+            and not _kernels._verify_active
         ):
-            s = float(self._rust_engine.fit_score_partial(np.asarray(X, dtype=np.float64).ravel()))
+            s = float(self._rust_engine.fit_score_partial(_kernels.as_1d_f64(X)))
             if self.num_instances_ < self.window_size:
                 self.num_instances_ += 1
             self._next = (self._next + 1) % self.window_size
@@ -232,7 +236,7 @@ class IncrementalLOF(BaseModel):
         if (
             type(self) is IncrementalLOF
             and self._rust_engine is not None
-            and not _kernels.is_verify_mode()
+            and not _kernels._verify_active
             and isinstance(X, np.ndarray)
             and X.ndim == 2
             and X.dtype.kind in "fiu"

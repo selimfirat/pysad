@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, ClassVar
 
 import numpy as np
 from numpy.typing import NDArray
@@ -30,6 +30,8 @@ class OnlineOneClassSVM(BaseModel):
         gamma (float or None): The inverse width ``1 / (2 * sigma ** 2)`` of the Gaussian kernel. None uses ``2 / num_features``, the width ``2 * sigma ** 2 = 0.5 * num_features`` of the experiment of the paper, whose features lie in [-1, 1] (Default=None).
         window_size (int): The number of most recent instances whose terms the expansion keeps, tau in the paper (Default=1000).
     """
+
+    _rust_validates_1d_f64: ClassVar[bool] = True
 
     def __init__(
         self,
@@ -101,8 +103,8 @@ class OnlineOneClassSVM(BaseModel):
             object: The model itself.
         """
         if self._rust_engine is not None:
-            self._rust_engine.fit_partial(np.asarray(X, dtype=np.float64).ravel())
-            if not _kernels.is_verify_mode():
+            self._rust_engine.fit_partial(_kernels.as_1d_f64(X))
+            if not _kernels._verify_active:
                 self.rho_ = float(self._rust_engine.rho)
                 self.num_seen_ += 1
                 return self
@@ -121,8 +123,8 @@ class OnlineOneClassSVM(BaseModel):
             float: ``rho - f(X)``, the anomalousness score of the instance.
         """
         if self._rust_engine is not None:
-            s_rs = float(self._rust_engine.score_partial(np.asarray(X, dtype=np.float64).ravel()))
-            if not _kernels.is_verify_mode():
+            s_rs = float(self._rust_engine.score_partial(_kernels.as_1d_f64(X)))
+            if not _kernels._verify_active:
                 return s_rs
         else:
             s_rs = None
@@ -142,8 +144,8 @@ class OnlineOneClassSVM(BaseModel):
         Returns:
             float: The anomalousness score of the instance.
         """
-        if self._rust_engine is not None and not _kernels.is_verify_mode():
-            s = float(self._rust_engine.fit_score_partial(np.asarray(X, dtype=np.float64).ravel()))
+        if self._rust_engine is not None and not _kernels._verify_active:
+            s = float(self._rust_engine.fit_score_partial(_kernels.as_1d_f64(X)))
             self.rho_ = float(self._rust_engine.rho)
             self.num_seen_ += 1
             return s
@@ -151,7 +153,7 @@ class OnlineOneClassSVM(BaseModel):
         score = self.rho_ - decision
         self._fit(X, decision)
         if self._rust_engine is not None:
-            self._rust_engine.fit_partial(np.asarray(X, dtype=np.float64).ravel())
+            self._rust_engine.fit_partial(_kernels.as_1d_f64(X))
             assert abs(self._rust_engine.rho - self.rho_) <= 1e-10
         return score
 
@@ -159,7 +161,7 @@ class OnlineOneClassSVM(BaseModel):
         X = maybe_arrow_to_numpy(X)
         if (
             self._rust_engine is not None
-            and not _kernels.is_verify_mode()
+            and not _kernels._verify_active
             and isinstance(X, np.ndarray)
             and X.ndim == 2
             and X.dtype.kind in "fiu"

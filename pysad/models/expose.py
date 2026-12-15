@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import ClassVar
+
 import numpy as np
 from numpy.typing import NDArray
 from sklearn.utils import check_random_state
@@ -26,6 +28,8 @@ class EXPoSE(BaseModel):
         decay (float or None): The weight of the newest instance in the embedding, gamma in Section 5.1.2 of the paper, in [0, 1). None keeps the running mean of all fitted instances (Default=None).
         random_state (int, np.random.RandomState or None): Seed or random number generator for the random frequencies. None draws from NumPy's global random state, which `pysad.utils.fix_seed` seeds (Default=None).
     """
+
+    _rust_validates_1d_f64: ClassVar[bool] = True
 
     def __init__(
         self,
@@ -66,7 +70,7 @@ class EXPoSE(BaseModel):
         )
         self.num_seen_ = 0
         self.to_init = False
-        if self._rust_engine is not None and _kernels.is_verify_mode():
+        if self._rust_engine is not None and _kernels._verify_active:
             self._rust_engine = _kernels.ExposeEngine(
                 num_random_features=int(self.num_random_features),
                 gamma=float(self.gamma),
@@ -89,11 +93,11 @@ class EXPoSE(BaseModel):
         Returns:
             object: self.
         """
-        if self._rust_engine is not None and not _kernels.is_verify_mode():
+        if self._rust_engine is not None and not _kernels._verify_active:
             if not self._rng_synced:
                 self._rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(None))
                 self._rng_synced = True
-            self._rust_engine.fit_partial(np.asarray(X, dtype=np.float64).ravel())
+            self._rust_engine.fit_partial(_kernels.as_1d_f64(X))
             self.to_init = False
             return self
 
@@ -107,7 +111,7 @@ class EXPoSE(BaseModel):
         self.embedding_ *= 1.0 - rate
         self.embedding_ += features
         if self._rust_engine is not None:
-            self._rust_engine.fit_partial(np.asarray(X, dtype=np.float64).ravel())
+            self._rust_engine.fit_partial(_kernels.as_1d_f64(X))
 
         return self
 
@@ -121,8 +125,8 @@ class EXPoSE(BaseModel):
             float: The anomalousness score of the input instance.
         """
         if self._rust_engine is not None:
-            s_rs = float(self._rust_engine.score_partial(np.asarray(X, dtype=np.float64).ravel()))
-            if not _kernels.is_verify_mode():
+            s_rs = float(self._rust_engine.score_partial(_kernels.as_1d_f64(X)))
+            if not _kernels._verify_active:
                 return s_rs
         else:
             s_rs = None
@@ -143,7 +147,7 @@ class EXPoSE(BaseModel):
         X = maybe_arrow_to_numpy(X)
         if (
             self._rust_engine is not None
-            and not _kernels.is_verify_mode()
+            and not _kernels._verify_active
             and isinstance(X, np.ndarray)
             and X.ndim == 2
             and X.dtype.kind in "fiu"

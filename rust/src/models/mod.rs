@@ -1,7 +1,7 @@
-use crate::core::error::KernelResult;
+use crate::core::error::{KernelError, KernelResult};
 
 #[cfg(feature = "python")]
-use numpy::{IntoPyArray, PyArray1, PyReadonlyArray2};
+use numpy::{IntoPyArray, PyArray1, PyReadonlyArray1, PyReadonlyArray2};
 #[cfg(feature = "python")]
 use pyo3::prelude::*;
 
@@ -111,6 +111,76 @@ pub trait StreamingDetector: Send + Sync {
         }
         Ok(())
     }
+}
+
+/// Fast single-pass NaN guard preserving `{Model} does not accept NaN values.` errors.
+#[inline]
+pub fn ensure_no_nan(x: &[f64], model_name: &'static str) -> KernelResult<()> {
+    let mut acc = 0.0f64;
+    for &v in x {
+        acc += v;
+    }
+    if acc.is_nan() && x.iter().any(|v| v.is_nan()) {
+        return Err(KernelError::NanInput(model_name));
+    }
+    Ok(())
+}
+
+#[cfg(feature = "python")]
+#[inline]
+pub fn py_fit_partial_checked<D: StreamingDetector>(
+    det: &mut D,
+    x: PyReadonlyArray1<'_, f64>,
+    model_name: &'static str,
+) -> PyResult<()> {
+    let arr = x.as_array();
+    if let Some(sl) = arr.as_slice() {
+        ensure_no_nan(sl, model_name)?;
+        det.fit_partial(sl)?;
+    } else {
+        let v: Vec<f64> = arr.iter().copied().collect();
+        ensure_no_nan(&v, model_name)?;
+        det.fit_partial(&v)?;
+    }
+    Ok(())
+}
+
+#[cfg(feature = "python")]
+#[inline]
+pub fn py_score_partial_checked<D: StreamingDetector>(
+    det: &D,
+    x: PyReadonlyArray1<'_, f64>,
+    model_name: &'static str,
+) -> PyResult<f64> {
+    let arr = x.as_array();
+    let s = if let Some(sl) = arr.as_slice() {
+        ensure_no_nan(sl, model_name)?;
+        det.score_partial(sl)?
+    } else {
+        let v: Vec<f64> = arr.iter().copied().collect();
+        ensure_no_nan(&v, model_name)?;
+        det.score_partial(&v)?
+    };
+    Ok(s)
+}
+
+#[cfg(feature = "python")]
+#[inline]
+pub fn py_fit_score_partial_checked<D: StreamingDetector>(
+    det: &mut D,
+    x: PyReadonlyArray1<'_, f64>,
+    model_name: &'static str,
+) -> PyResult<f64> {
+    let arr = x.as_array();
+    let s = if let Some(sl) = arr.as_slice() {
+        ensure_no_nan(sl, model_name)?;
+        det.fit_score_partial(sl)?
+    } else {
+        let v: Vec<f64> = arr.iter().copied().collect();
+        ensure_no_nan(&v, model_name)?;
+        det.fit_score_partial(&v)?
+    };
+    Ok(s)
 }
 
 #[cfg(feature = "python")]

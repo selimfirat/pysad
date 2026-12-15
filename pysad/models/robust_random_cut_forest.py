@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import heapq
-from typing import Any
+from typing import Any, ClassVar
 
 import numpy as np
 from numpy.typing import NDArray
@@ -289,6 +289,8 @@ class RobustRandomCutForest(BaseModel):
         random_state (int, np.random.RandomState or None): Seed or random number generator for the cuts and the samples of the trees, which all share it. None draws from NumPy's global random state, which `pysad.utils.fix_seed` seeds (Default=None).
     """
 
+    _rust_validates_1d_f64: ClassVar[bool] = True
+
     def __init__(
         self,
         num_trees: int = 100,
@@ -420,11 +422,11 @@ class RobustRandomCutForest(BaseModel):
         Returns:
             object: The model itself.
         """
-        if self._rust_engine is not None and not _kernels.is_verify_mode():
+        if self._rust_engine is not None and not _kernels._verify_active:
             if not self._rng_synced:
                 self._rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(None))
                 self._rng_synced = True
-            self._rust_engine.fit_partial(np.asarray(X, dtype=np.float64).ravel())
+            self._rust_engine.fit_partial(_kernels.as_1d_f64(X))
             self.index = int(self._rust_engine.index)
             return self
         point = self._shingle(X)
@@ -668,8 +670,8 @@ class RobustRandomCutForest(BaseModel):
         Returns:
             float: The anomalousness score of the input instance.
         """
-        if self._rust_engine is not None and not _kernels.is_verify_mode():
-            return float(self._rust_engine.score_partial(np.asarray(X, dtype=np.float64).ravel()))
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return float(self._rust_engine.score_partial(_kernels.as_1d_f64(X)))
         rng_state = self.rng.get_state()
         try:
             point = self._shingle(X)
@@ -898,11 +900,11 @@ class RobustRandomCutForest(BaseModel):
         return score, shap_values
 
     def fit_score_partial(self, X: NDArray[np.float64], y: int | None = None) -> float:
-        if self._rust_engine is not None and not _kernels.is_verify_mode():
+        if self._rust_engine is not None and not _kernels._verify_active:
             if not self._rng_synced:
                 self._rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(None))
                 self._rng_synced = True
-            s = float(self._rust_engine.fit_score_partial(np.asarray(X, dtype=np.float64).ravel()))
+            s = float(self._rust_engine.fit_score_partial(_kernels.as_1d_f64(X)))
             self.index = int(self._rust_engine.index)
             return s
         return super().fit_score_partial(X, y)
@@ -911,7 +913,7 @@ class RobustRandomCutForest(BaseModel):
         X = maybe_arrow_to_numpy(X)
         if (
             self._rust_engine is not None
-            and not _kernels.is_verify_mode()
+            and not _kernels._verify_active
             and isinstance(X, np.ndarray)
             and X.ndim == 2
             and X.dtype.kind in "fiu"

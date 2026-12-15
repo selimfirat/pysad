@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import math
 from collections import deque
-from typing import Any
+from typing import Any, ClassVar
 
 import numpy as np
 from numpy.typing import NDArray
@@ -409,6 +409,8 @@ class OnlineIsolationForest(BaseModel):
             generator. None draws from NumPy's global random state (Default=None).
     """
 
+    _rust_validates_1d_f64: ClassVar[bool] = True
+
     def __init__(
         self,
         num_trees: int = 100,
@@ -610,11 +612,11 @@ class OnlineIsolationForest(BaseModel):
         Returns:
             OnlineIsolationForest: self.
         """
-        if self._rust_engine is not None and not _kernels.is_verify_mode():
+        if self._rust_engine is not None and not _kernels._verify_active:
             if not self._rng_synced:
                 self._rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(None))
                 self._rng_synced = True
-            self._rust_engine.fit_partial(np.asarray(X, dtype=np.float64).ravel())
+            self._rust_engine.fit_partial(_kernels.as_1d_f64(X))
             return self
         x = np.array(X, dtype=np.float64, copy=True)
         selected = np.empty(self.num_trees, dtype=bool) if self.subsample < 1.0 else None
@@ -652,8 +654,8 @@ class OnlineIsolationForest(BaseModel):
             float: Anomaly score in [0, 1], or 0.0 before learning. Higher scores
                 represent more anomalous instances.
         """
-        if self._rust_engine is not None and not _kernels.is_verify_mode():
-            return float(self._rust_engine.score_partial(np.asarray(X, dtype=np.float64).ravel()))
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return float(self._rust_engine.score_partial(_kernels.as_1d_f64(X)))
         if not self.window_:
             return 0.0
         if self.branching_factor == 2:
@@ -761,9 +763,9 @@ class OnlineIsolationForest(BaseModel):
         if x.dtype.kind in "fc" and bool(np.isnan(x).any()):
             raise ValueError(f"{type(self).__name__} does not accept NaN values.")
 
-        if self._rust_engine is not None and not _kernels.is_verify_mode():
+        if self._rust_engine is not None and not _kernels._verify_active:
             return np.asarray(
-                self._rust_engine.explain_partial(x.astype(np.float64, copy=False).ravel()),
+                self._rust_engine.explain_partial(_kernels.as_1d_f64(x)),
                 dtype=np.float64,
             )
 
@@ -788,18 +790,18 @@ class OnlineIsolationForest(BaseModel):
         )
 
     def fit_score_partial(self, X: NDArray[Any], y: int | None = None) -> float:
-        if self._rust_engine is not None and not _kernels.is_verify_mode():
+        if self._rust_engine is not None and not _kernels._verify_active:
             if not self._rng_synced:
                 self._rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(None))
                 self._rng_synced = True
-            return float(self._rust_engine.fit_score_partial(np.asarray(X, dtype=np.float64).ravel()))
+            return float(self._rust_engine.fit_score_partial(_kernels.as_1d_f64(X)))
         return super().fit_score_partial(X, y)
 
     def fit_score(self, X: NDArray[Any], y: NDArray[Any] | None = None) -> NDArray[Any]:
         X = maybe_arrow_to_numpy(X)
         if (
             self._rust_engine is not None
-            and not _kernels.is_verify_mode()
+            and not _kernels._verify_active
             and isinstance(X, np.ndarray)
             and X.ndim == 2
             and X.dtype.kind in "fiu"

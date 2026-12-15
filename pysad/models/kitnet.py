@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+from typing import ClassVar
 
 import numpy as np
 from numpy.typing import NDArray
@@ -230,6 +231,8 @@ class KitNet(BaseModel):
         random_state (int, np.random.RandomState or None): Seed or random number generator for the initial weights of the autoencoders, which all share it. None draws from NumPy's global random state, which `pysad.utils.fix_seed` seeds (Default=None).
     """
 
+    _rust_validates_1d_f64: ClassVar[bool] = True
+
     def __init__(
         self,
         max_size_ae: int = 10,
@@ -328,10 +331,10 @@ class KitNet(BaseModel):
                 self._rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(None))
                 self._rng_synced = True
             self._maybe_finish_feature_map()
-            self._rust_engine.fit_partial(np.asarray(X, dtype=np.float64).ravel())
+            self._rust_engine.fit_partial(_kernels.as_1d_f64(X))
             if self.feature_map_ is None and self._rust_engine.feature_map is not None:
                 self.feature_map_ = self._rust_engine.feature_map
-            if not _kernels.is_verify_mode():
+            if not _kernels._verify_active:
                 return self
 
         if self._py_model is None:
@@ -366,8 +369,8 @@ class KitNet(BaseModel):
             float: The anomalousness score of the input instance.
         """
         if self._rust_engine is not None:
-            s_rs = float(self._rust_engine.score_partial(np.asarray(X, dtype=np.float64).ravel()))
-            if not _kernels.is_verify_mode():
+            s_rs = float(self._rust_engine.score_partial(_kernels.as_1d_f64(X)))
+            if not _kernels._verify_active:
                 return s_rs
         else:
             s_rs = None
@@ -403,9 +406,9 @@ class KitNet(BaseModel):
         Raises:
             ValueError: If `X` holds NaN.
         """
-        if self._rust_engine is not None and not _kernels.is_verify_mode():
+        if self._rust_engine is not None and not _kernels._verify_active:
             return np.asarray(
-                self._rust_engine.explain_partial(np.asarray(X, dtype=np.float64).ravel()),
+                self._rust_engine.explain_partial(_kernels.as_1d_f64(X)),
                 dtype=np.float64,
             )
         x = np.asarray(X)
@@ -438,7 +441,7 @@ class KitNet(BaseModel):
         X = maybe_arrow_to_numpy(X)
         if (
             self._rust_engine is not None
-            and not _kernels.is_verify_mode()
+            and not _kernels._verify_active
             and isinstance(X, np.ndarray)
             and X.ndim == 2
             and X.dtype.kind in "fiu"

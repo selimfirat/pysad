@@ -7,6 +7,7 @@ pub enum KernelError {
     CorruptSnapshot(String),
     UnsupportedVersion(u32),
     NonFiniteInput,
+    NanInput(&'static str),
     NotFitted(String),
     AllocationOverflow,
 }
@@ -19,6 +20,7 @@ impl fmt::Display for KernelError {
             KernelError::CorruptSnapshot(msg) => write!(f, "Corrupt snapshot: {msg}"),
             KernelError::UnsupportedVersion(v) => write!(f, "Unsupported snapshot version: {v}"),
             KernelError::NonFiniteInput => write!(f, "Input contains NaN or Inf values"),
+            KernelError::NanInput(name) => write!(f, "{name} does not accept NaN values."),
             KernelError::NotFitted(msg) => write!(f, "Model not fitted: {msg}"),
             KernelError::AllocationOverflow => write!(f, "Allocation size overflow"),
         }

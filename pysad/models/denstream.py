@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+from typing import ClassVar
 
 import numpy as np
 from numpy.typing import NDArray
@@ -176,6 +177,7 @@ class DenStream(BaseModel):
     _output_kind = "score"
     _has_decision_rule = False
     _is_detector = True
+    _rust_validates_1d_f64: ClassVar[bool] = True
 
     def __init__(
         self,
@@ -443,11 +445,11 @@ class DenStream(BaseModel):
         Returns:
             DenStream: The model itself.
         """
-        X = np.asarray(X, dtype=np.float64)
         if self._rust_engine is not None:
-            self._rust_engine.fit_partial(X.ravel())
-            if not _kernels.is_verify_mode():
+            self._rust_engine.fit_partial(_kernels.as_1d_f64(X))
+            if not _kernels._verify_active:
                 return self
+        X = np.asarray(X, dtype=np.float64)
 
         self._n_samples_seen += 1
 
@@ -473,8 +475,8 @@ class DenStream(BaseModel):
         return self
 
     def fit_score_partial(self, X: NDArray[np.float64], y: int | None = None) -> float:
-        if self._rust_engine is not None and not _kernels.is_verify_mode():
-            return float(self._rust_engine.fit_score_partial(np.asarray(X, dtype=np.float64).ravel()))
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return float(self._rust_engine.fit_score_partial(_kernels.as_1d_f64(X)))
         return super().fit_score_partial(X, y)
 
     def score_partial(self, X: NDArray[np.float64]) -> float:
@@ -491,13 +493,13 @@ class DenStream(BaseModel):
         Returns:
             float: The anomaly score (higher means more anomalous).
         """
-        X = np.asarray(X, dtype=np.float64)
         if self._rust_engine is not None:
-            s_rs = float(self._rust_engine.score_partial(X.ravel()))
-            if not _kernels.is_verify_mode():
+            s_rs = float(self._rust_engine.score_partial(_kernels.as_1d_f64(X)))
+            if not _kernels._verify_active:
                 return s_rs
         else:
             s_rs = None
+        X = np.asarray(X, dtype=np.float64)
 
         if not self._py_initialized:
             # Not enough data to score, return 0
@@ -537,7 +539,7 @@ class DenStream(BaseModel):
         X = maybe_arrow_to_numpy(X)
         if (
             self._rust_engine is not None
-            and not _kernels.is_verify_mode()
+            and not _kernels._verify_active
             and isinstance(X, np.ndarray)
             and X.ndim == 2
             and X.dtype.kind in "fiu"

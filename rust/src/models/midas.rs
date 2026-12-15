@@ -252,36 +252,15 @@ impl PyMidasEngine {
     }
 
     fn fit_partial(&mut self, x: PyReadonlyArray1<'_, f64>) -> PyResult<()> {
-        let arr = x.as_array();
-        if let Some(sl) = arr.as_slice() {
-            self.inner.fit_partial(sl)?;
-        } else {
-            let v: Vec<f64> = arr.iter().copied().collect();
-            self.inner.fit_partial(&v)?;
-        }
-        Ok(())
+        crate::models::py_fit_partial_checked(&mut self.inner, x, "MIDAS")
     }
 
     fn score_partial(&self, x: PyReadonlyArray1<'_, f64>) -> PyResult<f64> {
-        let arr = x.as_array();
-        let s = if let Some(sl) = arr.as_slice() {
-            self.inner.score_partial(sl)?
-        } else {
-            let v: Vec<f64> = arr.iter().copied().collect();
-            self.inner.score_partial(&v)?
-        };
-        Ok(s)
+        crate::models::py_score_partial_checked(&self.inner, x, "MIDAS")
     }
 
     fn fit_score_partial(&mut self, x: PyReadonlyArray1<'_, f64>) -> PyResult<f64> {
-        let arr = x.as_array();
-        let s = if let Some(sl) = arr.as_slice() {
-            self.inner.fit_score_partial(sl)?
-        } else {
-            let v: Vec<f64> = arr.iter().copied().collect();
-            self.inner.fit_score_partial(&v)?
-        };
-        Ok(s)
+        crate::models::py_fit_score_partial_checked(&mut self.inner, x, "MIDAS")
     }
 
     fn fit_score_batch<'py>(

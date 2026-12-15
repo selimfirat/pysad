@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections import Counter
 from itertools import repeat
-from typing import cast
+from typing import ClassVar, cast
 
 import numpy as np
 from numpy.typing import NDArray
@@ -28,6 +28,8 @@ class xStream(BaseModel):
         window_size (int): The size (and the sliding length) of the reference window. For a short stream of a few thousand instances or fewer, use 25 (Default=256).
         random_state (int, np.random.RandomState or None): Seed or random number generator for the split features and shifts of the chains. None draws from NumPy's global random state, which `pysad.utils.fix_seed` seeds (Default=None).
     """
+
+    _rust_validates_1d_f64: ClassVar[bool] = True
 
     def __init__(
         self,
@@ -92,8 +94,8 @@ class xStream(BaseModel):
         Returns:
             object: The model itself.
         """
-        if self._rust_engine is not None and not _kernels.is_verify_mode():
-            self._rust_engine.fit_partial(np.asarray(X, dtype=np.float64).ravel())
+        if self._rust_engine is not None and not _kernels._verify_active:
+            self._rust_engine.fit_partial(_kernels.as_1d_f64(X))
             self.step += 1
             return self
         X = self.streamhash.fit_transform_partial(X).reshape(1, -1)
@@ -110,8 +112,8 @@ class xStream(BaseModel):
         Returns:
             float: The anomalousness score of the input instance.
         """
-        if self._rust_engine is not None and not _kernels.is_verify_mode():
-            return float(self._rust_engine.score_partial(np.asarray(X, dtype=np.float64).ravel()))
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return float(self._rust_engine.score_partial(_kernels.as_1d_f64(X)))
         X = self.streamhash.fit_transform_partial(X).reshape(1, -1)
         score = self.hs_chains.score(X).flatten()
 
@@ -127,8 +129,8 @@ class xStream(BaseModel):
         Returns:
             float: The anomalousness score of the input instance.
         """
-        if self._rust_engine is not None and not _kernels.is_verify_mode():
-            s = float(self._rust_engine.fit_score_partial(np.asarray(X, dtype=np.float64).ravel()))
+        if self._rust_engine is not None and not _kernels._verify_active:
+            s = float(self._rust_engine.fit_score_partial(_kernels.as_1d_f64(X)))
             self.step += 1
             return s
         X = self.streamhash.fit_transform_partial(X).reshape(1, -1)
@@ -241,8 +243,8 @@ class xStream(BaseModel):
         if x.dtype.kind in "fc" and bool(np.isnan(x).any()):
             raise ValueError(f"{type(self).__name__} does not accept NaN values.")
 
-        if self._rust_engine is not None and not _kernels.is_verify_mode():
-            s_rs, phi_rs = self._rust_engine.score_explain_partial(x.astype(np.float64, copy=False).ravel())
+        if self._rust_engine is not None and not _kernels._verify_active:
+            s_rs, phi_rs = self._rust_engine.score_explain_partial(_kernels.as_1d_f64(x))
             return float(s_rs), np.asarray(phi_rs, dtype=np.float64)
 
         score = self.score_partial(X)
@@ -295,7 +297,7 @@ class xStream(BaseModel):
         X = maybe_arrow_to_numpy(X)
         if (
             self._rust_engine is not None
-            and not _kernels.is_verify_mode()
+            and not _kernels._verify_active
             and isinstance(X, np.ndarray)
             and X.ndim == 2
             and X.dtype.kind in "fiu"

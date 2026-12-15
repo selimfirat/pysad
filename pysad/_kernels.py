@@ -143,9 +143,13 @@ import contextlib as _contextlib  # noqa: E402
 import os as _os  # noqa: E402
 from collections.abc import Iterator as _Iterator  # noqa: E402
 
+import numpy as _np  # noqa: E402
+
+_F64_DTYPE = _np.dtype(_np.float64)
 _VALID_BACKENDS = ("auto", "rust", "python", "verify")
 _init_backend = _os.environ.get("PYSAD_BACKEND", "auto").strip().lower()
 _BACKEND: str = _init_backend if _init_backend in _VALID_BACKENDS else "auto"
+_verify_active: bool = _BACKEND == "verify"
 
 
 def get_backend() -> str:
@@ -155,12 +159,20 @@ def get_backend() -> str:
 
 def set_backend(mode: str) -> None:
     """Set the active execution backend mode across PySAD components."""
-    global _BACKEND
+    global _BACKEND, _verify_active
     if mode not in _VALID_BACKENDS:
         raise ValueError(f"backend must be one of {_VALID_BACKENDS}, got {mode!r}.")
     if mode == "rust" and _mod is None:
         raise RuntimeError("Cannot select 'rust' backend because pysad_kernels is not installed.")
     _BACKEND = mode
+    _verify_active = mode == "verify"
+
+
+def as_1d_f64(x: Any) -> NDArray[np.float64]:
+    """Return `x` zero-copy when already a 1-D C-contiguous float64 ndarray."""
+    if type(x) is _np.ndarray and x.ndim == 1 and x.dtype == _F64_DTYPE and x.flags.c_contiguous:
+        return x
+    return _np.asarray(x, dtype=_np.float64).ravel()
 
 
 @_contextlib.contextmanager

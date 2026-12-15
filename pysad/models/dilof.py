@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import ClassVar
+
 import numpy as np
 from numpy.typing import NDArray
 from scipy.spatial.distance import cdist
@@ -42,6 +44,8 @@ class DILOF(IncrementalLOF):
         threshold (float or None): The LOF above which an inserted instance starts the skipping scheme, θ in the paper. None turns the skipping scheme off (Default=1.5).
     """
 
+    _rust_validates_1d_f64: ClassVar[bool] = True
+
     def __init__(
         self,
         num_neighbors: int = 8,
@@ -78,8 +82,8 @@ class DILOF(IncrementalLOF):
             object: self.
         """
         if self._dilof_rust_engine is not None:
-            self._dilof_rust_engine.fit_partial(np.asarray(X, dtype=np.float64).ravel())
-            if not _kernels.is_verify_mode():
+            self._dilof_rust_engine.fit_partial(_kernels.as_1d_f64(X))
+            if not _kernels._verify_active:
                 self.num_instances_ = int(self._dilof_rust_engine.num_instances)
                 return self
 
@@ -103,9 +107,9 @@ class DILOF(IncrementalLOF):
         return self
 
     def fit_score_partial(self, X: NDArray[np.float64], y: int | None = None) -> float:
-        if self._dilof_rust_engine is not None and not _kernels.is_verify_mode():
+        if self._dilof_rust_engine is not None and not _kernels._verify_active:
             score = float(
-                self._dilof_rust_engine.fit_score_partial(np.asarray(X, dtype=np.float64).ravel())
+                self._dilof_rust_engine.fit_score_partial(_kernels.as_1d_f64(X))
             )
             self.num_instances_ = int(self._dilof_rust_engine.num_instances)
             return score
@@ -132,9 +136,9 @@ class DILOF(IncrementalLOF):
         """
         if self._dilof_rust_engine is not None:
             s_rs = float(
-                self._dilof_rust_engine.score_partial(np.asarray(X, dtype=np.float64).ravel())
+                self._dilof_rust_engine.score_partial(_kernels.as_1d_f64(X))
             )
-            if not _kernels.is_verify_mode():
+            if not _kernels._verify_active:
                 return s_rs
         else:
             s_rs = None
@@ -150,7 +154,7 @@ class DILOF(IncrementalLOF):
         X = maybe_arrow_to_numpy(X)
         if (
             self._dilof_rust_engine is not None
-            and not _kernels.is_verify_mode()
+            and not _kernels._verify_active
             and isinstance(X, np.ndarray)
             and X.ndim == 2
             and X.dtype.kind in "fiu"

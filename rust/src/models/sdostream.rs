@@ -5,7 +5,7 @@ use crate::core::snapshot::{ModelTag, SnapshotReader, SnapshotWriter};
 use crate::models::StreamingDetector;
 
 #[cfg(feature = "python")]
-use numpy::{IntoPyArray, PyArray1, PyReadonlyArray1, PyReadonlyArray2};
+use numpy::{PyArray1, PyReadonlyArray1, PyReadonlyArray2};
 #[cfg(feature = "python")]
 use pyo3::prelude::*;
 #[cfg(feature = "python")]
@@ -295,18 +295,7 @@ impl PySdoStreamEngine {
         py: Python<'py>,
         x: PyReadonlyArray2<'_, f64>,
     ) -> PyResult<Bound<'py, PyArray1<f64>>> {
-        let arr = x.as_array();
-        let (n, d) = arr.dim();
-        let owned;
-        let sl = if let Some(s) = arr.as_slice() {
-            s
-        } else {
-            owned = arr.iter().copied().collect::<Vec<f64>>();
-            &owned
-        };
-        let mut out = vec![0.0f64; n];
-        py.detach(|| self.inner.fit_score_batch(sl, n, d, &mut out))?;
-        Ok(out.into_pyarray(py))
+        crate::models::py_fit_score_batch_f64(&mut self.inner, py, x)
     }
 
     #[pyo3(signature = (keys, pos, has_gauss=0, gauss=0.0))]

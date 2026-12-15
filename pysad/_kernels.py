@@ -145,11 +145,40 @@ from collections.abc import Iterator as _Iterator  # noqa: E402
 
 import numpy as _np  # noqa: E402
 
+from pysad.core._arrow import maybe_arrow_to_numpy as _maybe_arrow_to_numpy  # noqa: E402
+
 _F64_DTYPE = _np.dtype(_np.float64)
 _VALID_BACKENDS = ("auto", "rust", "python", "verify")
 _init_backend = _os.environ.get("PYSAD_BACKEND", "auto").strip().lower()
 _BACKEND: str = _init_backend if _init_backend in _VALID_BACKENDS else "auto"
 _verify_active: bool = _BACKEND == "verify"
+
+
+def prepare_batch_2d(
+    engine: Any,
+    X: Any,
+    y: Any = None,
+    *,
+    require_finite: bool = False,
+    expected_cols: int | None = None,
+) -> NDArray[Any] | None:
+    """Return a validated 2-D numeric ndarray for Rust batch execution, or ``None`` for Python."""
+    if engine is None or _verify_active:
+        return None
+    X = _maybe_arrow_to_numpy(X)
+    if not (isinstance(X, _np.ndarray) and X.ndim == 2 and X.dtype.kind in "fiu"):
+        return None
+    if expected_cols is not None and X.shape[1] != expected_cols:
+        return None
+    if X.dtype.kind == "f":
+        if require_finite:
+            if not bool(_np.isfinite(X).all()):
+                return None
+        elif bool(_np.isnan(X).any()):
+            return None
+    if y is not None and len(X) != len(y):
+        raise ValueError("X and y must have the same length.")
+    return X
 
 
 def get_backend() -> str:

@@ -750,17 +750,7 @@ impl PyMilofEngine {
     }
 
     fn fit_batch(&mut self, py: Python<'_>, x: PyReadonlyArray2<'_, f64>) -> PyResult<()> {
-        let arr = x.as_array();
-        let (n, d) = arr.dim();
-        let owned;
-        let slice = if let Some(s) = arr.as_slice() {
-            s
-        } else {
-            owned = arr.iter().copied().collect::<Vec<f64>>();
-            &owned
-        };
-        py.detach(|| self.inner.fit_batch(slice, n, d))?;
-        Ok(())
+        crate::models::py_fit_batch_f64(py, x, |slice, n, d| self.inner.fit_batch(slice, n, d))
     }
 
     fn score_batch<'py>(
@@ -768,18 +758,7 @@ impl PyMilofEngine {
         py: Python<'py>,
         x: PyReadonlyArray2<'_, f64>,
     ) -> PyResult<Bound<'py, PyArray1<f64>>> {
-        let arr = x.as_array();
-        let (n, d) = arr.dim();
-        let owned;
-        let slice = if let Some(s) = arr.as_slice() {
-            s
-        } else {
-            owned = arr.iter().copied().collect::<Vec<f64>>();
-            &owned
-        };
-        let mut out = vec![0.0f64; n];
-        py.detach(|| self.inner.score_batch(slice, n, d, &mut out))?;
-        Ok(out.into_pyarray(py))
+        crate::models::py_score_batch_f64(&self.inner, py, x)
     }
 
     fn fit_score_batch<'py>(
@@ -787,18 +766,7 @@ impl PyMilofEngine {
         py: Python<'py>,
         x: PyReadonlyArray2<'_, f64>,
     ) -> PyResult<Bound<'py, PyArray1<f64>>> {
-        let arr = x.as_array();
-        let (n, d) = arr.dim();
-        let owned;
-        let slice = if let Some(s) = arr.as_slice() {
-            s
-        } else {
-            owned = arr.iter().copied().collect::<Vec<f64>>();
-            &owned
-        };
-        let mut out = vec![0.0f64; n];
-        py.detach(|| self.inner.fit_score_batch(slice, n, d, &mut out))?;
-        Ok(out.into_pyarray(py))
+        crate::models::py_fit_score_batch_f64(&mut self.inner, py, x)
     }
 
     #[pyo3(signature = (keys, pos, has_gauss=0, gauss=0.0))]

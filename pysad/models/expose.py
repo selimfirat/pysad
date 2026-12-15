@@ -7,7 +7,6 @@ from numpy.typing import NDArray
 from sklearn.utils import check_random_state
 
 from pysad import _kernels
-from pysad.core._arrow import maybe_arrow_to_numpy
 from pysad.core.base_model import BaseModel
 
 
@@ -144,25 +143,15 @@ class EXPoSE(BaseModel):
         return s_py
 
     def fit_score(self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None) -> NDArray[np.float64]:
-        X = maybe_arrow_to_numpy(X)
-        if (
-            self._rust_engine is not None
-            and not _kernels._verify_active
-            and isinstance(X, np.ndarray)
-            and X.ndim == 2
-            and X.dtype.kind in "fiu"
-            and not np.isnan(X).any()
-        ):
-            if y is not None and len(X) != len(y):
-                raise ValueError("X and y must have the same length.")
+        if (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y)) is not None:
             if not self._rng_synced:
                 self._rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(None))
                 self._rng_synced = True
             self.to_init = False
-            if X.dtype == np.float32:
-                return np.asarray(self._rust_engine.fit_score_batch_f32(X), dtype=np.float64)
+            if arr.dtype == np.float32:
+                return np.asarray(self._rust_engine.fit_score_batch_f32(arr), dtype=np.float64)
             return np.asarray(
-                self._rust_engine.fit_score_batch(np.asarray(X, dtype=np.float64)),
+                self._rust_engine.fit_score_batch(np.asarray(arr, dtype=np.float64)),
                 dtype=np.float64,
             )
         return super().fit_score(X, y)

@@ -184,11 +184,75 @@ pub fn py_fit_score_partial_checked<D: StreamingDetector>(
 }
 
 #[cfg(feature = "python")]
-pub fn py_fit_score_batch_f32<'py, D: StreamingDetector>(
+#[inline]
+fn py_batch_f64<'py, F>(
+    py: Python<'py>,
+    x: PyReadonlyArray2<'_, f64>,
+    run: F,
+) -> PyResult<Bound<'py, PyArray1<f64>>>
+where
+    F: FnOnce(&[f64], usize, usize, &mut [f64]) -> KernelResult<()> + Send,
+{
+    let arr = x.as_array();
+    let (n, d) = arr.dim();
+    let owned;
+    let slice = if let Some(s) = arr.as_slice() {
+        s
+    } else {
+        owned = arr.iter().copied().collect::<Vec<f64>>();
+        &owned
+    };
+    let mut out = vec![0.0f64; n];
+    py.detach(|| run(slice, n, d, &mut out))?;
+    Ok(out.into_pyarray(py))
+}
+
+#[cfg(feature = "python")]
+pub fn py_fit_score_batch_f64<'py, D: StreamingDetector>(
     det: &mut D,
     py: Python<'py>,
-    x: PyReadonlyArray2<'_, f32>,
+    x: PyReadonlyArray2<'_, f64>,
 ) -> PyResult<Bound<'py, PyArray1<f64>>> {
+    py_batch_f64(py, x, |sl, n, d, out| det.fit_score_batch(sl, n, d, out))
+}
+
+#[cfg(feature = "python")]
+pub fn py_score_batch_f64<'py, D: StreamingDetector>(
+    det: &D,
+    py: Python<'py>,
+    x: PyReadonlyArray2<'_, f64>,
+) -> PyResult<Bound<'py, PyArray1<f64>>> {
+    py_batch_f64(py, x, |sl, n, d, out| det.score_batch(sl, n, d, out))
+}
+
+#[cfg(feature = "python")]
+pub fn py_fit_batch_f64<F>(py: Python<'_>, x: PyReadonlyArray2<'_, f64>, run: F) -> PyResult<()>
+where
+    F: FnOnce(&[f64], usize, usize) -> KernelResult<()> + Send,
+{
+    let arr = x.as_array();
+    let (n, d) = arr.dim();
+    let owned;
+    let slice = if let Some(s) = arr.as_slice() {
+        s
+    } else {
+        owned = arr.iter().copied().collect::<Vec<f64>>();
+        &owned
+    };
+    py.detach(|| run(slice, n, d))?;
+    Ok(())
+}
+
+#[cfg(feature = "python")]
+#[inline]
+fn py_batch_f32<'py, F>(
+    py: Python<'py>,
+    x: PyReadonlyArray2<'_, f32>,
+    run: F,
+) -> PyResult<Bound<'py, PyArray1<f64>>>
+where
+    F: FnOnce(&[f32], usize, usize, &mut [f64]) -> KernelResult<()> + Send,
+{
     let arr = x.as_array();
     let (n, d) = arr.dim();
     let owned;
@@ -199,8 +263,17 @@ pub fn py_fit_score_batch_f32<'py, D: StreamingDetector>(
         &owned
     };
     let mut out = vec![0.0f64; n];
-    py.detach(|| det.fit_score_batch_f32(slice, n, d, &mut out))?;
+    py.detach(|| run(slice, n, d, &mut out))?;
     Ok(out.into_pyarray(py))
+}
+
+#[cfg(feature = "python")]
+pub fn py_fit_score_batch_f32<'py, D: StreamingDetector>(
+    det: &mut D,
+    py: Python<'py>,
+    x: PyReadonlyArray2<'_, f32>,
+) -> PyResult<Bound<'py, PyArray1<f64>>> {
+    py_batch_f32(py, x, |sl, n, d, out| det.fit_score_batch_f32(sl, n, d, out))
 }
 
 #[cfg(feature = "python")]
@@ -209,16 +282,5 @@ pub fn py_score_batch_f32<'py, D: StreamingDetector>(
     py: Python<'py>,
     x: PyReadonlyArray2<'_, f32>,
 ) -> PyResult<Bound<'py, PyArray1<f64>>> {
-    let arr = x.as_array();
-    let (n, d) = arr.dim();
-    let owned;
-    let slice = if let Some(s) = arr.as_slice() {
-        s
-    } else {
-        owned = arr.iter().copied().collect::<Vec<f32>>();
-        &owned
-    };
-    let mut out = vec![0.0f64; n];
-    py.detach(|| det.score_batch_f32(slice, n, d, &mut out))?;
-    Ok(out.into_pyarray(py))
+    py_batch_f32(py, x, |sl, n, d, out| det.score_batch_f32(sl, n, d, out))
 }

@@ -7,7 +7,6 @@ from numpy.typing import NDArray
 from scipy.spatial.distance import cdist
 
 from pysad import _kernels
-from pysad.core._arrow import maybe_arrow_to_numpy
 from pysad.core.base_model import BaseModel
 
 # The lrd adds this fraction of the largest mean reachability distance among an instance and its
@@ -232,21 +231,11 @@ class IncrementalLOF(BaseModel):
         return super().fit_score_partial(X, y)
 
     def fit_score(self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None) -> NDArray[np.float64]:
-        X = maybe_arrow_to_numpy(X)
-        if (
-            type(self) is IncrementalLOF
-            and self._rust_engine is not None
-            and not _kernels._verify_active
-            and isinstance(X, np.ndarray)
-            and X.ndim == 2
-            and X.dtype.kind in "fiu"
-            and not np.isnan(X).any()
-        ):
-            if y is not None and len(X) != len(y):
-                raise ValueError("X and y must have the same length.")
-            n_new = len(X)
+        engine = self._rust_engine if type(self) is IncrementalLOF else None
+        if (arr := _kernels.prepare_batch_2d(engine, X, y)) is not None:
+            n_new = len(arr)
             out = np.asarray(
-                self._rust_engine.fit_score_batch(np.asarray(X, dtype=np.float64)),
+                self._rust_engine.fit_score_batch(np.asarray(arr, dtype=np.float64)),
                 dtype=np.float64,
             )
             self.num_instances_ = min(self.window_size, self.num_instances_ + n_new)

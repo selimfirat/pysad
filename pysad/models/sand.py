@@ -8,7 +8,6 @@ from numpy.typing import NDArray
 from sklearn.utils import check_random_state
 
 from pysad import _kernels
-from pysad.core._arrow import maybe_arrow_to_numpy
 from pysad.core.base_model import BaseModel
 from pysad.utils.validation import _finite_float, _int_at_least, check_univariate
 
@@ -290,23 +289,14 @@ class SAND(BaseModel):
         return super().fit_score_partial(X, y)
 
     def fit_score(self, X: NDArray[Any], y: NDArray[Any] | None = None) -> NDArray[Any]:
-        X = maybe_arrow_to_numpy(X)
-        if (
-            self._rust_engine is not None
-            and not _kernels.is_verify_mode()
-            and isinstance(X, np.ndarray)
-            and X.dtype.kind in "fiu"
-            and ((X.ndim == 2 and X.shape[1] == 1) or X.ndim == 1)
-            and not np.isnan(X).any()
-        ):
-            if y is not None and len(X) != len(y):
-                raise ValueError("X and y must have the same length.")
+        x_in = X[:, None] if isinstance(X, np.ndarray) and X.ndim == 1 else X
+        if (arr := _kernels.prepare_batch_2d(self._rust_engine, x_in, y, expected_cols=1)) is not None:
             if not self._rng_synced:
                 self._rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(None))
                 self._rng_synced = True
-            arr = np.asarray(X, dtype=np.float64).reshape(-1, 1)
-            out = np.asarray(self._rust_engine.fit_score_batch(arr), dtype=np.float64)
-            n_new = arr.shape[0]
+            arr64 = np.asarray(arr, dtype=np.float64)
+            out = np.asarray(self._rust_engine.fit_score_batch(arr64), dtype=np.float64)
+            n_new = arr64.shape[0]
             self.time_ += n_new
             self.count_ = (self.count_ + n_new) % self.batch_size
             return out

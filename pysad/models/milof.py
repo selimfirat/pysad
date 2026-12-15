@@ -11,7 +11,6 @@ from sklearn.exceptions import ConvergenceWarning
 from sklearn.utils import check_random_state
 
 from pysad import _kernels
-from pysad.core._arrow import maybe_arrow_to_numpy
 from pysad.models.incremental_lof import IncrementalLOF, _lof
 
 # The number of weighted c-means iterations used to merge two summaries, I2 in the paper.
@@ -204,21 +203,11 @@ class MiLOF(IncrementalLOF):
         return super().fit_score_partial(X, y)
 
     def fit_score(self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None) -> NDArray[np.float64]:
-        X = maybe_arrow_to_numpy(X)
-        if (
-            self._milof_rust_engine is not None
-            and not _kernels._verify_active
-            and isinstance(X, np.ndarray)
-            and X.ndim == 2
-            and X.dtype.kind in "fiu"
-            and not np.isnan(X).any()
-        ):
-            if y is not None and len(X) != len(y):
-                raise ValueError("X and y must have the same length.")
-            arr = np.asarray(X, dtype=np.float64)
-            if len(arr) == 0:
+        if (arr := _kernels.prepare_batch_2d(self._milof_rust_engine, X, y)) is not None:
+            arr64 = np.asarray(arr, dtype=np.float64)
+            if len(arr64) == 0:
                 return np.empty(0, dtype=np.float64)
-            out = np.asarray(self._milof_rust_engine.fit_score_batch(arr), dtype=np.float64)
+            out = np.asarray(self._milof_rust_engine.fit_score_batch(arr64), dtype=np.float64)
             self.num_instances_ = int(self._milof_rust_engine.num_instances)
             return out
         return super().fit_score(X, y)

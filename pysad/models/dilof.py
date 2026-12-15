@@ -7,7 +7,6 @@ from numpy.typing import NDArray
 from scipy.spatial.distance import cdist
 
 from pysad import _kernels
-from pysad.core._arrow import maybe_arrow_to_numpy
 from pysad.models.incremental_lof import _EPS, IncrementalLOF, _lof
 
 # The step size, its decay per iteration and the weight of the size constraint of the
@@ -151,19 +150,9 @@ class DILOF(IncrementalLOF):
         return s_py
 
     def fit_score(self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None) -> NDArray[np.float64]:
-        X = maybe_arrow_to_numpy(X)
-        if (
-            self._dilof_rust_engine is not None
-            and not _kernels._verify_active
-            and isinstance(X, np.ndarray)
-            and X.ndim == 2
-            and X.dtype.kind in "fiu"
-            and not np.isnan(X).any()
-        ):
-            if y is not None and len(X) != len(y):
-                raise ValueError("X and y must have the same length.")
+        if (arr := _kernels.prepare_batch_2d(self._dilof_rust_engine, X, y)) is not None:
             out = np.asarray(
-                self._dilof_rust_engine.fit_score_batch(np.asarray(X, dtype=np.float64)),
+                self._dilof_rust_engine.fit_score_batch(np.asarray(arr, dtype=np.float64)),
                 dtype=np.float64,
             )
             self.num_instances_ = int(self._dilof_rust_engine.num_instances)

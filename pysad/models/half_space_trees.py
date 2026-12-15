@@ -8,7 +8,6 @@ from numpy.typing import NDArray
 from sklearn.utils import check_random_state
 
 from pysad import _kernels
-from pysad.core._arrow import maybe_arrow_to_numpy
 from pysad.core.base_model import BaseModel
 from pysad.explainability import treeshap_ensemble
 from pysad.utils.validation import check_feature_bounds
@@ -594,22 +593,12 @@ class HalfSpaceTrees(BaseModel):
         return score
 
     def fit_score(self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None) -> NDArray[np.float64]:
-        X = maybe_arrow_to_numpy(X)
-        if (
-            self._rust_engine is not None
-            and not _kernels._verify_active
-            and isinstance(X, np.ndarray)
-            and X.ndim == 2
-            and X.dtype.kind in "fiu"
-            and not np.isnan(X).any()
-        ):
-            if y is not None and len(X) != len(y):
-                raise ValueError("X and y must have the same length.")
-            if X.dtype == np.float32:
-                out = np.asarray(self._rust_engine.fit_score_batch_f32(X), dtype=np.float64)
+        if (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y)) is not None:
+            if arr.dtype == np.float32:
+                out = np.asarray(self._rust_engine.fit_score_batch_f32(arr), dtype=np.float64)
             else:
                 out = np.asarray(
-                    self._rust_engine.fit_score_batch(np.asarray(X, dtype=np.float64)),
+                    self._rust_engine.fit_score_batch(np.asarray(arr, dtype=np.float64)),
                     dtype=np.float64,
                 )
             return out

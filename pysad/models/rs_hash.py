@@ -8,7 +8,6 @@ from numpy.typing import NDArray
 from sklearn.utils import check_random_state
 
 from pysad import _kernels
-from pysad.core._arrow import maybe_arrow_to_numpy
 from pysad.core.base_model import BaseModel
 from pysad.utils.validation import _finite_float, _int_at_least, check_feature_bounds
 
@@ -190,22 +189,12 @@ class RSHash(BaseModel):
         return score
 
     def fit_score(self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None) -> NDArray[np.float64]:
-        X = maybe_arrow_to_numpy(X)
-        if (
-            self._rust_engine is not None
-            and not _kernels._verify_active
-            and isinstance(X, np.ndarray)
-            and X.ndim == 2
-            and X.dtype.kind in "fiu"
-            and not np.isnan(X).any()
-        ):
-            if y is not None and len(X) != len(y):
-                raise ValueError("X and y must have the same length.")
+        if (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y)) is not None:
             out = np.asarray(
-                self._rust_engine.fit_score_batch(np.asarray(X, dtype=np.float64)),
+                self._rust_engine.fit_score_batch(np.asarray(arr, dtype=np.float64)),
                 dtype=np.float64,
             )
-            self.index += len(X)
+            self.index += len(arr)
             return out
         return super().fit_score(X, y)
 

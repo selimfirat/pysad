@@ -166,6 +166,18 @@ impl Mt19937 {
         low + (high - low) * self.next_f64()
     }
 
+    /// Matches NumPy `RandomState.choice(n, size=k, replace=False)` (`permutation(n)[:k]`).
+    pub fn choice_without_replacement(&mut self, n: usize, k: usize) -> Vec<usize> {
+        let take = k.min(n);
+        let mut perm: Vec<usize> = (0..n).collect();
+        for i in (1..n).rev() {
+            let j = self.interval(i as u32) as usize;
+            perm.swap(i, j);
+        }
+        perm.truncate(take);
+        perm
+    }
+
     /// Matches NumPy `rk_gauss`: polar Box-Muller standard normal.
     pub fn standard_normal(&mut self) -> f64 {
         if self.has_gauss != 0 {
@@ -257,5 +269,13 @@ mod tests {
         let mut rng_int = Mt19937::from_seed(42);
         let ints: Vec<usize> = (0..5).map(|_| rng_int.randint_usize(0, 10)).collect();
         assert_eq!(ints, vec![6, 3, 7, 4, 6]);
+
+        let mut rng_choice = Mt19937::from_seed(42);
+        assert_eq!(rng_choice.choice_without_replacement(10, 4), vec![8, 1, 5, 0]);
+        let mut rng_choice2 = Mt19937::from_seed(7);
+        assert_eq!(
+            rng_choice2.choice_without_replacement(15, 6),
+            vec![8, 5, 10, 2, 12, 0]
+        );
     }
 }

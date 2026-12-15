@@ -38,29 +38,29 @@
 <text x="501.0" y="448.0" text-anchor="middle" class="axis-label">Throughput (points / second, log scale)</text>
 <text x="20" y="239.0" text-anchor="middle" transform="rotate(-90 20 239.0)" class="axis-label">Mean AUROC</text>
 <polyline points="774.7,85.7 799.1,87.9 840.9,124.4 865.4,160.8 907.2,185.1" class="frontier"/>
-<circle cx="629.4" cy="116.0" r="3.6" class="m-pysad" opacity="0.38"/>
-<circle cx="545.8" cy="116.0" r="3.6" class="m-pysad" opacity="0.38"/>
-<circle cx="517.5" cy="116.0" r="3.6" class="m-pysad" opacity="0.38"/>
+<circle cx="768.3" cy="116.0" r="3.6" class="m-pysad" opacity="0.38"/>
+<circle cx="684.7" cy="116.0" r="3.6" class="m-pysad" opacity="0.38"/>
+<circle cx="651.0" cy="116.0" r="3.6" class="m-pysad" opacity="0.38"/>
 <circle cx="561.2" cy="119.1" r="3.6" class="m-pysad" opacity="0.38"/>
-<circle cx="491.8" cy="121.3" r="3.6" class="m-pysad" opacity="0.38"/>
+<circle cx="555.6" cy="121.3" r="3.6" class="m-pysad" opacity="0.38"/>
 <circle cx="456.2" cy="132.0" r="3.6" class="m-pysad" opacity="0.38"/>
 <circle cx="629.4" cy="150.9" r="3.6" class="m-pysad" opacity="0.38"/>
 <circle cx="534.8" cy="128.9" r="3.6" class="m-pysad" opacity="0.38"/>
 <circle cx="581.9" cy="146.4" r="3.6" class="m-pysad" opacity="0.38"/>
 <circle cx="353.0" cy="141.1" r="3.6" class="m-pysad" opacity="0.38"/>
 <circle cx="526.6" cy="155.5" r="3.6" class="m-pysad" opacity="0.38"/>
-<circle cx="629.4" cy="146.4" r="3.6" class="m-pysad" opacity="0.38"/>
-<circle cx="594.0" cy="168.4" r="3.6" class="m-pysad" opacity="0.38"/>
+<circle cx="789.8" cy="146.4" r="3.6" class="m-pysad" opacity="0.38"/>
+<circle cx="671.2" cy="168.4" r="3.6" class="m-pysad" opacity="0.38"/>
 <circle cx="418.6" cy="182.8" r="3.6" class="m-pysad" opacity="0.38"/>
-<circle cx="506.3" cy="174.5" r="3.6" class="m-pysad" opacity="0.38"/>
+<circle cx="635.8" cy="174.5" r="3.6" class="m-pysad" opacity="0.38"/>
 <circle cx="587.6" cy="154.0" r="3.6" class="m-pysad" opacity="0.38"/>
 <circle cx="671.2" cy="165.4" r="3.6" class="m-pysad" opacity="0.38"/>
 <circle cx="907.2" cy="185.1" r="3.6" class="m-pysad" opacity="0.38"/>
-<circle cx="726.5" cy="174.5" r="3.6" class="m-pysad" opacity="0.38"/>
+<circle cx="865.4" cy="174.5" r="3.6" class="m-pysad" opacity="0.38"/>
 <circle cx="702.1" cy="200.3" r="3.6" class="m-pysad" opacity="0.38"/>
 <circle cx="557.4" cy="174.5" r="3.6" class="m-pysad" opacity="0.38"/>
 <circle cx="651.0" cy="214.0" r="3.6" class="m-pysad" opacity="0.38"/>
-<circle cx="605.0" cy="209.4" r="3.6" class="m-pysad" opacity="0.38"/>
+<circle cx="823.6" cy="209.4" r="3.6" class="m-pysad" opacity="0.38"/>
 <circle cx="601.1" cy="220.8" r="3.6" class="m-pysad" opacity="0.38"/>
 <circle cx="726.5" cy="206.4" r="3.6" class="m-pysad" opacity="0.38"/>
 <circle cx="684.7" cy="193.5" r="3.6" class="m-pysad" opacity="0.38"/>
@@ -71,7 +71,7 @@
 <circle cx="768.3" cy="279.2" r="3.6" class="m-pysad" opacity="0.38"/>
 <circle cx="726.5" cy="365.8" r="3.6" class="m-pysad" opacity="0.38"/>
 <circle cx="629.4" cy="343.0" r="3.6" class="m-pysad" opacity="0.38"/>
-<circle cx="465.7" cy="399.9" r="3.6" class="m-pysad" opacity="0.38"/>
+<circle cx="574.2" cy="399.9" r="3.6" class="m-pysad" opacity="0.38"/>
 <polygon points="571.8,149.3 577.2,154.7 571.8,160.1 566.4,154.7" class="m-river" opacity="0.92"/>
 <polygon points="702.1,201.7 707.5,207.1 702.1,212.5 696.7,207.1" class="m-river" opacity="0.92"/>
 <polygon points="352.6,208.6 358.0,214.0 352.6,219.4 347.2,214.0" class="m-river" opacity="0.92"/>

@@ -466,7 +466,7 @@ Install the optional Rust extension (`pysad_kernels >= 0.2.0`) with PySAD:
 pip install "pysad[kernels]"
 ```
 
-When installed, PySAD automatically uses Rust kernels across 28 detectors, 4 drift meters, 4 preprocessors/calibrators, 3 postprocessors, 2 metrics, and fused `StreamPipeline`, `ModelEnsemble`, and `DriftAdaptiveDetector` wrappers (call `pysad.set_backend("python")` or set `PYSAD_BACKEND=python` to force pure Python). Pickles stay compatible across environments, and PySAD runs in pure NumPy without the extension.
+When installed, PySAD automatically uses Rust kernels across 38 detectors, 4 drift meters, 4 preprocessors/calibrators, 3 postprocessors, 2 metrics, and fused `StreamPipeline`, `ModelEnsemble`, and `DriftAdaptiveDetector` wrappers (call `pysad.set_backend("python")` or set `PYSAD_BACKEND=python` to force pure Python). Pickles stay compatible across environments, and PySAD runs in pure NumPy without the extension.
 
 The same Rust core crate is also published for Rust (`cargo add pysad`), C11/C++20 (`brew install selimfirat/tap/pysad`), and Node.js/browsers via WebAssembly (`npm install pysad`). See [optional Rust kernels](https://pysad.readthedocs.io/en/stable/benchmarks/kernels.html) and [installation](https://pysad.readthedocs.io/en/stable/installation.html).
 

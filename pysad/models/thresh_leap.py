@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+from typing import ClassVar
+
 import numpy as np
 from numpy.typing import NDArray
 
+from pysad import _kernels
 from pysad.core.base_model import BaseModel
 from pysad.models._window import _fit_window_point, _RadiusCalibrator
 from pysad.utils.window import RingBuffer
@@ -25,6 +28,8 @@ class ThreshLEAP(BaseModel):
         outlier_fraction (float): The fraction of the first instances with no neighbor in the radius, when ``max_radius`` is None (Default=0.05).
     """
 
+    _rust_validates_1d_f64: ClassVar[bool] = True
+
     def __init__(
         self,
         window_size: int = 10000,
@@ -38,9 +43,35 @@ class ThreshLEAP(BaseModel):
         self.num_neighbors = num_neighbors
         self.calibration_size = calibration_size
         self.outlier_fraction = outlier_fraction
-        self.radius_: float | None = max_radius
+        self._py_radius: float | None = max_radius
         self._calibrator = _RadiusCalibrator(max_radius, calibration_size, outlier_fraction)
         self._buffer = RingBuffer(window_size)
+        self._rust_engine = (
+            _kernels.ThreshLeapEngine(
+                window_size=int(window_size),
+                max_radius=None if max_radius is None else float(max_radius),
+                num_neighbors=int(num_neighbors),
+                calibration_size=int(calibration_size),
+                outlier_fraction=float(outlier_fraction),
+            )
+            if _kernels.should_use_rust(None, _kernels.ThreshLeapEngine)
+            else None
+        )
+
+    @property
+    def radius_(self) -> float | None:
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            r = self._rust_engine.radius
+            return None if r is None else float(r)
+        return self._py_radius
+
+    @radius_.setter
+    def radius_(self, value: float | None) -> None:
+        self._py_radius = value
+
+    def _sync_from_rust(self) -> None:
+        if self._rust_engine is not None:
+            self._py_radius = self._rust_engine.radius
 
     def fit_partial(self, X: NDArray[np.float64], y: int | None = None) -> ThreshLEAP:
         """Updates the model with the next instance. The oldest instance of a full window expires.
@@ -52,7 +83,11 @@ class ThreshLEAP(BaseModel):
         Returns:
             object: self.
         """
-        self.radius_ = _fit_window_point(self._buffer, self._calibrator, self.radius_, X)
+        if self._rust_engine is not None:
+            self._rust_engine.fit_partial(_kernels.as_1d_f64(X))
+            if not _kernels._verify_active:
+                return self
+        self._py_radius = _fit_window_point(self._buffer, self._calibrator, self._py_radius, X)
 
         return self
 
@@ -67,19 +102,55 @@ class ThreshLEAP(BaseModel):
         Returns:
             float: The anomalousness score of the input instance.
         """
-        if self.radius_ is None:
-            return 1.0
+        if self._rust_engine is not None:
+            s_rs = float(self._rust_engine.score_partial(_kernels.as_1d_f64(X)))
+            if not _kernels._verify_active:
+                return s_rs
+        else:
+            s_rs = None
 
-        X = np.asarray(X, dtype=np.float64)
-        k = self.num_neighbors
-        buf = self._buffer
-        num_window = buf.count - (buf.count == self.window_size)  # The oldest one expires.
-        found = 0
-        start, size = 0, k
-        while found < k and start < num_window:
-            stop = min(start + size, num_window)
-            slots = (buf.next_slot - 1 - np.arange(start, stop)) % self.window_size  # newest first
-            found += int((np.linalg.norm(buf.points[slots] - X, axis=1) <= self.radius_).sum())
-            start, size = stop, 2 * size
+        if self._py_radius is None:
+            s_py = 1.0
+        else:
+            X = np.asarray(X, dtype=np.float64)
+            k = self.num_neighbors
+            buf = self._buffer
+            num_window = buf.count - (buf.count == self.window_size)  # The oldest one expires.
+            found = 0
+            start, size = 0, k
+            while found < k and start < num_window:
+                stop = min(start + size, num_window)
+                slots = (
+                    buf.next_slot - 1 - np.arange(start, stop)
+                ) % self.window_size  # newest first
+                found += int(
+                    (np.linalg.norm(buf.points[slots] - X, axis=1) <= self._py_radius).sum()
+                )
+                start, size = stop, 2 * size
 
-        return 1.0 - min(found, k) / k
+            s_py = 1.0 - min(found, k) / k
+
+        if s_rs is not None:
+            assert abs(s_rs - s_py) <= 1e-10, f"ThreshLEAP verify mismatch: {s_rs} vs {s_py}"
+            return s_rs
+        return s_py
+
+    def fit_score_partial(self, X: NDArray[np.float64], y: int | None = None) -> float:
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return float(self._rust_engine.fit_score_partial(_kernels.as_1d_f64(X)))
+        return super().fit_score_partial(X, y)
+
+    def fit_score(
+        self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None
+    ) -> NDArray[np.float64]:
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y)) is not None
+        ):
+            if arr.dtype == np.float32:
+                out = self._rust_engine.fit_score_batch_f32(arr)
+            else:
+                out = self._rust_engine.fit_score_batch(np.asarray(arr, dtype=np.float64))
+            self._sync_from_rust()
+            return np.asarray(out, dtype=np.float64)
+        return super().fit_score(X, y)

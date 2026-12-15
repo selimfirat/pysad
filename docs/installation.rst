@@ -94,7 +94,7 @@ Optional extras
 PySAD provides two optional extras:
 
 - ``pip install "pysad[mcp]"`` installs the ``mcp`` package (``>=2.0.0,<3``) for the :doc:`MCP server <guides/mcp>`.
-- ``pip install "pysad[kernels]"`` installs ``pysad_kernels`` (``>=0.2.0``), which accelerates 28 detectors, drift meters, transforms, metrics, and fused pipelines with Rust automatically (see :doc:`benchmarks/kernels`).
+- ``pip install "pysad[kernels]"`` installs ``pysad_kernels`` (``>=0.2.0``), which accelerates 38 detectors, drift meters, transforms, metrics, and fused pipelines with Rust automatically (see :doc:`benchmarks/kernels`).
 
 Other languages
 ---------------

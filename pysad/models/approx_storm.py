@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+from typing import ClassVar
+
 import numpy as np
 from numpy.typing import NDArray
 from sklearn.utils import check_random_state
 
+from pysad import _kernels
 from pysad.core.base_model import BaseModel
 from pysad.models._window import _RadiusCalibrator
 
@@ -28,6 +31,8 @@ class ApproxStorm(BaseModel):
         outlier_fraction (float): The fraction of the first instances with no neighbor in the radius, when ``max_radius`` is None (Default=0.05).
         random_state (int, np.random.RandomState or None): Seed or random number generator for the removed safe inliers. None draws from NumPy's global random state, which `pysad.utils.fix_seed` seeds (Default=None).
     """
+
+    _rust_validates_1d_f64: ClassVar[bool] = True
 
     def __init__(
         self,
@@ -54,13 +59,50 @@ class ApproxStorm(BaseModel):
         self._rng: np.random.RandomState | None = (
             None if random_state is None else check_random_state(random_state)
         )
-        self.radius_: float | None = max_radius
+        self._py_radius: float | None = max_radius
         self._calibrator = _RadiusCalibrator(max_radius, calibration_size, outlier_fraction)
         self.points_ = np.empty((0, 0))  # the window as a ring buffer, (window_size, num_features)
         self.kept_ = np.zeros(window_size, dtype=bool)  # whether each slot holds a kept instance
         # The number of the instance and its later neighbors, for each slot.
         self.count_after_ = np.zeros(window_size, dtype=np.int64)
         self._next = 0  # the slot of the next instance, which holds the oldest one in a full window
+        self._rust_engine = (
+            _kernels.ApproxStormEngine(
+                window_size=int(window_size),
+                max_radius=None if max_radius is None else float(max_radius),
+                num_neighbors=int(num_neighbors),
+                sample_fraction=float(sample_fraction),
+                calibration_size=int(calibration_size),
+                outlier_fraction=float(outlier_fraction),
+                seed=0,
+            )
+            if _kernels.should_use_rust(None, _kernels.ApproxStormEngine)
+            else None
+        )
+        self._rng_synced = False
+        if self._rust_engine is not None and random_state is not None:
+            self._rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(random_state))
+            self._rng_synced = True
+
+    @property
+    def radius_(self) -> float | None:
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            r = self._rust_engine.radius
+            return None if r is None else float(r)
+        return self._py_radius
+
+    @radius_.setter
+    def radius_(self, value: float | None) -> None:
+        self._py_radius = value
+
+    def _sync_from_rust(self) -> None:
+        if self._rust_engine is not None:
+            self._py_radius = self._rust_engine.radius
+
+    def _ensure_rng_synced(self) -> None:
+        if self._rust_engine is not None and not self._rng_synced:
+            self._rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(None))
+            self._rng_synced = True
 
     def fit_partial(self, X: NDArray[np.float64], y: int | None = None) -> ApproxStorm:
         """Updates the model with the next instance. The oldest instance of a full window expires.
@@ -72,12 +114,17 @@ class ApproxStorm(BaseModel):
         Returns:
             object: self.
         """
+        if self._rust_engine is not None:
+            self._ensure_rng_synced()
+            self._rust_engine.fit_partial(_kernels.as_1d_f64(X))
+            if not _kernels._verify_active:
+                return self
         X = np.array(X, dtype=np.float64)
         if self.points_.size == 0:
             self.points_ = np.empty((self.window_size, len(X)))
 
         i = self._next
-        if self.radius_ is not None:
+        if self._py_radius is not None:
             kept, neighbors = self._neighbors(X)
             self.count_after_[kept[neighbors]] += 1
 
@@ -93,15 +140,17 @@ class ApproxStorm(BaseModel):
             self.kept_[removed] = False
 
         if self._calibrator.active:
-            self.radius_ = self._calibrator.update(X)
+            self._py_radius = self._calibrator.update(X)
 
         return self
 
     def _neighbors(self, X: NDArray[np.float64]) -> tuple[NDArray[np.intp], NDArray[np.bool_]]:
         """Returns the kept slots, except the slot of the next instance, and which of them are neighbors of X."""
+        if self._py_radius is None:
+            raise RuntimeError("Radius is not calibrated.")
         kept = np.flatnonzero(self.kept_)
         kept = kept[kept != self._next]
-        return kept, np.linalg.norm(self.points_[kept] - X, axis=1) <= self.radius_
+        return kept, np.linalg.norm(self.points_[kept] - X, axis=1) <= self._py_radius
 
     def score_partial(self, X: NDArray[np.float64]) -> float:
         """Scores the anomalousness of the next instance as if it arrived, without updating the model.
@@ -114,13 +163,44 @@ class ApproxStorm(BaseModel):
         Returns:
             float: The anomalousness score of the input instance.
         """
-        if self.radius_ is None or self.points_.size == 0:
-            return 1.0
+        if self._rust_engine is not None:
+            s_rs = float(self._rust_engine.score_partial(_kernels.as_1d_f64(X)))
+            if not _kernels._verify_active:
+                return s_rs
+        else:
+            s_rs = None
 
-        kept, neighbors = self._neighbors(np.asarray(X, dtype=np.float64))
-        safe = self.count_after_[kept] + neighbors >= self.num_neighbors  # after the count of X
-        num_safe = safe.sum()
-        if num_safe == 0:
-            return 1.0
+        if self._py_radius is None or self.points_.size == 0:
+            s_py = 1.0
+        else:
+            kept, neighbors = self._neighbors(np.asarray(X, dtype=np.float64))
+            safe = self.count_after_[kept] + neighbors >= self.num_neighbors  # after the count of X
+            num_safe = safe.sum()
+            s_py = 1.0 if num_safe == 0 else float(1.0 - (safe & neighbors).sum() / num_safe)
 
-        return float(1.0 - (safe & neighbors).sum() / num_safe)
+        if s_rs is not None:
+            assert abs(s_rs - s_py) <= 1e-10, f"ApproxStorm verify mismatch: {s_rs} vs {s_py}"
+            return s_rs
+        return s_py
+
+    def fit_score_partial(self, X: NDArray[np.float64], y: int | None = None) -> float:
+        if self._rust_engine is not None and not _kernels._verify_active:
+            self._ensure_rng_synced()
+            return float(self._rust_engine.fit_score_partial(_kernels.as_1d_f64(X)))
+        return super().fit_score_partial(X, y)
+
+    def fit_score(
+        self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None
+    ) -> NDArray[np.float64]:
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y)) is not None
+        ):
+            self._ensure_rng_synced()
+            if arr.dtype == np.float32:
+                out = self._rust_engine.fit_score_batch_f32(arr)
+            else:
+                out = self._rust_engine.fit_score_batch(np.asarray(arr, dtype=np.float64))
+            self._sync_from_rust()
+            return np.asarray(out, dtype=np.float64)
+        return super().fit_score(X, y)

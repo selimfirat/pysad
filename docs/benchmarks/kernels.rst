@@ -10,9 +10,9 @@ PySAD ships optional compiled Rust kernels through the ``pysad[kernels]`` extra 
 Covered components
 ------------------
 
-The extension provides 41 Rust engines spanning streaming detectors, preprocessing transforms, probability calibrators, postprocessors, drift meters, evaluation metrics, and fused composite wrappers:
+The extension provides 51 Rust engines spanning 38 streaming detectors, preprocessing transforms, probability calibrators, postprocessors, drift meters, evaluation metrics, and fused composite wrappers:
 
-- **20 multivariate ODDS detectors**: :class:`~pysad.models.ABSAD`, :class:`~pysad.models.DenStream`, :class:`~pysad.models.DILOF`, :class:`~pysad.models.ExactStorm`, :class:`~pysad.models.EXPoSE`, :class:`~pysad.models.HalfSpaceTrees`, :class:`~pysad.models.IncrementalLOF`, :class:`~pysad.models.KitNet`, :class:`~pysad.models.LODA`, :class:`~pysad.models.LocalOutlierProbability`, :class:`~pysad.models.MiLOF`, :class:`~pysad.models.MStream`, :class:`~pysad.models.OnlineIsolationForest`, :class:`~pysad.models.OnlineOneClassSVM`, :class:`~pysad.models.RobustRandomCutForest`, :class:`~pysad.models.RSHash`, :class:`~pysad.models.SDOstream`, :class:`~pysad.models.StreamKMPlusPlus`, :class:`~pysad.models.TEDA`, and :class:`~pysad.models.xStream`.
+- **30 multivariate ODDS detectors**: :class:`~pysad.models.ABSAD`, :class:`~pysad.models.AnyOut`, :class:`~pysad.models.ApproxStorm`, :class:`~pysad.models.CPOD`, :class:`~pysad.models.D3`, :class:`~pysad.models.DenStream`, :class:`~pysad.models.DILOF`, :class:`~pysad.models.ExactStorm`, :class:`~pysad.models.EXPoSE`, :class:`~pysad.models.HalfSpaceTrees`, :class:`~pysad.models.IncrementalLOF`, :class:`~pysad.models.KELOS`, :class:`~pysad.models.KitNet`, :class:`~pysad.models.LODA`, :class:`~pysad.models.LocalOutlierProbability`, :class:`~pysad.models.MCOD`, :class:`~pysad.models.MiLOF`, :class:`~pysad.models.MStream`, :class:`~pysad.models.NETS`, :class:`~pysad.models.OnlineIsolationForest`, :class:`~pysad.models.OnlineKMeans`, :class:`~pysad.models.OnlineOneClassSVM`, :class:`~pysad.models.RobustRandomCutForest`, :class:`~pysad.models.RSHash`, :class:`~pysad.models.SDOstream`, :class:`~pysad.models.STARE`, :class:`~pysad.models.StreamKMPlusPlus`, :class:`~pysad.models.TEDA`, :class:`~pysad.models.ThreshLEAP`, and :class:`~pysad.models.xStream`.
 - **8 univariate and edge-stream detectors**: :class:`~pysad.models.DAMP`, :class:`~pysad.models.FluxEV`, :class:`~pysad.models.KNNCAD`, :class:`~pysad.models.MedianAbsoluteDeviation`, :class:`~pysad.models.MIDAS`, :class:`~pysad.models.PEWMA`, :class:`~pysad.models.SAND`, and :class:`~pysad.models.StandardAbsoluteDeviation`.
 - **Transforms, calibrators, drift meters, and metrics**: :class:`~pysad.transform.preprocessing.StandardScaler`, :class:`~pysad.transform.preprocessing.OneShotSTL`, :class:`~pysad.transform.preprocessing.DrainLogParser`, :class:`~pysad.transform.probability_calibration.ConformalProbabilityCalibrator`, running/windowed score postprocessors (:class:`~pysad.transform.postprocessing.AveragePostprocessor`, :class:`~pysad.transform.postprocessing.MaxPostprocessor`, :class:`~pysad.transform.postprocessing.ZScorePostprocessor`), drift meters (:class:`~pysad.statistics.ADWINMeter`, :class:`~pysad.statistics.DDMMeter`, :class:`~pysad.statistics.EDDMMeter`, :class:`~pysad.statistics.PageHinkleyMeter`), :class:`~pysad.evaluation.TimeDecayedAUROCMetric`, and :class:`~pysad.evaluation.WindowedMetric`.
 - **Fused composite execution**: :class:`~pysad.models.StreamPipeline`, :class:`~pysad.models.ModelEnsemble`, and :class:`~pysad.models.DriftAdaptiveDetector` execute supported components inside a single native boundary per batch or point without per-stage Python transitions, and :func:`~pysad.utils.run_multi_stream_fit_score` parallelizes independent streams across threads with Rayon.
@@ -50,7 +50,7 @@ To time pure-Python vs Rust per-point (``fit_score_partial``) and batch (``fit_s
 Measured results
 ----------------
 
-On an Apple Silicon host (macOS arm64, Python 3.13.2, NumPy 2.2.6, ``benchmarks/bench_rust_kernels.py --repeats 3`` across 2,000-point streams, or 500-point streams for quadratic detectors), Rust kernels yield a **11.28x median per-point speedup** and **47.85x median batch speedup** over pure Python:
+On an Apple Silicon host (macOS arm64, Python 3.13.2, NumPy 2.2.6, ``benchmarks/bench_rust_kernels.py --repeats 3`` across 2,000-point streams, or 500-point streams for quadratic detectors), Rust kernels yield a **13.44x median per-point speedup** and **39.94x median batch speedup** over pure Python:
 
 .. list-table::
    :header-rows: 1
@@ -84,6 +84,18 @@ On an Apple Silicon host (macOS arm64, Python 3.13.2, NumPy 2.2.6, ``benchmarks/
      - 2,000
      - 1.01M/s (10.1x)
      - 4.77M/s (60.9x)
+   * - :class:`~pysad.models.AnyOut`
+     - 2,000
+     - 1.15M/s (55.3x)
+     - 3.05M/s (144.6x)
+   * - :class:`~pysad.models.D3`
+     - 2,000
+     - 981k/s (23.9x)
+     - 2.25M/s (52.6x)
+   * - :class:`~pysad.models.MCOD`
+     - 2,000
+     - 1.10M/s (16.2x)
+     - 2.55M/s (33.7x)
    * - :class:`~pysad.models.DAMP`
      - 2,000
      - 1.10M/s (63.6x)
@@ -105,6 +117,6 @@ On an Apple Silicon host (macOS arm64, Python 3.13.2, NumPy 2.2.6, ``benchmarks/
      -
      - 15.95M/s (110.6x)
 
-Across the 17-dataset ODDS prequential benchmark (``benchmarks/results/summary.csv``, ``pysad[kernels]`` active), median per-point latencies drop to **0.001 ms** for ``DenStream`` (30.0x faster than NumPy), **0.002 ms** for ``TEDA``, **0.003 ms** for ``LODA`` (20.0x), **0.005 ms** for ``KitNet`` (38.0x), **0.006 ms** for ``LocalOutlierProbability`` (55.0x), **0.007 ms** for ``RSHash`` (34.3x) and ``HalfSpaceTrees`` (11.4x), **0.009 ms** for ``SDOstream`` (7.8x), **0.16 ms** for ``ABSAD`` (57.8x), and **0.45 ms** for ``RobustRandomCutForest`` (8.2x), while preserving mean AUROC within 0.001. On 1,000,000-point synthetic streams (``benchmarks/memory_stability.py``), ``LODA`` (4.6 s), ``MedianAbsoluteDeviation`` (2.9 s), and ``StandardAbsoluteDeviation`` (2.7 s) maintain **0.0 KiB** traced memory growth.
+Across the 17-dataset ODDS prequential benchmark (``benchmarks/results/summary.csv``, ``pysad[kernels]`` active across 30 accelerated ODDS detectors, raising overall 44-detector ODDS median throughput to **23.2k points/s**), median per-point latencies drop to **0.001 ms** for ``DenStream`` (30.0x faster than NumPy), **0.002 ms** for ``TEDA`` and ``OnlineKMeans`` (10.0x), **0.003 ms** for ``LODA`` (20.0x), **0.004 ms** for ``AnyOut`` (37.5x), **0.005 ms** for ``KitNet`` (38.0x), **0.006 ms** for ``LocalOutlierProbability`` (55.0x), **0.007 ms** for ``RSHash`` (34.3x), ``ThreshLEAP`` (14.3x), and ``HalfSpaceTrees`` (11.4x), **0.009 ms** for ``SDOstream`` (7.8x), **0.010 ms** for ``MCOD`` (10.0x), **0.16 ms** for ``ABSAD`` (57.8x), and **0.45 ms** for ``RobustRandomCutForest`` (8.2x), while preserving mean AUROC within 0.001. On 1,000,000-point synthetic streams (``benchmarks/memory_stability.py``), ``LODA`` (4.6 s), ``MedianAbsoluteDeviation`` (2.9 s), and ``StandardAbsoluteDeviation`` (2.7 s) maintain **0.05 KiB** max traced memory growth.
 
 The same Rust core crate (``pysad`` on crates.io) also compiles standalone native binaries for C11/C++20 (distributed via Homebrew and GitHub Releases) and WebAssembly for Node.js and browsers (distributed on npm as ``pysad``). See :doc:`../installation` for language-specific packages.

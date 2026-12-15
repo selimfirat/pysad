@@ -463,7 +463,7 @@ pysad-live --source synthetic --detector loda --calibrator conformal
 pip install "pysad[kernels]"
 ```
 
-安装后，PySAD 会自动为 28 个检测器、4 个漂移监测器、4 个预处理器/校准器、3 个后处理器、2 个流式指标，以及融合执行的 `StreamPipeline`、`ModelEnsemble` 和 `DriftAdaptiveDetector` 启用 Rust 加速（可通过 `pysad.set_backend("python")` 或环境变量 `PYSAD_BACKEND=python` 切回纯 Python）。无扩展环境下会自动回退到纯 NumPy，且 pickle 文件在有无扩展环境间通用。
+安装后，PySAD 会自动为 38 个检测器、4 个漂移监测器、4 个预处理器/校准器、3 个后处理器、2 个流式指标，以及融合执行的 `StreamPipeline`、`ModelEnsemble` 和 `DriftAdaptiveDetector` 启用 Rust 加速（可通过 `pysad.set_backend("python")` 或环境变量 `PYSAD_BACKEND=python` 切回纯 Python）。无扩展环境下会自动回退到纯 NumPy，且 pickle 文件在有无扩展环境间通用。
 
 同一 Rust 核心库也独立发布于 crates.io（`cargo add pysad`）、C11/C++20 Homebrew（`brew install selimfirat/tap/pysad`）与 npm WebAssembly（`npm install pysad`）。详情请参阅[可选 Rust 内核](https://pysad.readthedocs.io/en/stable/benchmarks/kernels.html)与[安装指南](https://pysad.readthedocs.io/en/stable/installation.html)。
 

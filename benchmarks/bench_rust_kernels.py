@@ -1,4 +1,4 @@
-"""Benchmark all 28 Rust-accelerated detectors (41 engines), pipeline fusion, and multi-stream parallelism."""
+"""Benchmark all 38 Rust-accelerated detectors (51 engines), pipeline fusion, and multi-stream parallelism."""
 
 from __future__ import annotations
 
@@ -14,14 +14,22 @@ from pysad import use_backend
 from pysad.evaluation import AUROCMetric, TimeDecayedAUROCMetric, WindowedMetric
 from pysad.models import (
     ABSAD,
+    CPOD,
+    D3,
     DAMP,
     DILOF,
+    KELOS,
     KNNCAD,
     LODA,
+    MCOD,
     MIDAS,
+    NETS,
     PEWMA,
     SAND,
+    STARE,
     TEDA,
+    AnyOut,
+    ApproxStorm,
     DenStream,
     DriftAdaptiveDetector,
     ExactStorm,
@@ -36,6 +44,7 @@ from pysad.models import (
     ModelEnsemble,
     MStream,
     OnlineIsolationForest,
+    OnlineKMeans,
     OnlineOneClassSVM,
     RobustRandomCutForest,
     RSHash,
@@ -43,6 +52,7 @@ from pysad.models import (
     StandardAbsoluteDeviation,
     StreamKMPlusPlus,
     StreamPipeline,
+    ThreshLEAP,
     xStream,
 )
 from pysad.statistics import ADWINMeter, PageHinkleyMeter
@@ -318,6 +328,74 @@ def _component_specs(d: int = 8, seed: int = 7) -> list[tuple[str, str, Callable
             "detector",
             lambda: MiLOF(num_neighbors=6, window_size=64, num_summaries=8, random_state=seed),
             "mv_quad",
+        ),
+        (
+            "ThreshLEAP",
+            "detector",
+            lambda: ThreshLEAP(window_size=128, max_radius=2.5, num_neighbors=10),
+            "mv_fast",
+        ),
+        (
+            "NETS",
+            "detector",
+            lambda: NETS(window_size=128, max_radius=2.5),
+            "mv_fast",
+        ),
+        (
+            "MCOD",
+            "detector",
+            lambda: MCOD(window_size=128, max_radius=2.5, num_neighbors=5),
+            "mv_fast",
+        ),
+        (
+            "CPOD",
+            "detector",
+            lambda: CPOD(window_size=128, max_radius=2.5),
+            "mv_fast",
+        ),
+        (
+            "KELOS",
+            "detector",
+            lambda: KELOS(window_size=128, radius=1.5, num_neighbors=10),
+            "mv_quad",
+        ),
+        (
+            "STARE",
+            "detector",
+            lambda: STARE(
+                window_size=120, slide_size=20, num_neighbors=5, cell_size=0.8, skip_threshold=0.1
+            ),
+            "mv_fast",
+        ),
+        (
+            "AnyOut",
+            "detector",
+            lambda: AnyOut(max_height=4, decay=0.01, snapshot_interval=50),
+            "mv_fast",
+        ),
+        (
+            "ApproxStorm",
+            "detector",
+            lambda: ApproxStorm(
+                window_size=128,
+                max_radius=2.5,
+                num_neighbors=5,
+                sample_fraction=0.1,
+                random_state=seed,
+            ),
+            "mv_fast",
+        ),
+        (
+            "D3",
+            "detector",
+            lambda: D3(window_size=128, sample_fraction=0.1, max_radius=0.5, random_state=seed),
+            "mv_fast",
+        ),
+        (
+            "OnlineKMeans",
+            "detector",
+            lambda: OnlineKMeans(num_clusters=5, max_centers=50, random_state=seed),
+            "mv_fast",
         ),
         (
             "ZScorePostprocessor",

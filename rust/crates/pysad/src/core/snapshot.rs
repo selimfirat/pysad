@@ -49,6 +49,16 @@ pub enum ModelTag {
     Absad = 39,
     Dilof = 40,
     Milof = 41,
+    ThreshLeap = 42,
+    Nets = 43,
+    Mcod = 44,
+    Cpod = 45,
+    Kelos = 46,
+    Stare = 47,
+    AnyOut = 48,
+    ApproxStorm = 49,
+    D3 = 50,
+    OnlineKMeans = 51,
     FusedPipeline = 100,
 }
 
@@ -157,6 +167,14 @@ impl SnapshotWriter {
         }
     }
 
+    pub fn write_vec_i64(&mut self, xs: &[i64]) {
+        self.write_u64(xs.len() as u64);
+        self.payload.reserve(xs.len() * 8);
+        for &v in xs {
+            self.payload.extend_from_slice(&v.to_le_bytes());
+        }
+    }
+
     pub fn write_vec_usize(&mut self, xs: &[usize]) {
         self.write_u64(xs.len() as u64);
         self.payload.reserve(xs.len() * 8);
@@ -167,6 +185,16 @@ impl SnapshotWriter {
 
     pub fn write_vec_u8(&mut self, xs: &[u8]) {
         self.write_bytes(xs);
+    }
+
+    pub fn write_option_f64(&mut self, opt: Option<f64>) {
+        match opt {
+            Some(v) => {
+                self.write_bool(true);
+                self.write_f64(v);
+            }
+            None => self.write_bool(false),
+        }
     }
 
     pub fn write_option_usize(&mut self, opt: Option<usize>) {
@@ -368,6 +396,24 @@ impl<'a> SnapshotReader<'a> {
             out.push(u32::from_le_bytes(chunk.try_into().unwrap()));
         }
         Ok(out)
+    }
+
+    pub fn read_vec_i64(&mut self, max_elems: usize) -> KernelResult<Vec<i64>> {
+        let len = self.read_checked_len(8, max_elems)?;
+        let raw = self.take(len * 8)?;
+        let mut out = Vec::with_capacity(len);
+        for chunk in raw.chunks_exact(8) {
+            out.push(i64::from_le_bytes(chunk.try_into().unwrap()));
+        }
+        Ok(out)
+    }
+
+    pub fn read_option_f64(&mut self) -> KernelResult<Option<f64>> {
+        if self.read_bool()? {
+            Ok(Some(self.read_f64()?))
+        } else {
+            Ok(None)
+        }
     }
 
     pub fn read_vec_usize(&mut self, max_elems: usize) -> KernelResult<Vec<usize>> {

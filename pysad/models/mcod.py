@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+from typing import ClassVar
+
 import numpy as np
 import scipy
 from numpy.typing import NDArray
 
+from pysad import _kernels
 from pysad.core.base_model import BaseModel
 from pysad.models._window import _RadiusCalibrator
 
@@ -29,6 +32,8 @@ class MCOD(BaseModel):
         outlier_fraction (float): The fraction of the first instances with no neighbor in the radius, when ``max_radius`` is None (Default=0.05).
     """
 
+    _rust_validates_1d_f64: ClassVar[bool] = True
+
     def __init__(
         self,
         window_size: int = 10000,
@@ -44,7 +49,7 @@ class MCOD(BaseModel):
         self.num_neighbors = num_neighbors
         self.calibration_size = calibration_size
         self.outlier_fraction = outlier_fraction
-        self.radius_: float | None = max_radius
+        self._py_radius: float | None = max_radius
         self._calibrator = _RadiusCalibrator(max_radius, calibration_size, outlier_fraction)
         max_clusters = window_size // (num_neighbors + 1) + 1
         self.points_ = np.empty((0, 0), dtype=np.float64)  # (window_size, num_features)
@@ -62,6 +67,32 @@ class MCOD(BaseModel):
         self._num_active = 0
         self._free_clusters: list[int] = list(range(max_clusters - 1, -1, -1))
         self._cand_slots = np.empty(window_size, dtype=np.intp)
+        self._rust_engine = (
+            _kernels.McodEngine(
+                window_size=int(window_size),
+                max_radius=None if max_radius is None else float(max_radius),
+                num_neighbors=int(num_neighbors),
+                calibration_size=int(calibration_size),
+                outlier_fraction=float(outlier_fraction),
+            )
+            if _kernels.should_use_rust(None, _kernels.McodEngine)
+            else None
+        )
+
+    @property
+    def radius_(self) -> float | None:
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            r = self._rust_engine.radius
+            return None if r is None else float(r)
+        return self._py_radius
+
+    @radius_.setter
+    def radius_(self, value: float | None) -> None:
+        self._py_radius = value
+
+    def _sync_from_rust(self) -> None:
+        if self._rust_engine is not None:
+            self._py_radius = self._rust_engine.radius
 
     def _add_pd(self, i: int) -> None:
         self.cluster_[i] = _PD
@@ -96,6 +127,10 @@ class MCOD(BaseModel):
         Returns:
             object: self.
         """
+        if self._rust_engine is not None:
+            self._rust_engine.fit_partial(_kernels.as_1d_f64(X))
+            if not _kernels._verify_active:
+                return self
         X = np.array(X, dtype=np.float64)
         if self.points_.size == 0:
             self.points_ = np.empty((self.window_size, len(X)), dtype=np.float64)
@@ -111,13 +146,13 @@ class MCOD(BaseModel):
         self._next = (i + 1) % self.window_size
 
         if self._calibrator.active:
-            self.radius_ = self._calibrator.update(X)
-            if not self._calibrator.active and self.radius_ is not None:
+            self._py_radius = self._calibrator.update(X)
+            if not self._calibrator.active and self._py_radius is not None:
                 # The radius is fixed from now on, so the micro-clusters can form.
                 for j in sorted(self._pd_slots[: self._num_pd].tolist()):
                     if self.cluster_[j] == _PD:
                         self._insert(j)
-        elif self.radius_ is not None:
+        elif self._py_radius is not None:
             self._insert(i)
 
         return self
@@ -162,7 +197,7 @@ class MCOD(BaseModel):
 
     def _insert(self, i: int) -> None:
         """Steps 2 and 3 of the paper for the instance in slot i, which is in PD."""
-        if self.radius_ is None:
+        if self._py_radius is None:
             raise RuntimeError("Radius is not calibrated.")
         if self._num_active > 0:
             active = self._active_clusters[: self._num_active]
@@ -170,7 +205,7 @@ class MCOD(BaseModel):
                 self.centers_[active], self.points_[i : i + 1]
             ).ravel()
             closest = int(dists.argmin())
-            if dists[closest] <= self.radius_ / 2:
+            if dists[closest] <= self._py_radius / 2:
                 self._remove_pd(i)
                 self._add_to_cluster(int(active[closest]), i)
                 return
@@ -179,13 +214,13 @@ class MCOD(BaseModel):
 
     def _form(self, i: int) -> None:
         """Step 3b of the paper: a new micro-cluster centered at slot i if more than k instances of PD are within R/2."""
-        if self.radius_ is None:
+        if self._py_radius is None:
             raise RuntimeError("Radius is not calibrated.")
         if self._num_pd < self.num_neighbors + 2:
             return
         pd = self._pd_slots[: self._num_pd]
         dists = scipy.spatial.distance.cdist(self.points_[pd], self.points_[i : i + 1]).ravel()
-        close = pd[(pd != i) & (dists <= self.radius_ / 2)]
+        close = pd[(pd != i) & (dists <= self._py_radius / 2)]
         if len(close) <= self.num_neighbors:
             return
 
@@ -246,31 +281,63 @@ class MCOD(BaseModel):
         Returns:
             float: The anomalousness score of the input instance.
         """
+        if self._rust_engine is not None:
+            s_rs = float(self._rust_engine.score_partial(_kernels.as_1d_f64(X)))
+            if not _kernels._verify_active:
+                return s_rs
+        else:
+            s_rs = None
+
         X = np.asarray(X, dtype=np.float64)
         expiring = self._next if self._filled == self.window_size else -1
         num_window = self._filled - (1 if expiring >= 0 else 0)
-        if num_window == 0 or self.radius_ is None:
-            return 1.0
+        if num_window == 0 or self._py_radius is None:
+            s_py = 1.0
+        else:
+            query = X.reshape(1, -1)
+            r = self._py_radius
+            expiring_cluster = int(self.cluster_[expiring]) if expiring >= 0 else _EMPTY
 
-        query = X.reshape(1, -1)
-        r = self.radius_
-        expiring_cluster = int(self.cluster_[expiring]) if expiring >= 0 else _EMPTY
+            offset = self._num_pd
+            if offset > 0:
+                self._cand_slots[:offset] = self._pd_slots[:offset]
 
-        offset = self._num_pd
-        if offset > 0:
-            self._cand_slots[:offset] = self._pd_slots[:offset]
+            num_neighbors, offset, expiring_in_cands = self._score_active_clusters(
+                query, r, expiring_cluster, offset
+            )
 
-        num_neighbors, offset, expiring_in_cands = self._score_active_clusters(
-            query, r, expiring_cluster, offset
-        )
+            if offset > 0:
+                candidates = self.points_[self._cand_slots[:offset]]
+                num_neighbors += int((scipy.spatial.distance.cdist(candidates, query) <= r).sum())
+                if expiring_in_cands and (
+                    scipy.spatial.distance.cdist(self.points_[expiring : expiring + 1], query)[0, 0]
+                    <= r
+                ):
+                    num_neighbors -= 1
 
-        if offset > 0:
-            candidates = self.points_[self._cand_slots[:offset]]
-            num_neighbors += int((scipy.spatial.distance.cdist(candidates, query) <= r).sum())
-            if expiring_in_cands and (
-                scipy.spatial.distance.cdist(self.points_[expiring : expiring + 1], query)[0, 0]
-                <= r
-            ):
-                num_neighbors -= 1
+            s_py = float(1.0 - num_neighbors / num_window)
 
-        return float(1.0 - num_neighbors / num_window)
+        if s_rs is not None:
+            assert abs(s_rs - s_py) <= 1e-10, f"MCOD verify mismatch: {s_rs} vs {s_py}"
+            return s_rs
+        return s_py
+
+    def fit_score_partial(self, X: NDArray[np.float64], y: int | None = None) -> float:
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return float(self._rust_engine.fit_score_partial(_kernels.as_1d_f64(X)))
+        return super().fit_score_partial(X, y)
+
+    def fit_score(
+        self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None
+    ) -> NDArray[np.float64]:
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y)) is not None
+        ):
+            if arr.dtype == np.float32:
+                out = self._rust_engine.fit_score_batch_f32(arr)
+            else:
+                out = self._rust_engine.fit_score_batch(np.asarray(arr, dtype=np.float64))
+            self._sync_from_rust()
+            return np.asarray(out, dtype=np.float64)
+        return super().fit_score(X, y)

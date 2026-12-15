@@ -37,6 +37,16 @@ fn pysad_kernels(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<pysad::models::absad::PyAbsadEngine>()?;
     module.add_class::<pysad::models::dilof::PyDilofEngine>()?;
     module.add_class::<pysad::models::milof::PyMilofEngine>()?;
+    module.add_class::<pysad::models::thresh_leap::PyThreshLeapEngine>()?;
+    module.add_class::<pysad::models::nets::PyNetsEngine>()?;
+    module.add_class::<pysad::models::mcod::PyMcodEngine>()?;
+    module.add_class::<pysad::models::cpod::PyCpodEngine>()?;
+    module.add_class::<pysad::models::kelos::PyKelosEngine>()?;
+    module.add_class::<pysad::models::stare::PyStareEngine>()?;
+    module.add_class::<pysad::models::anyout::PyAnyOutEngine>()?;
+    module.add_class::<pysad::models::approx_storm::PyApproxStormEngine>()?;
+    module.add_class::<pysad::models::d3::PyD3Engine>()?;
+    module.add_class::<pysad::models::online_kmeans::PyOnlineKMeansEngine>()?;
     module.add_class::<pysad::transforms::conformal::PyConformalEngine>()?;
     module.add_class::<pysad::transforms::drain::PyDrainEngine>()?;
     module.add_class::<pysad::transforms::one_shot_stl::PyOneShotStlEngine>()?;

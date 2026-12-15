@@ -16,14 +16,22 @@ from pysad.core._arrow import _ArrowArray, _ArrowSchema, maybe_arrow_to_numpy
 from pysad.evaluation import AUROCMetric, TimeDecayedAUROCMetric, WindowedMetric
 from pysad.models import (
     ABSAD,
+    CPOD,
+    D3,
     DAMP,
     DILOF,
+    KELOS,
     KNNCAD,
     LODA,
+    MCOD,
     MIDAS,
+    NETS,
     PEWMA,
     SAND,
+    STARE,
     TEDA,
+    AnyOut,
+    ApproxStorm,
     DenStream,
     DriftAdaptiveDetector,
     ExactStorm,
@@ -38,6 +46,7 @@ from pysad.models import (
     ModelEnsemble,
     MStream,
     OnlineIsolationForest,
+    OnlineKMeans,
     OnlineOneClassSVM,
     RobustRandomCutForest,
     RSHash,
@@ -45,6 +54,7 @@ from pysad.models import (
     StandardAbsoluteDeviation,
     StreamKMPlusPlus,
     StreamPipeline,
+    ThreshLEAP,
     xStream,
 )
 from pysad.statistics import ADWINMeter, DDMMeter, EDDMMeter, PageHinkleyMeter
@@ -1391,3 +1401,135 @@ def test_rust_state_properties_and_batch_edge_cases() -> None:
             rrcf_py.fit_score(X_mv[:25])
         finally:
             _kernels.rrcf_route_to_leaf = orig_route
+
+
+@pytest.mark.parametrize(
+    ("name", "factory"),
+    [
+        (
+            "ThreshLEAP",
+            lambda: ThreshLEAP(window_size=24, num_neighbors=3, calibration_size=10),
+        ),
+        (
+            "ThreshLEAP-fixed",
+            lambda: ThreshLEAP(window_size=24, max_radius=1.2, num_neighbors=3),
+        ),
+        ("NETS", lambda: NETS(window_size=24, calibration_size=10)),
+        ("NETS-zero", lambda: NETS(window_size=24, max_radius=0.0)),
+        ("MCOD", lambda: MCOD(window_size=24, num_neighbors=2, calibration_size=10)),
+        ("CPOD", lambda: CPOD(window_size=24, calibration_size=10)),
+        ("KELOS", lambda: KELOS(window_size=24, radius=1.2, num_neighbors=4)),
+        (
+            "STARE",
+            lambda: STARE(
+                window_size=24, slide_size=6, num_neighbors=3, cell_size=0.35, skip_threshold=0.05
+            ),
+        ),
+        ("AnyOut-mean", lambda: AnyOut(max_height=3, decay=0.05, snapshot_interval=5)),
+        (
+            "AnyOut-density",
+            lambda: AnyOut(outlier_score="density", max_height=3, decay=0.05, snapshot_interval=5),
+        ),
+        (
+            "ApproxStorm",
+            lambda: ApproxStorm(
+                window_size=24,
+                num_neighbors=2,
+                sample_fraction=0.2,
+                calibration_size=10,
+                random_state=42,
+            ),
+        ),
+        (
+            "D3",
+            lambda: D3(window_size=24, sample_fraction=0.4, max_radius=0.8, random_state=42),
+        ),
+        ("OnlineKMeans", lambda: OnlineKMeans(num_clusters=3, max_centers=10, random_state=42)),
+    ],
+)
+def test_tier1_rust_python_parity_batch_pickle_and_verify(name: str, factory) -> None:
+    X = np.random.RandomState(11).uniform(0.0, 2.0, size=(70, 3)).astype(np.float64)
+    X_f32 = X.astype(np.float32)
+
+    with use_backend("python"):
+        m_py = factory()
+        s_py = np.array([m_py.fit_score_partial(x) for x in X], dtype=np.float64)
+
+    with use_backend("rust"):
+        m_rs = factory()
+        s_rs = np.array([m_rs.fit_score_partial(x) for x in X], dtype=np.float64)
+        m_batch = factory()
+        s_batch = m_batch.fit_score(X)
+        m_f32 = factory()
+        s_f32 = m_f32.fit_score(X_f32)
+        m_split = factory()
+        s_split = []
+        for x in X[:40]:
+            s_split.append(m_split.score_partial(x))
+            m_split.fit_partial(x)
+
+        assert np.allclose(s_py, s_rs, rtol=1e-7, atol=1e-8), f"{name} partial mismatch"
+        assert np.allclose(s_py, s_batch, rtol=1e-7, atol=1e-8), f"{name} batch mismatch"
+        assert s_f32.shape == (len(X),) and np.all(np.isfinite(s_f32))
+        assert np.allclose(s_py[:40], np.array(s_split), rtol=1e-7, atol=1e-8)
+
+        restored = pickle.loads(pickle.dumps(m_split))
+        for x in X[40:50]:
+            assert abs(m_split.score_partial(x) - restored.score_partial(x)) <= 1e-10
+            assert abs(m_split.fit_score_partial(x) - restored.fit_score_partial(x)) <= 1e-10
+
+    with use_backend("verify"):
+        m_vf = factory()
+        for x in X[:35]:
+            s = m_vf.fit_score_partial(x)
+            assert np.isfinite(s)
+        assert np.isfinite(m_vf.score_partial(X[35]))
+        m_vf.fit_partial(X[35])
+
+
+def test_tier1_state_properties_random_none_and_pipeline() -> None:
+    X = np.random.RandomState(23).uniform(0.0, 2.0, size=(50, 3)).astype(np.float64)
+
+    with use_backend("rust"):
+        for m in (
+            ThreshLEAP(window_size=15, calibration_size=8),
+            NETS(window_size=15, calibration_size=8),
+            MCOD(window_size=15, num_neighbors=2, calibration_size=8),
+            CPOD(window_size=15, calibration_size=8),
+            ApproxStorm(window_size=15, num_neighbors=2, sample_fraction=0.25, calibration_size=8),
+        ):
+            assert m.radius_ is None
+            m.fit_score(X[:15])
+            assert m.radius_ is not None
+
+        ao = AnyOut(max_height=2, decay=0.05, snapshot_interval=5)
+        assert ao.height_ == 1
+        ao.fit_score(X)
+        assert ao.height_ >= 1
+
+        d3 = D3(window_size=15, sample_fraction=0.4, max_radius=0.5)
+        assert d3.num_seen_ == 0
+        d3.fit_score(X[:20])
+        assert d3.num_seen_ == 20
+
+        km = OnlineKMeans(num_clusters=3, max_centers=10)
+        assert km.num_centers_ == 0 and km.num_seen_ == 0
+        km.fit_score(X)
+        assert km.num_centers_ >= 4 and km.num_seen_ > 0 and km.facility_cost_ > 0.0
+
+        pipe = StreamPipeline(
+            preprocessors=(StandardScaler(),),
+            model=ThreshLEAP(window_size=20, max_radius=1.2, num_neighbors=3),
+            postprocessors=(ZScorePostprocessor(window_size=15),),
+        )
+        out_rs = pipe.fit_score(X)
+        assert out_rs.shape == (len(X),) and np.all(np.isfinite(out_rs))
+
+    with use_backend("python"):
+        pipe_py = StreamPipeline(
+            preprocessors=(StandardScaler(),),
+            model=ThreshLEAP(window_size=20, max_radius=1.2, num_neighbors=3),
+            postprocessors=(ZScorePostprocessor(window_size=15),),
+        )
+        out_py = pipe_py.fit_score(X)
+        assert np.allclose(out_rs, out_py, rtol=1e-7, atol=1e-8)

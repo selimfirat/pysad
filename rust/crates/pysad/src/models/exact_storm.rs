@@ -11,7 +11,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyType};
 
 /// Linear quantile matching `np.quantile(vals, q, method="linear")`.
-fn linear_quantile(vals: &[f64], q: f64) -> f64 {
+pub(crate) fn linear_quantile(vals: &[f64], q: f64) -> f64 {
     let mut sorted = vals.to_vec();
     sorted.sort_by(|a, b| a.total_cmp(b));
     let n = sorted.len();
@@ -23,6 +23,113 @@ fn linear_quantile(vals: &[f64], q: f64) -> f64 {
     let hi = pos.ceil() as usize;
     let frac = pos - (lo as f64);
     sorted[lo] * (1.0 - frac) + sorted[hi] * frac
+}
+
+/// Shared online nearest-neighbor quantile radius calibrator matching `_RadiusCalibrator`.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct RadiusCalibrator {
+    pub max_radius: Option<f64>,
+    pub calibration_size: usize,
+    pub outlier_fraction: f64,
+    pub radius: Option<f64>,
+    pub count: usize,
+    pub points: Vec<f64>,
+    pub nearest: Vec<f64>,
+}
+
+impl RadiusCalibrator {
+    pub fn new(
+        max_radius: Option<f64>,
+        calibration_size: usize,
+        outlier_fraction: f64,
+    ) -> KernelResult<Self> {
+        if let Some(r) = max_radius {
+            if !r.is_finite() || r < 0.0 {
+                return Err(KernelError::InvalidArgument(
+                    "max_radius must be non-negative and finite".into(),
+                ));
+            }
+        }
+        Ok(Self {
+            max_radius,
+            calibration_size,
+            outlier_fraction,
+            radius: max_radius,
+            count: 0,
+            points: Vec::new(),
+            nearest: Vec::new(),
+        })
+    }
+
+    #[inline]
+    pub fn is_active(&self) -> bool {
+        self.max_radius.is_none() && self.count < self.calibration_size
+    }
+
+    pub fn update(&mut self, x: &[f64]) -> Option<f64> {
+        if !self.is_active() {
+            return self.radius;
+        }
+        let d = x.len();
+        if self.count == 0 {
+            self.points = vec![0.0f64; self.calibration_size * d];
+            self.nearest = vec![f64::INFINITY; self.calibration_size];
+        } else {
+            let mut min_d = f64::INFINITY;
+            for i in 0..self.count {
+                let dist = sq_dist_f64(&self.points[i * d..(i + 1) * d], x).sqrt();
+                if dist < self.nearest[i] {
+                    self.nearest[i] = dist;
+                }
+                if dist < min_d {
+                    min_d = dist;
+                }
+            }
+            self.nearest[self.count] = min_d;
+        }
+        let slot = self.count * d;
+        self.points[slot..slot + d].copy_from_slice(x);
+        self.count += 1;
+        if self.count >= 2 {
+            self.radius = Some(linear_quantile(
+                &self.nearest[..self.count],
+                1.0 - self.outlier_fraction,
+            ));
+        }
+        if self.count == self.calibration_size {
+            self.points = Vec::new();
+            self.nearest = Vec::new();
+        }
+        self.radius
+    }
+
+    pub fn write_snapshot(&self, w: &mut SnapshotWriter) {
+        w.write_option_f64(self.radius);
+        w.write_usize(self.count);
+        w.write_vec_f64(&self.points);
+        w.write_vec_f64(&self.nearest);
+    }
+
+    pub fn read_snapshot(
+        r: &mut SnapshotReader<'_>,
+        max_radius: Option<f64>,
+        calibration_size: usize,
+        outlier_fraction: f64,
+    ) -> KernelResult<Self> {
+        let radius = r.read_option_f64()?;
+        let count = r.read_usize()?;
+        let points = r.read_vec_f64(50_000_000)?;
+        let nearest = r.read_vec_f64(10_000_000)?;
+        Ok(Self {
+            max_radius,
+            calibration_size,
+            outlier_fraction,
+            radius,
+            count,
+            points,
+            nearest,
+        })
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -38,10 +145,7 @@ pub struct ExactStormEngine {
     len: usize,
     /// Current radius (None until calibrated when `max_radius` is None).
     pub radius: Option<f64>,
-    // Incremental `_RadiusCalibrator` state
-    cal_count: usize,
-    cal_points: Vec<f64>,
-    cal_nearest: Vec<f64>,
+    calibrator: RadiusCalibrator,
 }
 
 impl ExactStormEngine {
@@ -56,13 +160,7 @@ impl ExactStormEngine {
                 "window_size must be >= 1".into(),
             ));
         }
-        if let Some(r) = max_radius {
-            if !r.is_finite() || r < 0.0 {
-                return Err(KernelError::InvalidArgument(
-                    "max_radius must be non-negative and finite".into(),
-                ));
-            }
-        }
+        let calibrator = RadiusCalibrator::new(max_radius, calibration_size, outlier_fraction)?;
         Ok(Self {
             window_size,
             max_radius,
@@ -73,46 +171,12 @@ impl ExactStormEngine {
             head: 0,
             len: 0,
             radius: max_radius,
-            cal_count: 0,
-            cal_points: Vec::new(),
-            cal_nearest: Vec::new(),
+            calibrator,
         })
     }
 
     fn update_calibrator(&mut self, x: &[f64]) {
-        if self.max_radius.is_some() || self.cal_count >= self.calibration_size {
-            return;
-        }
-        let d = self.num_features;
-        if self.cal_count == 0 {
-            self.cal_points = vec![0.0f64; self.calibration_size * d];
-            self.cal_nearest = vec![f64::INFINITY; self.calibration_size];
-        } else {
-            let mut min_d = f64::INFINITY;
-            for i in 0..self.cal_count {
-                let dist = sq_dist_f64(&self.cal_points[i * d..(i + 1) * d], x).sqrt();
-                if dist < self.cal_nearest[i] {
-                    self.cal_nearest[i] = dist;
-                }
-                if dist < min_d {
-                    min_d = dist;
-                }
-            }
-            self.cal_nearest[self.cal_count] = min_d;
-        }
-        let slot = self.cal_count * d;
-        self.cal_points[slot..slot + d].copy_from_slice(x);
-        self.cal_count += 1;
-        if self.cal_count >= 2 {
-            self.radius = Some(linear_quantile(
-                &self.cal_nearest[..self.cal_count],
-                1.0 - self.outlier_fraction,
-            ));
-        }
-        if self.cal_count == self.calibration_size {
-            self.cal_points = Vec::new();
-            self.cal_nearest = Vec::new();
-        }
+        self.radius = self.calibrator.update(x);
     }
 
     pub fn to_bytes(&self) -> Vec<u8> {
@@ -137,10 +201,10 @@ impl ExactStormEngine {
             }
             None => w.write_bool(false),
         }
-        w.write_usize(self.cal_count);
+        w.write_usize(self.calibrator.count);
         w.write_vec_f64(&self.ring);
-        w.write_vec_f64(&self.cal_points);
-        w.write_vec_f64(&self.cal_nearest);
+        w.write_vec_f64(&self.calibrator.points);
+        w.write_vec_f64(&self.calibrator.nearest);
         w.finish(ModelTag::ExactStorm)
     }
 
@@ -169,9 +233,15 @@ impl ExactStormEngine {
             head,
             len,
             radius,
-            cal_count,
-            cal_points,
-            cal_nearest,
+            calibrator: RadiusCalibrator {
+                max_radius,
+                calibration_size,
+                outlier_fraction,
+                radius,
+                count: cal_count,
+                points: cal_points,
+                nearest: cal_nearest,
+            },
         })
     }
 }

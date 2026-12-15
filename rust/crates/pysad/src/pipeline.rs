@@ -9,6 +9,10 @@ use crate::core::error::{KernelError, KernelResult};
 #[cfg(feature = "python")]
 use crate::statistics::page_hinkley::PyPageHinkleyEngine;
 use crate::models::absad::AbsadEngine;
+use crate::models::anyout::AnyOutEngine;
+use crate::models::approx_storm::ApproxStormEngine;
+use crate::models::cpod::CpodEngine;
+use crate::models::d3::D3Engine;
 use crate::models::damp::DampEngine;
 use crate::models::denstream::DenStreamEngine;
 use crate::models::dilof::DilofEngine;
@@ -17,15 +21,19 @@ use crate::models::expose::ExposeEngine;
 use crate::models::fluxev::FluxEvEngine;
 use crate::models::half_space_trees::HalfSpaceTreesEngine;
 use crate::models::incremental_lof::IncrementalLofEngine;
+use crate::models::kelos::KelosEngine;
 use crate::models::kitnet::KitNetEngine;
 use crate::models::knn_cad::KnnCadEngine;
 use crate::models::loda::LodaEngine;
 use crate::models::loop_detector::LoopEngine;
 use crate::models::mad::MadEngine;
+use crate::models::mcod::McodEngine;
 use crate::models::midas::MidasEngine;
 use crate::models::milof::MilofEngine;
 use crate::models::mstream::MStreamEngine;
+use crate::models::nets::NetsEngine;
 use crate::models::online_isolation_forest::OnlineIsolationForestEngine;
+use crate::models::online_kmeans::OnlineKMeansEngine;
 use crate::models::online_ocsvm::OnlineOcsvmEngine;
 use crate::models::pewma::PewmaEngine;
 use crate::models::rrcf::RrcfEngine;
@@ -33,8 +41,10 @@ use crate::models::rs_hash::RsHashEngine;
 use crate::models::sad::SadEngine;
 use crate::models::sand::SandEngine;
 use crate::models::sdostream::SdoStreamEngine;
+use crate::models::stare::StareEngine;
 use crate::models::stream_km_plusplus::StreamKmPlusPlusEngine;
 use crate::models::teda::TedaEngine;
+use crate::models::thresh_leap::ThreshLeapEngine;
 use crate::models::xstream::XStreamEngine;
 use crate::models::StreamingDetector;
 use crate::transforms::conformal::ConformalEngine;
@@ -46,16 +56,19 @@ use crate::transforms::standard_scaler::StandardScalerEngine;
 
 #[cfg(feature = "python")]
 use crate::models::{
-    absad::PyAbsadEngine, damp::PyDampEngine, denstream::PyDenStreamEngine,
+    absad::PyAbsadEngine, anyout::PyAnyOutEngine, approx_storm::PyApproxStormEngine,
+    cpod::PyCpodEngine, d3::PyD3Engine, damp::PyDampEngine, denstream::PyDenStreamEngine,
     dilof::PyDilofEngine, exact_storm::PyExactStormEngine, expose::PyExposeEngine,
     fluxev::PyFluxEvEngine, half_space_trees::PyHalfSpaceTreesEngine,
-    incremental_lof::PyIncrementalLofEngine, kitnet::PyKitNetEngine, knn_cad::PyKnnCadEngine,
-    loda::PyLodaEngine, loop_detector::PyLoopEngine, mad::PyMadEngine, midas::PyMidasEngine,
-    milof::PyMilofEngine, mstream::PyMStreamEngine,
-    online_isolation_forest::PyOnlineIsolationForestEngine, online_ocsvm::PyOnlineOcsvmEngine,
-    pewma::PyPewmaEngine, rrcf::PyRrcfEngine, rs_hash::PyRsHashEngine, sad::PySadEngine,
-    sand::PySandEngine, sdostream::PySdoStreamEngine,
-    stream_km_plusplus::PyStreamKmPlusPlusEngine, teda::PyTedaEngine, xstream::PyXStreamEngine,
+    incremental_lof::PyIncrementalLofEngine, kelos::PyKelosEngine, kitnet::PyKitNetEngine,
+    knn_cad::PyKnnCadEngine, loda::PyLodaEngine, loop_detector::PyLoopEngine, mad::PyMadEngine,
+    mcod::PyMcodEngine, midas::PyMidasEngine, milof::PyMilofEngine, mstream::PyMStreamEngine,
+    nets::PyNetsEngine, online_isolation_forest::PyOnlineIsolationForestEngine,
+    online_kmeans::PyOnlineKMeansEngine, online_ocsvm::PyOnlineOcsvmEngine, pewma::PyPewmaEngine,
+    rrcf::PyRrcfEngine, rs_hash::PyRsHashEngine, sad::PySadEngine, sand::PySandEngine,
+    sdostream::PySdoStreamEngine, stare::PyStareEngine,
+    stream_km_plusplus::PyStreamKmPlusPlusEngine, teda::PyTedaEngine,
+    thresh_leap::PyThreshLeapEngine, xstream::PyXStreamEngine,
 };
 #[cfg(feature = "python")]
 use crate::transforms::{
@@ -174,6 +187,16 @@ pub enum DetectorSlot {
     Absad(AbsadEngine),
     Dilof(DilofEngine),
     Milof(MilofEngine),
+    ThreshLeap(ThreshLeapEngine),
+    Nets(NetsEngine),
+    Mcod(McodEngine),
+    Cpod(CpodEngine),
+    Kelos(KelosEngine),
+    Stare(StareEngine),
+    AnyOut(AnyOutEngine),
+    ApproxStorm(ApproxStormEngine),
+    D3(D3Engine),
+    OnlineKMeans(OnlineKMeansEngine),
 }
 
 macro_rules! dispatch_detector {
@@ -207,6 +230,16 @@ macro_rules! dispatch_detector {
             DetectorSlot::Absad($e) => $body,
             DetectorSlot::Dilof($e) => $body,
             DetectorSlot::Milof($e) => $body,
+            DetectorSlot::ThreshLeap($e) => $body,
+            DetectorSlot::Nets($e) => $body,
+            DetectorSlot::Mcod($e) => $body,
+            DetectorSlot::Cpod($e) => $body,
+            DetectorSlot::Kelos($e) => $body,
+            DetectorSlot::Stare($e) => $body,
+            DetectorSlot::AnyOut($e) => $body,
+            DetectorSlot::ApproxStorm($e) => $body,
+            DetectorSlot::D3($e) => $body,
+            DetectorSlot::OnlineKMeans($e) => $body,
         }
     };
 }
@@ -371,6 +404,16 @@ fn take_detector(obj: &Bound<'_, PyAny>) -> PyResult<DetectorSlot> {
     try_take!(PyAbsadEngine, Absad);
     try_take!(PyDilofEngine, Dilof);
     try_take!(PyMilofEngine, Milof);
+    try_take!(PyThreshLeapEngine, ThreshLeap);
+    try_take!(PyNetsEngine, Nets);
+    try_take!(PyMcodEngine, Mcod);
+    try_take!(PyCpodEngine, Cpod);
+    try_take!(PyKelosEngine, Kelos);
+    try_take!(PyStareEngine, Stare);
+    try_take!(PyAnyOutEngine, AnyOut);
+    try_take!(PyApproxStormEngine, ApproxStorm);
+    try_take!(PyD3Engine, D3);
+    try_take!(PyOnlineKMeansEngine, OnlineKMeans);
     Err(KernelError::InvalidArgument("Unsupported detector engine".into()).into())
 }
 
@@ -410,6 +453,16 @@ fn put_detector(obj: &Bound<'_, PyAny>, slot: DetectorSlot) -> PyResult<()> {
         DetectorSlot::Absad(e) => try_put!(PyAbsadEngine, e),
         DetectorSlot::Dilof(e) => try_put!(PyDilofEngine, e),
         DetectorSlot::Milof(e) => try_put!(PyMilofEngine, e),
+        DetectorSlot::ThreshLeap(e) => try_put!(PyThreshLeapEngine, e),
+        DetectorSlot::Nets(e) => try_put!(PyNetsEngine, e),
+        DetectorSlot::Mcod(e) => try_put!(PyMcodEngine, e),
+        DetectorSlot::Cpod(e) => try_put!(PyCpodEngine, e),
+        DetectorSlot::Kelos(e) => try_put!(PyKelosEngine, e),
+        DetectorSlot::Stare(e) => try_put!(PyStareEngine, e),
+        DetectorSlot::AnyOut(e) => try_put!(PyAnyOutEngine, e),
+        DetectorSlot::ApproxStorm(e) => try_put!(PyApproxStormEngine, e),
+        DetectorSlot::D3(e) => try_put!(PyD3Engine, e),
+        DetectorSlot::OnlineKMeans(e) => try_put!(PyOnlineKMeansEngine, e),
     }
     Ok(())
 }

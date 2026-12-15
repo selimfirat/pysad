@@ -49,6 +49,10 @@ In the table, a window is the set of the most recent points that a detector keep
      - :class:`~pysad.integrations.ReferenceWindowModel`
      - Fits the model again on a sliding window. See :doc:`pyod`
 
+LogAnomaly (Meng et al., IJCAI 2019) was evaluated against the streaming inclusion criteria and does not qualify as a PySAD detector. Its training is offline and retrained periodically, and its model stays fixed during online detection, so it has no per-instance online update rule. It also takes raw log text as input rather than a numeric per-instance vector. PySAD handles unstructured log streams with DrainLogParser plus a numeric detector such as LODA, shown above.
+
+NetWalk (Yu et al., KDD 2018) was evaluated against the streaming inclusion criteria and does not qualify as a PySAD detector. It detects anomalies in dynamic networks by learning deep node embeddings and takes graph structure as input rather than a numeric per-instance vector. It requires a deep learning framework, which PySAD cannot add as a mandatory dependency. Adapting it to the PySAD per-instance streaming interface would be an ad-hoc adaptation of a graph embedding method, which is not allowed. PySAD handles graph edge streams with MIDAS, shown above.
+
 These suggestions follow method design, not benchmark rank. See :doc:`/detectors` for inputs, memory and papers, and :doc:`benchmark </benchmark>` for multivariate results on |num_datasets| datasets.
 
 Compare the candidates

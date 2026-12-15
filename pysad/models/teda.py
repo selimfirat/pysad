@@ -29,6 +29,17 @@ class TEDA(BaseModel):
     - The model returns :math:`\lVert x - \mu_k \rVert^2 / \sigma_k^2` instead of the normalized eccentricity. The paper threshold changes with :math:`k`, so the normalized eccentricities of two points are not comparable. The returned score is above :math:`m^2` exactly when the paper flags the point, so the paper's rule with :math:`m = 3` is the fixed threshold 9.
     - The paper divides by zero when :math:`\sigma_k^2 = 0`, for example at the first point or on a constant stream. The model scores such a point 0.
 
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.models import TEDA
+        >>> model = TEDA()
+        >>> for x in [1.0, 2.0, 3.0, 10.0]:
+        ...     score = model.fit_score_partial(np.array([x]))
+        ...     print(round(score, 4))
+        0.0
+        1.0
+        1.5
+        2.88
     """
 
     __bibtex__: ClassVar[str | None] = """
@@ -46,6 +57,7 @@ class TEDA(BaseModel):
         "Nothing",
         "Fixed: the count, the mean and the variance",
     )
+    _has_decision_rule: ClassVar[bool] = True
 
     def __init__(self) -> None:
         self._py_count = 0
@@ -152,6 +164,9 @@ class TEDA(BaseModel):
             assert abs(s_rs - s_py) <= 1e-10, f"TEDA verify mismatch: {s_rs} vs {s_py}"
             return s_rs
         return s_py
+
+    def _decide_from_score(self, score: float) -> int:
+        return 1 if score > 9.0 else 0
 
     def fit_score_partial(self, X: NDArray[np.float64], y: int | None = None) -> float:
         if self._rust_engine is not None and not _kernels.is_verify_mode():

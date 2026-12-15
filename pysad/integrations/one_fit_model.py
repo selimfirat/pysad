@@ -18,6 +18,21 @@ class OneFitModel(_BatchModel):
         initial_X (np.float64 array of shape (num_initial_instances, num_features)): Initial instances to fit.
         initial_y (np.int32 array of shape (num_initial_instances,)): Initial window's ground truth labels. Used if not None. Needs to be ``None`` for the unsupervised ``model_cls`` models (Default=None).
         **kwargs (Keyword arguments): Keyword arguments that are passed to the ``model_cls``.
+
+    Examples:
+        >>> import numpy as np
+        >>> from sklearn.ensemble import IsolationForest
+        >>> from pysad.integrations import OneFitModel
+        >>> rng = np.random.default_rng(0)
+        >>> X_train = rng.normal(size=(20, 2))
+        >>> model = OneFitModel(
+        ...     model_cls=IsolationForest,
+        ...     initial_X=X_train,
+        ...     random_state=0,
+        ... )
+        >>> score = model.score_partial(np.array([0.0, 0.0]))
+        >>> isinstance(score, float)
+        True
     """
 
     def __init__(

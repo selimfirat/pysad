@@ -284,9 +284,7 @@ class StreamPipeline(BaseModel):
             and bool(np.isfinite(X).all())
         ):
             pre_engines, det_eng, post_engines = engines
-            if hasattr(self.model, "_rng_synced") and not self.model._rng_synced:
-                det_eng.set_mt_state(*_kernels.mt_state_from_random_state(None))
-                self.model._rng_synced = True
+            _kernels.sync_rust_rng(self.model, det_eng)
             arr = np.asarray(X, dtype=np.float64)
             out = np.asarray(
                 _kernels.fused_pipeline_fit_score(pre_engines, det_eng, post_engines, arr),

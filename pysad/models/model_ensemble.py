@@ -181,18 +181,16 @@ class ModelEnsemble(BaseModel):
     def _sync_rust_rngs_for_members(self) -> None:
         for m in self.models:
             target = m.model if isinstance(m, StreamPipeline) else m
-            if hasattr(target, "_rng_synced") and not target._rng_synced:
-                eng = getattr(target, "_rust_engine", None)
-                if eng is not None and hasattr(eng, "set_mt_state"):
-                    eng.set_mt_state(*_kernels.mt_state_from_random_state(None))
-                target._rng_synced = True
+            _kernels.sync_rust_rng(target, getattr(target, "_rust_engine", None))
 
     def _sync_members_from_rust(self) -> None:
         for m in self.models:
             if isinstance(m, StreamPipeline):
                 m._sync_stages_from_rust()
-            elif hasattr(m, "_sync_from_rust"):
-                m._sync_from_rust()
+            else:
+                sync_fn = getattr(m, "_sync_from_rust", None)
+                if callable(sync_fn):
+                    sync_fn()
 
     def _ensemble_combine_args(self, n_detectors: int) -> tuple[str, list[float] | None]:
         ens = self.ensembler

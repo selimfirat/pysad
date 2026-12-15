@@ -141,7 +141,7 @@ fused_drift_adaptive_run_segment = _load_kernel(_mod, "fused_drift_adaptive_run_
 
 import contextlib as _contextlib  # noqa: E402
 import os as _os  # noqa: E402
-from collections.abc import Iterator as _Iterator  # noqa: E402
+from collections.abc import Generator as _Generator  # noqa: E402
 
 import numpy as _np  # noqa: E402
 
@@ -205,7 +205,7 @@ def as_1d_f64(x: Any) -> NDArray[np.float64]:
 
 
 @_contextlib.contextmanager
-def use_backend(mode: str) -> _Iterator[None]:
+def use_backend(mode: str) -> _Generator[None, None, None]:
     """Context manager that temporarily switches the active PySAD backend."""
     prev = get_backend()
     set_backend(mode)
@@ -253,3 +253,11 @@ def mt_state_from_random_state(random_state: Any) -> tuple[list[int], int, int, 
 
     st = check_random_state(random_state).get_state()
     return [int(w) for w in st[1].tolist()], int(st[2]), int(st[3]), float(st[4])
+
+
+def sync_rust_rng(model: Any, engine: Any) -> None:
+    """Sync an uninitialized Rust engine's MT19937 state from NumPy once."""
+    if getattr(model, "_rng_synced", True) is False:
+        if engine is not None and hasattr(engine, "set_mt_state"):
+            engine.set_mt_state(*mt_state_from_random_state(None))
+        model._rng_synced = True

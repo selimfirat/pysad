@@ -175,15 +175,14 @@ class DriftAdaptiveDetector(BaseModel):
                     tail = super().fit_score(arr[pos:], None)
                     chunks.append(np.asarray(tail, dtype=np.float64))
                     break
-                if hasattr(self.model_, "_rng_synced") and not self.model_._rng_synced:
-                    det_eng.set_mt_state(*_kernels.mt_state_from_random_state(None))
-                    self.model_._rng_synced = True
+                _kernels.sync_rust_rng(self.model_, det_eng)
                 seg_scores, stop_idx, drifted = _kernels.fused_drift_adaptive_run_segment(
                     det_eng, ph_eng, arr, pos, float(self.threshold)
                 )
                 chunks.append(np.asarray(seg_scores, dtype=np.float64))
-                if hasattr(self.model_, "_sync_from_rust"):
-                    self.model_._sync_from_rust()
+                sync_fn = getattr(self.model_, "_sync_from_rust", None)
+                if callable(sync_fn):
+                    sync_fn()
                 if not drifted:
                     self.drift_detected_ = False
                     break

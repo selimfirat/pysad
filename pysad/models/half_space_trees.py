@@ -179,10 +179,6 @@ class HalfSpaceTrees(BaseModel):
             )
         return self._ensure_py_masses()[0]
 
-    @l_mass.setter
-    def l_mass(self, value: NDArray[Any]) -> None:
-        self._py_l_mass = value
-
     @property
     def r_mass(self) -> NDArray[Any]:
         if self._rust_engine is not None and not _kernels._verify_active:
@@ -190,10 +186,6 @@ class HalfSpaceTrees(BaseModel):
                 self.num_trees, self._num_nodes
             )
         return self._ensure_py_masses()[1]
-
-    @r_mass.setter
-    def r_mass(self, value: NDArray[Any]) -> None:
-        self._py_r_mass = value
 
     def _sync_from_rust(self) -> None:
         if self._rust_engine is None:

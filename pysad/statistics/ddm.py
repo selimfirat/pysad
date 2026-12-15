@@ -97,10 +97,6 @@ class DDMMeter(BaseStatistic):
             return int(self._rust_engine.num_items)
         return self._py_num_items
 
-    @num_items.setter
-    def num_items(self, value: int) -> None:
-        self._py_num_items = value
-
     @property
     def drift_detected(self) -> bool:
         if self._rust_engine is not None and not _kernels.is_verify_mode():
@@ -116,10 +112,6 @@ class DDMMeter(BaseStatistic):
         if self._rust_engine is not None and not _kernels.is_verify_mode():
             return bool(self._rust_engine.warning_detected)
         return self._py_warning_detected
-
-    @warning_detected.setter
-    def warning_detected(self, value: bool) -> None:
-        self._py_warning_detected = value
 
     def _reset(self) -> None:
         self._py_num_items = 0
@@ -284,19 +276,11 @@ class EDDMMeter(BaseStatistic):
             return int(self._rust_engine.num_items)
         return self._py_num_items
 
-    @num_items.setter
-    def num_items(self, value: int) -> None:
-        self._py_num_items = value
-
     @property
     def num_errors(self) -> int:
         if self._rust_engine is not None and not _kernels.is_verify_mode():
             return int(self._rust_engine.num_errors)
         return self._py_num_errors
-
-    @num_errors.setter
-    def num_errors(self, value: int) -> None:
-        self._py_num_errors = value
 
     @property
     def drift_detected(self) -> bool:
@@ -313,10 +297,6 @@ class EDDMMeter(BaseStatistic):
         if self._rust_engine is not None and not _kernels.is_verify_mode():
             return bool(self._rust_engine.warning_detected)
         return self._py_warning_detected
-
-    @warning_detected.setter
-    def warning_detected(self, value: bool) -> None:
-        self._py_warning_detected = value
 
     def _reset(self) -> None:
         self._py_num_items = 0

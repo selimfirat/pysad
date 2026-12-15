@@ -100,10 +100,6 @@ class ADWINMeter(BaseStatistic):
             return int(self._rust_engine.width)
         return self._py_width
 
-    @width.setter
-    def width(self, value: int) -> None:
-        self._py_width = value
-
     @property
     def drift_detected(self) -> bool:
         if self._rust_engine is not None and not _kernels.is_verify_mode():

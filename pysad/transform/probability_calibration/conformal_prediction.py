@@ -200,7 +200,9 @@ class ConformalProbabilityCalibrator(BasePostprocessor):
         if isinstance(scores, np.ndarray) and scores.ndim == 1:
             if len(scores) == 0:
                 return self
-            if len(scores) >= self.window_size:
+            if len(scores) >= self.window_size and (
+                self._rust_engine is None or not _kernels.is_verify_mode()
+            ):
                 tail = cast(
                     list[float], scores[-self.window_size :].astype(np.float64, copy=False).tolist()
                 )
@@ -243,7 +245,12 @@ class ConformalProbabilityCalibrator(BasePostprocessor):
                 self._rust_engine.fit_transform_batch(np.asarray(scores, dtype=np.float64)),
                 dtype=np.float64,
             )
-        if isinstance(scores, np.ndarray) and scores.ndim == 1 and not np.isnan(scores).any():
+        if (
+            (self._rust_engine is None or not _kernels.is_verify_mode())
+            and isinstance(scores, np.ndarray)
+            and scores.ndim == 1
+            and not np.isnan(scores).any()
+        ):
             vals = cast(list[float], scores.astype(np.float64, copy=False).tolist())
             return _conformal_fit_transform_1d(vals, self.window, self._sorted)
         return super().fit_transform(scores)

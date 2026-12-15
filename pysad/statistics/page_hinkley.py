@@ -113,19 +113,11 @@ class PageHinkleyMeter(BaseStatistic):
             return int(self._rust_engine.num_items)
         return self._py_num_items
 
-    @num_items.setter
-    def num_items(self, value: int) -> None:
-        self._py_num_items = value
-
     @property
     def mean(self) -> float:
         if self._rust_engine is not None and not _kernels.is_verify_mode():
             return float(self._rust_engine.mean)
         return self._py_mean
-
-    @mean.setter
-    def mean(self, value: float) -> None:
-        self._py_mean = value
 
     @property
     def g_plus(self) -> float:
@@ -133,19 +125,11 @@ class PageHinkleyMeter(BaseStatistic):
             return float(self._rust_engine.g_plus)
         return self._py_g_plus
 
-    @g_plus.setter
-    def g_plus(self, value: float) -> None:
-        self._py_g_plus = value
-
     @property
     def g_minus(self) -> float:
         if self._rust_engine is not None and not _kernels.is_verify_mode():
             return float(self._rust_engine.g_minus)
         return self._py_g_minus
-
-    @g_minus.setter
-    def g_minus(self, value: float) -> None:
-        self._py_g_minus = value
 
     @property
     def drift_detected(self) -> bool:

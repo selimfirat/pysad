@@ -137,6 +137,7 @@ class AveragePostprocessor(_MeterPostprocessor):
             return self
         if (
             self.window_size is None
+            and (self._rust_engine is None or not _kernels.is_verify_mode())
             and isinstance(scores, np.ndarray)
             and scores.ndim == 1
             and not np.isnan(scores).any()
@@ -179,6 +180,7 @@ class AveragePostprocessor(_MeterPostprocessor):
             )
         if (
             self.window_size is None
+            and (self._rust_engine is None or not _kernels.is_verify_mode())
             and isinstance(scores, np.ndarray)
             and scores.ndim == 1
             and not np.isnan(scores).any()
@@ -272,6 +274,7 @@ class MaxPostprocessor(_MeterPostprocessor):
             return self
         if (
             self.window_size is None
+            and (self._rust_engine is None or not _kernels.is_verify_mode())
             and isinstance(scores, np.ndarray)
             and scores.ndim == 1
             and not np.isnan(scores).any()
@@ -315,6 +318,7 @@ class MaxPostprocessor(_MeterPostprocessor):
             )
         if (
             self.window_size is None
+            and (self._rust_engine is None or not _kernels.is_verify_mode())
             and isinstance(scores, np.ndarray)
             and scores.ndim == 1
             and not np.isnan(scores).any()

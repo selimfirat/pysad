@@ -1109,3 +1109,285 @@ def test_next_wave_6_models_and_metrics_parity() -> None:
         assert td_rs._rust_engine is not None and wm_rs._rust_engine is not None
         assert td_rs.get() == pytest.approx(td_val_py, rel=1e-11, abs=1e-11)
         assert wm_rs.get() == pytest.approx(wm_val_py, rel=1e-11, abs=1e-11)
+
+
+def test_verify_mode_all_rust_components() -> None:
+    X_mv = _mv_stream(seed=71, n=50, d=4)
+    X_uv = _uv_stream(seed=71, n=65)
+    X_pos = _pos_mv_stream(seed=71, n=40, d=4)
+    X_edge = _edge_stream(seed=71, n=40)
+
+    def _stream_for(kind: str) -> np.ndarray:
+        if kind == "uv":
+            return X_uv
+        if kind == "pos_mv":
+            return X_pos
+        if kind == "edge":
+            return X_edge
+        return X_mv
+
+    with use_backend("verify"):
+        for name, kind, _ in DETERMINISTIC_AND_EXACT_DETECTORS:
+            X = _stream_for(kind)
+            m = _make_component(name, seed=7, init_x=X_mv[:25])
+            m.fit(X[:20])
+            m.score(X[20:25])
+            m.fit_score(X[25:35])
+            m.fit_partial(X[35])
+            m.score_partial(X[35])
+            m.fit_score_partial(X[36])
+
+        for name, kind in STOCHASTIC_AUROC_DETECTORS:
+            X = _stream_for(kind)
+            m = _make_component(name, seed=7)
+            m.fit_score(X[:30])
+            m.fit_partial(X[30])
+            m.score_partial(X[30])
+            m.fit_score_partial(X[31])
+
+        wave6 = [
+            (FluxEV(window_size=4, period=12, num_periods=3, drift=1, calibration_size=20), X_uv),
+            (
+                DenStream(
+                    decaying_factor=0.05,
+                    epsilon=1.5,
+                    beta=0.5,
+                    mu=3.0,
+                    init_samples=20,
+                    stream_speed=1,
+                ),
+                X_mv,
+            ),
+            (
+                KitNet(
+                    max_size_ae=2,
+                    grace_feature_mapping=15,
+                    grace_anomaly_detector=20,
+                    random_state=71,
+                ),
+                X_mv,
+            ),
+            (ABSAD(window_size=20, num_neighbors=8, num_references=6), X_mv),
+            (DILOF(num_neighbors=4, window_size=20, threshold=1.5), X_mv),
+            (MiLOF(num_neighbors=4, window_size=20, num_summaries=4, random_state=71), X_mv),
+        ]
+        for model, X in wave6:
+            model.fit_score(X[:35])
+            model.fit_partial(X[35])
+            model.score_partial(X[35])
+            model.fit_score_partial(X[36])
+
+        # Drift meters (exercise normal, warning, and drift transitions)
+        rng = np.random.RandomState(73)
+        bin_err = np.concatenate([np.zeros(25, dtype=float), rng.binomial(1, 0.8, size=60)])
+        cont = np.concatenate([rng.uniform(0.1, 0.2, size=40), rng.uniform(0.75, 0.9, size=40)])
+        ph_vals = np.concatenate([rng.normal(0.0, 0.1, size=25), rng.normal(6.0, 0.1, size=35)])
+        adwin = ADWINMeter(delta=0.05, max_buckets=5)
+        for v in cont:
+            adwin.update(float(v))
+        adwin.get()
+
+        ddm = DDMMeter(warning_level=1.5, drift_level=2.5, min_num_items=15)
+        eddm = EDDMMeter(warning_threshold=0.95, drift_threshold=0.85, min_num_errors=6)
+        for v in bin_err:
+            ddm.update(float(v))
+            eddm.update(float(v))
+
+        ph = PageHinkleyMeter(delta=0.05, threshold=15.0, min_instances=15)
+        for v in ph_vals:
+            ph.update(float(v))
+
+        # Postprocessors (unbounded and windowed)
+        raw_scores = np.random.RandomState(79).normal(1.5, 0.6, size=40)
+        for cls in (AveragePostprocessor, MaxPostprocessor, ZScorePostprocessor):
+            for win in (None, 15):
+                post = cls(window_size=win)
+                post.fit_transform(raw_scores[:25])
+                post.fit(raw_scores[25:32])
+                post.transform(raw_scores[32:])
+                post.fit_partial(float(raw_scores[0]))
+                post.transform_partial(float(raw_scores[1]))
+                post.fit_transform_partial(float(raw_scores[2]))
+
+        # Preprocessors & conformal calibrator
+        scaler = StandardScaler()
+        scaler.fit_transform(X_mv[:20])
+        scaler.transform_partial(X_mv[20])
+
+        stl = OneShotSTL(period=12, lam=1.0, num_init_periods=3, num_iterations=6, shift_window=2)
+        stl.fit_transform(X_uv)
+        stl.transform_partial(X_uv[-1])
+
+        drain = DrainLogParser(depth=4, st=0.4, max_child=3)
+        logs = [
+            "User admin logged in from 10.0.0.1",
+            "User bob logged in from 10.0.0.2",
+            "Service worker failed with code 500",
+            "Disk alert on /dev/sda1 reached 95%",
+        ]
+        for line in logs:
+            drain.fit_transform_partial(line)
+        drain.fit_partial("User carol logged in from 10.0.0.3")
+        drain.transform_partial("User admin logged in from 10.0.0.9")
+
+        cal = ConformalProbabilityCalibrator(window_size=20)
+        cal.fit_transform(raw_scores[:30])
+        cal.transform_partial(float(raw_scores[30]))
+
+        # Metrics
+        y_true = np.array([0, 1] * 25, dtype=np.int64)
+        y_pred = np.linspace(0.0, 1.0, 50)
+        td = TimeDecayedAUROCMetric(decay_factor=0.9)
+        td.update_batch(y_true[:30], y_pred[:30])
+        for yt, yp in zip(y_true[30:], y_pred[30:], strict=True):
+            td.update(int(yt), float(yp))
+        td.get()
+
+        wm = WindowedMetric(AUROCMetric, window_size=15, ignore_nonempty_last=True)
+        wm.update_batch(y_true[:30], y_pred[:30])
+        wm.update(int(y_true[30]), float(y_pred[30]))
+        wm.get()
+
+
+def test_rust_state_properties_and_batch_edge_cases() -> None:
+    X_mv = _mv_stream(seed=83, n=80, d=4)
+    rng = np.random.RandomState(83)
+
+    with use_backend("rust"):
+        # DDM / EDDM properties
+        ddm = DDMMeter(warning_level=1.5, drift_level=2.5, min_num_items=15)
+        eddm = EDDMMeter(warning_threshold=0.95, drift_threshold=0.85, min_num_errors=6)
+        for v in np.concatenate([np.zeros(20), np.ones(40)]):
+            ddm.update(float(v))
+            eddm.update(float(v))
+        assert ddm.num_items >= 1
+        assert isinstance(ddm.drift_detected, bool)
+        assert isinstance(ddm.warning_detected, bool)
+        assert eddm.num_items >= 1 and eddm.num_errors >= 1
+        assert isinstance(eddm.drift_detected, bool)
+        assert isinstance(eddm.warning_detected, bool)
+
+        # PageHinkley properties
+        ph = PageHinkleyMeter(delta=0.05, threshold=15.0, min_instances=10)
+        assert ph.num_items == 0
+        for v in np.concatenate([rng.normal(0.0, 0.1, 20), rng.normal(5.0, 0.1, 20)]):
+            ph.update(float(v))
+        assert ph.num_items > 0
+        assert np.isfinite(ph.mean) and ph.g_plus >= 0.0 and ph.g_minus <= 0.0
+        assert isinstance(ph.drift_detected, bool)
+
+        # ADWIN properties & empty get
+        adwin = ADWINMeter(delta=0.05, max_buckets=5)
+        assert adwin.get() == 0.0 and adwin.width == 0 and adwin.drift_detected is False
+        for v in np.concatenate([np.full(30, 0.1), np.full(30, 0.9)]):
+            adwin.update(float(v))
+        assert adwin.width > 0
+
+        # TEDA properties (initial empty mean_ == 0.0, 1-D scalar & MV updates)
+        teda_1d = TEDA()
+        assert teda_1d.count_ == 0 and teda_1d.variance_ == 0.0 and teda_1d.mean_ == 0.0
+        teda_1d.fit_partial(np.array([2.0]))
+        teda_1d.fit_partial(np.array([4.0]))
+        assert teda_1d.count_ == 2 and teda_1d.variance_ >= 0.0
+        assert np.asarray(teda_1d.mean_).shape != ()
+        assert teda_1d.score_partial(np.array([6.0])) >= 0.0
+
+        # PEWMA properties
+        pewma = PEWMA(alpha=0.9, beta=1.0, training_period=5)
+        assert pewma.count_ == 0 and pewma.s1_ == 0.0 and pewma.s2_ == 0.0
+        pewma.fit_score(_uv_stream(seed=83, n=25))
+        assert pewma.count_ == 25 and np.isfinite(pewma.s1_) and pewma.s2_ >= 0.0
+
+        # DenStream properties & pruning
+        den = DenStream(
+            decaying_factor=0.2,
+            epsilon=1.2,
+            beta=0.5,
+            mu=3.0,
+            init_samples=15,
+            stream_speed=1,
+            prune_interval=5,
+        )
+        assert den.timestamp_ == -1 and den.initialized_ is False
+        den.fit_score(X_mv)
+        assert den.timestamp_ >= 0 and den.initialized_ is True
+        assert isinstance(den.p_micro_clusters_, list) and isinstance(den.o_micro_clusters_, list)
+
+        # MiLOF properties & empty batch
+        milof = MiLOF(num_neighbors=4, window_size=16, num_summaries=3, random_state=83)
+        assert milof.fit_score(np.empty((0, 4))).size == 0
+        assert milof.centers_ is None and milof._merge_step == 0
+        milof.fit_score(X_mv[:40])
+        assert milof.centers_ is not None and milof.center_weights_ is not None
+        assert milof.center_k_dists_ is not None and milof.center_reach_dists_ is not None
+        assert milof._merge_step >= 1
+
+        # HalfSpaceTrees mass & state properties
+        hst = HalfSpaceTrees(
+            feature_mins=np.full(4, -5.0),
+            feature_maxes=np.full(4, 10.0),
+            window_size=12,
+            num_trees=6,
+            max_depth=4,
+            random_state=83,
+        )
+        hst.fit_score(X_mv[:30])
+        assert hst.step > 0 and isinstance(hst.is_first_window, bool)
+        assert hst.l_mass.shape == hst.r_mass.shape == (6, (1 << 5) - 1)
+
+        # Postprocessor properties & batch/empty methods
+        scores = np.array([1.0, 2.5, 0.5, 4.0, 3.0], dtype=np.float64)
+        for cls in (AveragePostprocessor, MaxPostprocessor, ZScorePostprocessor):
+            for win in (None, 3):
+                p = cls(window_size=win)
+                assert p.num_seen_ == 0
+                assert p.transform(np.empty(0, dtype=np.float64)).size == 0
+                p.fit(scores)
+                assert p.num_seen_ == len(scores)
+                tr = p.transform(scores[:2])
+                assert tr.shape == (2,)
+
+        # DrainLogParser batch, non-match, and max_child overflow
+        drain = DrainLogParser(depth=4, st=0.4, max_child=2)
+        logs = np.array(
+            [
+                "A one two",
+                "B three four",
+                "C five six",
+                "D seven eight",
+                "A one two",
+            ],
+            dtype=object,
+        )
+        ids = drain.fit_transform(logs)
+        assert len(ids) == 5 and drain.transform_partial("completely unseen zzzz")[0] == -1.0
+        drain.fit(logs[:2])
+        assert drain.transform(logs[:2]).shape == (2, 1)
+
+        # TimeDecayedAUROCMetric boolean, int32, and Python list batches
+        metric = TimeDecayedAUROCMetric(decay_factor=0.9)
+        metric.update_batch(np.array([False, True, False, True], dtype=bool), [0.1, 0.9, 0.2, 0.8])
+        metric.update_batch(np.array([0, 1], dtype=np.int32), [0.3, 0.7])
+        metric.update(1, 0.95)
+        assert metric.has_both_classes() is True and metric.get() > 0.5
+
+        # ExactStorm radius_ calibration property
+        storm_auto = ExactStorm(window_size=10, max_radius=None)
+        assert storm_auto.radius_ is None
+        storm_auto.fit_score(X_mv[:15])
+        assert storm_auto.radius_ is not None
+
+    with use_backend("python"):
+        assert AveragePostprocessor().fit_transform(np.empty(0, dtype=np.float64)).size == 0
+        assert MaxPostprocessor().fit_transform(np.empty(0, dtype=np.float64)).size == 0
+        orig_route = _kernels.rrcf_route_to_leaf
+        _kernels.rrcf_route_to_leaf = None
+        try:
+            rrcf_py = RobustRandomCutForest(
+                num_trees=12, shingle_size=2, tree_size=16, random_state=83
+            )
+            _, phi_empty = rrcf_py.score_explain_partial(X_mv[0])
+            assert np.all(phi_empty == 0.0)
+            rrcf_py.fit_score(X_mv[:25])
+        finally:
+            _kernels.rrcf_route_to_leaf = orig_route

@@ -248,19 +248,11 @@ class DenStream(BaseModel):
             return int(self._rust_engine.timestamp)
         return self._py_timestamp
 
-    @timestamp_.setter
-    def timestamp_(self, value: int) -> None:
-        self._py_timestamp = value
-
     @property
     def initialized_(self) -> bool:
         if self._rust_engine is not None and not _kernels.is_verify_mode():
             return bool(self._rust_engine.initialized)
         return self._py_initialized
-
-    @initialized_.setter
-    def initialized_(self, value: bool) -> None:
-        self._py_initialized = value
 
     def _rebuild_mc_list(self, tuples: list[Any]) -> list[_DenStreamMicroCluster]:
         out: list[_DenStreamMicroCluster] = []

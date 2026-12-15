@@ -87,29 +87,17 @@ class PEWMA(BaseModel):
             return int(self._rust_engine.count)
         return self._py_count
 
-    @count_.setter
-    def count_(self, value: int) -> None:
-        self._py_count = value
-
     @property
     def s1_(self) -> float:
         if self._rust_engine is not None and not _kernels.is_verify_mode():
             return float(self._rust_engine.s1)
         return self._py_s1
 
-    @s1_.setter
-    def s1_(self, value: float) -> None:
-        self._py_s1 = value
-
     @property
     def s2_(self) -> float:
         if self._rust_engine is not None and not _kernels.is_verify_mode():
             return float(self._rust_engine.s2)
         return self._py_s2
-
-    @s2_.setter
-    def s2_(self, value: float) -> None:
-        self._py_s2 = value
 
     def _sync_from_rust(self) -> None:
         if self._rust_engine is not None:

@@ -72,19 +72,11 @@ class TEDA(BaseModel):
             return int(self._rust_engine.count)
         return self._py_count
 
-    @count_.setter
-    def count_(self, value: int) -> None:
-        self._py_count = value
-
     @property
     def variance_(self) -> float:
         if self._rust_engine is not None and not _kernels.is_verify_mode():
             return float(self._rust_engine.variance)
         return self._py_variance
-
-    @variance_.setter
-    def variance_(self, value: float) -> None:
-        self._py_variance = value
 
     @property
     def mean_(self) -> NDArray[np.float64] | float:
@@ -93,10 +85,6 @@ class TEDA(BaseModel):
                 return 0.0
             return np.asarray(self._rust_engine.mean, dtype=np.float64)
         return self._py_mean
-
-    @mean_.setter
-    def mean_(self, value: NDArray[np.float64] | float) -> None:
-        self._py_mean = value
 
     def _sync_from_rust(self) -> None:
         if self._rust_engine is not None:

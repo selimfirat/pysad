@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ctypes
+import importlib
 import importlib.util
 from collections.abc import Iterator
 from typing import Any
@@ -52,7 +53,7 @@ def maybe_arrow_to_numpy(X: Any) -> Any:
         return X
 
     if _HAVE_PYARROW:
-        import pyarrow as pa  # type: ignore[import-not-found, import-untyped]
+        pa = importlib.import_module("pyarrow")
 
         if isinstance(X, (pa.Table, pa.RecordBatch)):
             return X.to_pandas().to_numpy(copy=False)
@@ -138,7 +139,7 @@ def iter_arrow_or_numpy_chunks(source: Any) -> Iterator[NDArray[Any]]:
         return
 
     if hasattr(source, "__arrow_c_stream__") and _HAVE_PYARROW:
-        import pyarrow as pa  # type: ignore[import-not-found, import-untyped]
+        pa = importlib.import_module("pyarrow")
 
         try:
             reader = pa.RecordBatchReader.from_stream(source)

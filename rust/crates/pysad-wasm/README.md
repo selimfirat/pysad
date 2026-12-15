@@ -43,7 +43,7 @@ const score = model.fitScorePartial(new Float64Array([1.0, 2.0]));
 
 ## Included Components
 
-- **28 streaming detectors:** `HalfSpaceTrees`, `Loda`, `Rrcf`, `ExactStorm`, `Pewma`, `Mad`, `Sad`, `KnnCad`, `RsHash`, `XStream`, `OnlineIsolationForest`, `Damp`, `Sand`, `Expose`, `SdoStream`, `Loop`, `Teda`, `MStream`, `IncrementalLof`, `OnlineOcsvm`, `Midas`, `StreamKmPlusPlus`, `FluxEv`, `DenStream`, `KitNet`, `Absad`, `Dilof`, `Milof`
+- **38 streaming detectors:** `HalfSpaceTrees`, `Loda`, `Rrcf`, `ExactStorm`, `Pewma`, `Mad`, `Sad`, `KnnCad`, `RsHash`, `XStream`, `OnlineIsolationForest`, `Damp`, `Sand`, `Expose`, `SdoStream`, `Loop`, `Teda`, `MStream`, `IncrementalLof`, `OnlineOcsvm`, `Midas`, `StreamKmPlusPlus`, `FluxEv`, `DenStream`, `KitNet`, `Absad`, `Dilof`, `Milof`, `ThreshLeap`, `Nets`, `Mcod`, `Cpod`, `Kelos`, `Stare`, `AnyOut`, `ApproxStorm`, `D3`, `OnlineKMeans`
 - **4 drift detectors:** `Adwin`, `Ddm`, `Eddm`, `PageHinkley`
 - **4 preprocessors & calibrators:** `StandardScaler`, `ConformalCalibrator`, `OneShotStl`, `DrainLogParser`
 - **3 score postprocessors:** `AveragePostprocessor`, `MaxPostprocessor`, `ZScorePostprocessor`

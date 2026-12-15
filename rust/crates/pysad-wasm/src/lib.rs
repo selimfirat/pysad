@@ -5,15 +5,18 @@
 
 use pysad::core::error::{KernelError, KernelResult};
 use pysad::models::{
-    absad::AbsadEngine, damp::DampEngine, denstream::DenStreamEngine, dilof::DilofEngine,
+    absad::AbsadEngine, anyout::AnyOutEngine, approx_storm::ApproxStormEngine, cpod::CpodEngine,
+    d3::D3Engine, damp::DampEngine, denstream::DenStreamEngine, dilof::DilofEngine,
     exact_storm::ExactStormEngine, expose::ExposeEngine, fluxev::FluxEvEngine,
     half_space_trees::HalfSpaceTreesEngine, incremental_lof::IncrementalLofEngine,
-    kitnet::KitNetEngine, knn_cad::KnnCadEngine, loda::LodaEngine, loop_detector::LoopEngine,
-    mad::MadEngine, midas::MidasEngine, milof::MilofEngine, mstream::MStreamEngine,
-    online_isolation_forest::OnlineIsolationForestEngine, online_ocsvm::OnlineOcsvmEngine,
-    pewma::PewmaEngine, rrcf::RrcfEngine, rs_hash::RsHashEngine, sad::SadEngine,
-    sand::SandEngine, sdostream::SdoStreamEngine, stream_km_plusplus::StreamKmPlusPlusEngine,
-    teda::TedaEngine, xstream::XStreamEngine, StreamingDetector,
+    kelos::KelosEngine, kitnet::KitNetEngine, knn_cad::KnnCadEngine, loda::LodaEngine,
+    loop_detector::LoopEngine, mad::MadEngine, mcod::McodEngine, midas::MidasEngine,
+    milof::MilofEngine, mstream::MStreamEngine, nets::NetsEngine,
+    online_isolation_forest::OnlineIsolationForestEngine, online_kmeans::OnlineKMeansEngine,
+    online_ocsvm::OnlineOcsvmEngine, pewma::PewmaEngine, rrcf::RrcfEngine, rs_hash::RsHashEngine,
+    sad::SadEngine, sand::SandEngine, sdostream::SdoStreamEngine, stare::StareEngine,
+    stream_km_plusplus::StreamKmPlusPlusEngine, teda::TedaEngine, thresh_leap::ThreshLeapEngine,
+    xstream::XStreamEngine, StreamingDetector,
 };
 use pysad::statistics::{
     adwin::AdwinEngine,
@@ -139,7 +142,7 @@ macro_rules! wasm_detector {
 }
 
 // =========================================================================
-// 28 Streaming Anomaly Detectors
+// 38 Streaming Anomaly Detectors
 // =========================================================================
 
 wasm_detector!(HalfSpaceTrees, HalfSpaceTreesEngine);
@@ -676,6 +679,195 @@ impl Milof {
         Ok(Self {
             inner: MilofEngine::new(num_neighbors, window_size, num_summaries, seed)
                 .map_err(to_js_err)?,
+        })
+    }
+}
+
+wasm_detector!(ThreshLeap, ThreshLeapEngine);
+#[wasm_bindgen]
+impl ThreshLeap {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        window_size: usize,
+        max_radius: Option<f64>,
+        num_neighbors: usize,
+        calibration_size: usize,
+        outlier_fraction: f64,
+    ) -> Result<ThreshLeap, JsError> {
+        Ok(Self {
+            inner: ThreshLeapEngine::new(
+                window_size,
+                max_radius,
+                num_neighbors,
+                calibration_size,
+                outlier_fraction,
+            )
+            .map_err(to_js_err)?,
+        })
+    }
+}
+
+wasm_detector!(Nets, NetsEngine);
+#[wasm_bindgen]
+impl Nets {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        window_size: usize,
+        max_radius: Option<f64>,
+        calibration_size: usize,
+        outlier_fraction: f64,
+    ) -> Result<Nets, JsError> {
+        Ok(Self {
+            inner: NetsEngine::new(window_size, max_radius, calibration_size, outlier_fraction)
+                .map_err(to_js_err)?,
+        })
+    }
+}
+
+wasm_detector!(Mcod, McodEngine);
+#[wasm_bindgen]
+impl Mcod {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        window_size: usize,
+        max_radius: Option<f64>,
+        num_neighbors: usize,
+        calibration_size: usize,
+        outlier_fraction: f64,
+    ) -> Result<Mcod, JsError> {
+        Ok(Self {
+            inner: McodEngine::new(
+                window_size,
+                max_radius,
+                num_neighbors,
+                calibration_size,
+                outlier_fraction,
+            )
+            .map_err(to_js_err)?,
+        })
+    }
+}
+
+wasm_detector!(Cpod, CpodEngine);
+#[wasm_bindgen]
+impl Cpod {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        window_size: usize,
+        max_radius: Option<f64>,
+        calibration_size: usize,
+        outlier_fraction: f64,
+    ) -> Result<Cpod, JsError> {
+        Ok(Self {
+            inner: CpodEngine::new(window_size, max_radius, calibration_size, outlier_fraction)
+                .map_err(to_js_err)?,
+        })
+    }
+}
+
+wasm_detector!(Kelos, KelosEngine);
+#[wasm_bindgen]
+impl Kelos {
+    #[wasm_bindgen(constructor)]
+    pub fn new(window_size: usize, radius: f64, num_neighbors: usize) -> Result<Kelos, JsError> {
+        Ok(Self {
+            inner: KelosEngine::new(window_size, radius, num_neighbors).map_err(to_js_err)?,
+        })
+    }
+}
+
+wasm_detector!(Stare, StareEngine);
+#[wasm_bindgen]
+impl Stare {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        window_size: usize,
+        slide_size: usize,
+        num_neighbors: usize,
+        cell_size: f64,
+        skip_threshold: f64,
+    ) -> Result<Stare, JsError> {
+        Ok(Self {
+            inner: StareEngine::new(window_size, slide_size, num_neighbors, cell_size, skip_threshold)
+                .map_err(to_js_err)?,
+        })
+    }
+}
+
+wasm_detector!(AnyOut, AnyOutEngine);
+#[wasm_bindgen]
+impl AnyOut {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        depth: Option<usize>,
+        outlier_score: &str,
+        max_height: usize,
+        decay: f64,
+        snapshot_interval: usize,
+    ) -> Result<AnyOut, JsError> {
+        Ok(Self {
+            inner: AnyOutEngine::new(depth, outlier_score, max_height, decay, snapshot_interval)
+                .map_err(to_js_err)?,
+        })
+    }
+}
+
+wasm_detector!(ApproxStorm, ApproxStormEngine);
+#[wasm_bindgen]
+impl ApproxStorm {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        window_size: usize,
+        max_radius: Option<f64>,
+        num_neighbors: usize,
+        sample_fraction: f64,
+        calibration_size: usize,
+        outlier_fraction: f64,
+        seed: u32,
+    ) -> Result<ApproxStorm, JsError> {
+        Ok(Self {
+            inner: ApproxStormEngine::new(
+                window_size,
+                max_radius,
+                num_neighbors,
+                sample_fraction,
+                calibration_size,
+                outlier_fraction,
+                seed,
+            )
+            .map_err(to_js_err)?,
+        })
+    }
+}
+
+wasm_detector!(D3, D3Engine);
+#[wasm_bindgen]
+impl D3 {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        window_size: usize,
+        sample_fraction: f64,
+        max_radius: f64,
+        seed: u32,
+    ) -> Result<D3, JsError> {
+        Ok(Self {
+            inner: D3Engine::new(window_size, sample_fraction, max_radius, seed)
+                .map_err(to_js_err)?,
+        })
+    }
+}
+
+wasm_detector!(OnlineKMeans, OnlineKMeansEngine);
+#[wasm_bindgen]
+impl OnlineKMeans {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        num_clusters: usize,
+        max_centers: usize,
+        seed: u32,
+    ) -> Result<OnlineKMeans, JsError> {
+        Ok(Self {
+            inner: OnlineKMeansEngine::new(num_clusters, max_centers, seed).map_err(to_js_err)?,
         })
     }
 }
@@ -1440,5 +1632,72 @@ mod tests {
         let mut stl_out = vec![0.0; 48];
         stl.fit_transform_batch(&stl_in, &mut stl_out);
         assert!(stl_out.iter().all(|v| v.is_finite()));
+
+        fn check_engine<E: StreamingDetector>(
+            mut eng: E,
+            to_bytes: fn(&E) -> Vec<u8>,
+            from_bytes: fn(&[u8]) -> KernelResult<E>,
+        ) {
+            let batch = [0.0, 0.1, 0.2, -0.1, 0.0, 0.1, 0.2, -0.1, 0.1, 5.0, 5.0, 5.0];
+            let mut out = [0.0f64; 6];
+            eng.fit_score_batch(&batch, 6, 2, &mut out).unwrap();
+            assert!(out.iter().all(|v| v.is_finite()));
+            let snap = to_bytes(&eng);
+            let restored = from_bytes(&snap).unwrap();
+            let s1 = eng.score_partial(&[3.0, 3.0]).unwrap();
+            let s2 = restored.score_partial(&[3.0, 3.0]).unwrap();
+            assert!((s1 - s2).abs() < 1e-12);
+        }
+
+        check_engine(
+            ThreshLeapEngine::new(32, None, 4, 16, 0.05).unwrap(),
+            ThreshLeapEngine::to_bytes,
+            ThreshLeapEngine::from_bytes,
+        );
+        check_engine(
+            NetsEngine::new(32, None, 16, 0.05).unwrap(),
+            NetsEngine::to_bytes,
+            NetsEngine::from_bytes,
+        );
+        check_engine(
+            McodEngine::new(32, None, 4, 16, 0.05).unwrap(),
+            McodEngine::to_bytes,
+            McodEngine::from_bytes,
+        );
+        check_engine(
+            CpodEngine::new(32, None, 16, 0.05).unwrap(),
+            CpodEngine::to_bytes,
+            CpodEngine::from_bytes,
+        );
+        check_engine(
+            KelosEngine::new(32, 0.5, 4).unwrap(),
+            KelosEngine::to_bytes,
+            KelosEngine::from_bytes,
+        );
+        check_engine(
+            StareEngine::new(20, 4, 2, 0.5, 0.1).unwrap(),
+            StareEngine::to_bytes,
+            StareEngine::from_bytes,
+        );
+        check_engine(
+            AnyOutEngine::new(None, "mean", 8, 0.001, 100).unwrap(),
+            AnyOutEngine::to_bytes,
+            AnyOutEngine::from_bytes,
+        );
+        check_engine(
+            ApproxStormEngine::new(40, None, 4, 0.1, 16, 0.05, 42).unwrap(),
+            ApproxStormEngine::to_bytes,
+            ApproxStormEngine::from_bytes,
+        );
+        check_engine(
+            D3Engine::new(32, 0.1, 0.5, 42).unwrap(),
+            D3Engine::to_bytes,
+            D3Engine::from_bytes,
+        );
+        check_engine(
+            OnlineKMeansEngine::new(2, 8, 42).unwrap(),
+            OnlineKMeansEngine::to_bytes,
+            OnlineKMeansEngine::from_bytes,
+        );
     }
 }

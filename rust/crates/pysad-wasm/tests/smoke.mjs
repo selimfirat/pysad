@@ -98,4 +98,38 @@ auroc.updateBatch(new Int32Array([0, 0, 1, 1]), new Float64Array([0.1, 0.2, 0.8,
 assert.ok(auroc.hasBothClasses());
 assert.ok(Math.abs(auroc.get() - 1.0) < 1e-12);
 
+// 5. Tier-1 ODDS detectors
+const tier1Batch = new Float64Array([0.0, 0.1, 0.2, -0.1, -0.2, 0.2, 0.1, -0.1, 5.0, 5.0]);
+const tier1Models = [
+  new wasm.ThreshLeap(32, undefined, 4, 16, 0.05),
+  new wasm.Nets(32, undefined, 16, 0.05),
+  new wasm.Mcod(32, undefined, 4, 16, 0.05),
+  new wasm.Cpod(32, undefined, 16, 0.05),
+  new wasm.Kelos(32, 0.5, 4),
+  new wasm.Stare(20, 4, 2, 0.5, 0.1),
+  new wasm.AnyOut(undefined, "mean", 8, 0.001, 100),
+  new wasm.ApproxStorm(40, undefined, 4, 0.1, 16, 0.05, 42),
+  new wasm.D3(32, 0.1, 0.5, 42),
+  new wasm.OnlineKMeans(2, 8, 42),
+];
+for (const det of tier1Models) {
+  const scores = det.fitScoreBatch(tier1Batch, 5, 2);
+  assert.equal(scores.length, 5);
+  for (const s of scores) {
+    assert.ok(Number.isFinite(s));
+  }
+  const single = det.fitScorePartial(new Float64Array([0.05, -0.05]));
+  assert.ok(Number.isFinite(single));
+}
+
+const mcodOrig = new wasm.Mcod(32, undefined, 4, 16, 0.05);
+mcodOrig.fitScoreBatch(tier1Batch, 5, 2);
+const mcodRestored = wasm.Mcod.fromBytes(mcodOrig.toBytes());
+assert.ok(Math.abs(mcodRestored.scorePartial(probe) - mcodOrig.scorePartial(probe)) < 1e-12);
+
+const okmOrig = new wasm.OnlineKMeans(2, 8, 42);
+okmOrig.fitScoreBatch(tier1Batch, 5, 2);
+const okmRestored = wasm.OnlineKMeans.fromBytes(okmOrig.toBytes());
+assert.ok(Math.abs(okmRestored.scorePartial(probe) - okmOrig.scorePartial(probe)) < 1e-12);
+
 console.log("pysad-wasm npm smoke tests passed");

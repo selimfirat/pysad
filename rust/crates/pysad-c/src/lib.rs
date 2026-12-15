@@ -6,15 +6,18 @@ use std::ptr;
 
 use pysad::core::error::{KernelError, KernelResult};
 use pysad::models::{
-    absad::AbsadEngine, damp::DampEngine, denstream::DenStreamEngine, dilof::DilofEngine,
+    absad::AbsadEngine, anyout::AnyOutEngine, approx_storm::ApproxStormEngine, cpod::CpodEngine,
+    d3::D3Engine, damp::DampEngine, denstream::DenStreamEngine, dilof::DilofEngine,
     exact_storm::ExactStormEngine, expose::ExposeEngine, fluxev::FluxEvEngine,
     half_space_trees::HalfSpaceTreesEngine, incremental_lof::IncrementalLofEngine,
-    kitnet::KitNetEngine, knn_cad::KnnCadEngine, loda::LodaEngine, loop_detector::LoopEngine,
-    mad::MadEngine, midas::MidasEngine, milof::MilofEngine, mstream::MStreamEngine,
-    online_isolation_forest::OnlineIsolationForestEngine, online_ocsvm::OnlineOcsvmEngine,
-    pewma::PewmaEngine, rrcf::RrcfEngine, rs_hash::RsHashEngine, sad::SadEngine,
-    sand::SandEngine, sdostream::SdoStreamEngine, stream_km_plusplus::StreamKmPlusPlusEngine,
-    teda::TedaEngine, xstream::XStreamEngine, StreamingDetector,
+    kelos::KelosEngine, kitnet::KitNetEngine, knn_cad::KnnCadEngine, loda::LodaEngine,
+    loop_detector::LoopEngine, mad::MadEngine, mcod::McodEngine, midas::MidasEngine,
+    milof::MilofEngine, mstream::MStreamEngine, nets::NetsEngine,
+    online_isolation_forest::OnlineIsolationForestEngine, online_kmeans::OnlineKMeansEngine,
+    online_ocsvm::OnlineOcsvmEngine, pewma::PewmaEngine, rrcf::RrcfEngine, rs_hash::RsHashEngine,
+    sad::SadEngine, sand::SandEngine, sdostream::SdoStreamEngine, stare::StareEngine,
+    stream_km_plusplus::StreamKmPlusPlusEngine, teda::TedaEngine, thresh_leap::ThreshLeapEngine,
+    xstream::XStreamEngine, StreamingDetector,
 };
 use pysad::pipeline::{DetectorSlot, EnsembleMember, PostprocessorSlot, PreprocessorSlot};
 use pysad::statistics::{
@@ -994,6 +997,15 @@ pub extern "C" fn pysad_detector_new_stream_km(
     )
 }
 
+#[inline]
+fn opt_max_radius(max_radius: f64) -> Option<f64> {
+    if max_radius < 0.0 || max_radius.is_nan() {
+        None
+    } else {
+        Some(max_radius)
+    }
+}
+
 #[no_mangle]
 pub extern "C" fn pysad_detector_new_exact_storm(
     window_size: usize,
@@ -1001,13 +1013,13 @@ pub extern "C" fn pysad_detector_new_exact_storm(
     calibration_size: usize,
     outlier_fraction: f64,
 ) -> *mut PySadDetector {
-    let rad = if max_radius < 0.0 || max_radius.is_nan() {
-        None
-    } else {
-        Some(max_radius)
-    };
     box_detector(
-        ExactStormEngine::new(window_size, rad, calibration_size, outlier_fraction),
+        ExactStormEngine::new(
+            window_size,
+            opt_max_radius(max_radius),
+            calibration_size,
+            outlier_fraction,
+        ),
         DetectorSlot::ExactStorm,
     )
 }
@@ -1400,6 +1412,179 @@ pub extern "C" fn pysad_detector_new_milof(
     box_detector(
         MilofEngine::new(num_neighbors, window_size, num_summaries, seed),
         DetectorSlot::Milof,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_detector_new_thresh_leap(
+    window_size: usize,
+    max_radius: f64,
+    num_neighbors: usize,
+    calibration_size: usize,
+    outlier_fraction: f64,
+) -> *mut PySadDetector {
+    box_detector(
+        ThreshLeapEngine::new(
+            window_size,
+            opt_max_radius(max_radius),
+            num_neighbors,
+            calibration_size,
+            outlier_fraction,
+        ),
+        DetectorSlot::ThreshLeap,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_detector_new_nets(
+    window_size: usize,
+    max_radius: f64,
+    calibration_size: usize,
+    outlier_fraction: f64,
+) -> *mut PySadDetector {
+    box_detector(
+        NetsEngine::new(
+            window_size,
+            opt_max_radius(max_radius),
+            calibration_size,
+            outlier_fraction,
+        ),
+        DetectorSlot::Nets,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_detector_new_mcod(
+    window_size: usize,
+    max_radius: f64,
+    num_neighbors: usize,
+    calibration_size: usize,
+    outlier_fraction: f64,
+) -> *mut PySadDetector {
+    box_detector(
+        McodEngine::new(
+            window_size,
+            opt_max_radius(max_radius),
+            num_neighbors,
+            calibration_size,
+            outlier_fraction,
+        ),
+        DetectorSlot::Mcod,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_detector_new_cpod(
+    window_size: usize,
+    max_radius: f64,
+    calibration_size: usize,
+    outlier_fraction: f64,
+) -> *mut PySadDetector {
+    box_detector(
+        CpodEngine::new(
+            window_size,
+            opt_max_radius(max_radius),
+            calibration_size,
+            outlier_fraction,
+        ),
+        DetectorSlot::Cpod,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_detector_new_kelos(
+    window_size: usize,
+    radius: f64,
+    num_neighbors: usize,
+) -> *mut PySadDetector {
+    box_detector(
+        KelosEngine::new(window_size, radius, num_neighbors),
+        DetectorSlot::Kelos,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_detector_new_stare(
+    window_size: usize,
+    slide_size: usize,
+    num_neighbors: usize,
+    cell_size: f64,
+    skip_threshold: f64,
+) -> *mut PySadDetector {
+    box_detector(
+        StareEngine::new(
+            window_size,
+            slide_size,
+            num_neighbors,
+            cell_size,
+            skip_threshold,
+        ),
+        DetectorSlot::Stare,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_detector_new_anyout(
+    depth: usize,
+    use_density: bool,
+    max_height: usize,
+    decay: f64,
+    snapshot_interval: usize,
+) -> *mut PySadDetector {
+    let opt_depth = if depth == 0 { None } else { Some(depth) };
+    let score_mode = if use_density { "density" } else { "mean" };
+    box_detector(
+        AnyOutEngine::new(opt_depth, score_mode, max_height, decay, snapshot_interval),
+        DetectorSlot::AnyOut,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_detector_new_approx_storm(
+    window_size: usize,
+    max_radius: f64,
+    num_neighbors: usize,
+    sample_fraction: f64,
+    calibration_size: usize,
+    outlier_fraction: f64,
+    seed: u32,
+) -> *mut PySadDetector {
+    box_detector(
+        ApproxStormEngine::new(
+            window_size,
+            opt_max_radius(max_radius),
+            num_neighbors,
+            sample_fraction,
+            calibration_size,
+            outlier_fraction,
+            seed,
+        ),
+        DetectorSlot::ApproxStorm,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_detector_new_d3(
+    window_size: usize,
+    sample_fraction: f64,
+    max_radius: f64,
+    seed: u32,
+) -> *mut PySadDetector {
+    box_detector(
+        D3Engine::new(window_size, sample_fraction, max_radius, seed),
+        DetectorSlot::D3,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_detector_new_online_kmeans(
+    num_clusters: usize,
+    max_centers: usize,
+    seed: u32,
+) -> *mut PySadDetector {
+    box_detector(
+        OnlineKMeansEngine::new(num_clusters, max_centers, seed),
+        DetectorSlot::OnlineKMeans,
     )
 }
 
@@ -2051,5 +2236,59 @@ pub extern "C" fn pysad_metric_get(ptr: *const PySadMetric, out_value: *mut f64)
             set_kernel_error(e);
             -1
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn verify_detector_lifecycle(det: *mut PySadDetector) {
+        assert!(!det.is_null());
+        let data: [f64; 12] = [
+            0.0, 0.1, 0.2, 0.0, -0.1, 0.1, 0.1, -0.2, 0.0, 5.0, 5.0, 5.0,
+        ];
+        let mut partial = 0.0;
+        assert_eq!(
+            pysad_detector_fit_score_partial(det, data.as_ptr(), 3, &mut partial),
+            0
+        );
+        assert!(partial.is_finite());
+
+        let mut out = [0.0f64; 4];
+        assert_eq!(
+            pysad_detector_fit_score_batch(det, data.as_ptr(), 4, 3, out.as_mut_ptr()),
+            0
+        );
+        assert!(out.iter().all(|v| v.is_finite()));
+
+        let mut snap_len = 0usize;
+        let snap = pysad_detector_to_bytes(det, &mut snap_len);
+        assert!(!snap.is_null() && snap_len > 4);
+        let header = unsafe { std::slice::from_raw_parts(snap, 4) };
+        assert_eq!(header, b"PSAD");
+        pysad_free_bytes(snap, snap_len);
+        pysad_detector_free(det);
+    }
+
+    #[test]
+    fn tier1_c_api_detectors_construct_score_and_snapshot() {
+        verify_detector_lifecycle(pysad_detector_new_thresh_leap(32, -1.0, 4, 16, 0.05));
+        verify_detector_lifecycle(pysad_detector_new_nets(32, -1.0, 16, 0.05));
+        verify_detector_lifecycle(pysad_detector_new_mcod(32, -1.0, 4, 16, 0.05));
+        verify_detector_lifecycle(pysad_detector_new_cpod(32, -1.0, 16, 0.05));
+        verify_detector_lifecycle(pysad_detector_new_kelos(32, 0.5, 4));
+        verify_detector_lifecycle(pysad_detector_new_stare(20, 4, 2, 0.5, 0.1));
+        verify_detector_lifecycle(pysad_detector_new_anyout(0, false, 8, 0.001, 100));
+        verify_detector_lifecycle(pysad_detector_new_approx_storm(
+            40, -1.0, 4, 0.1, 16, 0.05, 42,
+        ));
+        verify_detector_lifecycle(pysad_detector_new_d3(32, 0.1, 0.5, 42));
+        verify_detector_lifecycle(pysad_detector_new_online_kmeans(2, 8, 42));
+
+        pysad_clear_error();
+        assert!(pysad_detector_new_online_kmeans(10, 5, 42).is_null());
+        assert!(!pysad_last_error().is_null());
+        pysad_clear_error();
     }
 }

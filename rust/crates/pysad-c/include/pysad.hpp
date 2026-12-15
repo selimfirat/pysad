@@ -174,6 +174,46 @@ public:
         return Detector(detail::check_ptr(::pysad_detector_new_milof(num_neighbors, window_size, num_summaries, seed), "Failed to create MiLOF"));
     }
 
+    static Detector thresh_leap(size_t window_size = 10000, double max_radius = -1.0, size_t num_neighbors = 50, size_t calibration_size = 256, double outlier_fraction = 0.05) {
+        return Detector(detail::check_ptr(::pysad_detector_new_thresh_leap(window_size, max_radius, num_neighbors, calibration_size, outlier_fraction), "Failed to create ThreshLEAP"));
+    }
+
+    static Detector nets(size_t window_size = 10000, double max_radius = -1.0, size_t calibration_size = 256, double outlier_fraction = 0.05) {
+        return Detector(detail::check_ptr(::pysad_detector_new_nets(window_size, max_radius, calibration_size, outlier_fraction), "Failed to create NETS"));
+    }
+
+    static Detector mcod(size_t window_size = 10000, double max_radius = -1.0, size_t num_neighbors = 10, size_t calibration_size = 256, double outlier_fraction = 0.05) {
+        return Detector(detail::check_ptr(::pysad_detector_new_mcod(window_size, max_radius, num_neighbors, calibration_size, outlier_fraction), "Failed to create MCOD"));
+    }
+
+    static Detector cpod(size_t window_size = 10000, double max_radius = -1.0, size_t calibration_size = 256, double outlier_fraction = 0.05) {
+        return Detector(detail::check_ptr(::pysad_detector_new_cpod(window_size, max_radius, calibration_size, outlier_fraction), "Failed to create CPOD"));
+    }
+
+    static Detector kelos(size_t window_size = 1000, double radius = 0.5, size_t num_neighbors = 100) {
+        return Detector(detail::check_ptr(::pysad_detector_new_kelos(window_size, radius, num_neighbors), "Failed to create KELOS"));
+    }
+
+    static Detector stare(size_t window_size = 1000, size_t slide_size = 50, size_t num_neighbors = 10, double cell_size = 0.1, double skip_threshold = 0.1) {
+        return Detector(detail::check_ptr(::pysad_detector_new_stare(window_size, slide_size, num_neighbors, cell_size, skip_threshold), "Failed to create STARE"));
+    }
+
+    static Detector anyout(size_t depth = 0, bool use_density = false, size_t max_height = 8, double decay = 0.001, size_t snapshot_interval = 1000) {
+        return Detector(detail::check_ptr(::pysad_detector_new_anyout(depth, use_density, max_height, decay, snapshot_interval), "Failed to create AnyOut"));
+    }
+
+    static Detector approx_storm(size_t window_size = 10000, double max_radius = -1.0, size_t num_neighbors = 50, double sample_fraction = 0.05, size_t calibration_size = 256, double outlier_fraction = 0.05, uint32_t seed = 0) {
+        return Detector(detail::check_ptr(::pysad_detector_new_approx_storm(window_size, max_radius, num_neighbors, sample_fraction, calibration_size, outlier_fraction, seed), "Failed to create ApproxStorm"));
+    }
+
+    static Detector d3(size_t window_size = 10000, double sample_fraction = 0.05, double max_radius = 0.01, uint32_t seed = 0) {
+        return Detector(detail::check_ptr(::pysad_detector_new_d3(window_size, sample_fraction, max_radius, seed), "Failed to create D3"));
+    }
+
+    static Detector online_kmeans(size_t num_clusters = 10, size_t max_centers = 100, uint32_t seed = 0) {
+        return Detector(detail::check_ptr(::pysad_detector_new_online_kmeans(num_clusters, max_centers, seed), "Failed to create OnlineKMeans"));
+    }
+
     void fit_partial(std::span<const double> x) {
         detail::check_rc(::pysad_detector_fit_partial(handle_.get(), x.data(), x.size()), "fit_partial failed");
     }
@@ -403,6 +443,66 @@ class MiLOF : public Detector {
 public:
     explicit MiLOF(size_t num_neighbors = 10, size_t window_size = 1000, size_t num_summaries = 10, uint32_t seed = 0)
         : Detector(Detector::milof(num_neighbors, window_size, num_summaries, seed)) {}
+};
+
+class ThreshLEAP : public Detector {
+public:
+    explicit ThreshLEAP(size_t window_size = 10000, double max_radius = -1.0, size_t num_neighbors = 50, size_t calibration_size = 256, double outlier_fraction = 0.05)
+        : Detector(Detector::thresh_leap(window_size, max_radius, num_neighbors, calibration_size, outlier_fraction)) {}
+};
+
+class NETS : public Detector {
+public:
+    explicit NETS(size_t window_size = 10000, double max_radius = -1.0, size_t calibration_size = 256, double outlier_fraction = 0.05)
+        : Detector(Detector::nets(window_size, max_radius, calibration_size, outlier_fraction)) {}
+};
+
+class MCOD : public Detector {
+public:
+    explicit MCOD(size_t window_size = 10000, double max_radius = -1.0, size_t num_neighbors = 10, size_t calibration_size = 256, double outlier_fraction = 0.05)
+        : Detector(Detector::mcod(window_size, max_radius, num_neighbors, calibration_size, outlier_fraction)) {}
+};
+
+class CPOD : public Detector {
+public:
+    explicit CPOD(size_t window_size = 10000, double max_radius = -1.0, size_t calibration_size = 256, double outlier_fraction = 0.05)
+        : Detector(Detector::cpod(window_size, max_radius, calibration_size, outlier_fraction)) {}
+};
+
+class KELOS : public Detector {
+public:
+    explicit KELOS(size_t window_size = 1000, double radius = 0.5, size_t num_neighbors = 100)
+        : Detector(Detector::kelos(window_size, radius, num_neighbors)) {}
+};
+
+class STARE : public Detector {
+public:
+    explicit STARE(size_t window_size = 1000, size_t slide_size = 50, size_t num_neighbors = 10, double cell_size = 0.1, double skip_threshold = 0.1)
+        : Detector(Detector::stare(window_size, slide_size, num_neighbors, cell_size, skip_threshold)) {}
+};
+
+class AnyOut : public Detector {
+public:
+    explicit AnyOut(size_t depth = 0, bool use_density = false, size_t max_height = 8, double decay = 0.001, size_t snapshot_interval = 1000)
+        : Detector(Detector::anyout(depth, use_density, max_height, decay, snapshot_interval)) {}
+};
+
+class ApproxStorm : public Detector {
+public:
+    explicit ApproxStorm(size_t window_size = 10000, double max_radius = -1.0, size_t num_neighbors = 50, double sample_fraction = 0.05, size_t calibration_size = 256, double outlier_fraction = 0.05, uint32_t seed = 0)
+        : Detector(Detector::approx_storm(window_size, max_radius, num_neighbors, sample_fraction, calibration_size, outlier_fraction, seed)) {}
+};
+
+class D3 : public Detector {
+public:
+    explicit D3(size_t window_size = 10000, double sample_fraction = 0.05, double max_radius = 0.01, uint32_t seed = 0)
+        : Detector(Detector::d3(window_size, sample_fraction, max_radius, seed)) {}
+};
+
+class OnlineKMeans : public Detector {
+public:
+    explicit OnlineKMeans(size_t num_clusters = 10, size_t max_centers = 100, uint32_t seed = 0)
+        : Detector(Detector::online_kmeans(num_clusters, max_centers, seed)) {}
 };
 
 // Drift Meters, Postprocessors, and Metrics RAII wrappers

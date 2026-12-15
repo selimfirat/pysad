@@ -58,9 +58,20 @@ int main() {
     pysad::ABSAD absad(20, 6, 4, 0.4, 0.99);
     pysad::DILOF dilof(4, 16, 1.5);
     pysad::MiLOF milof(4, 16, 3, 42);
+    pysad::ThreshLEAP thresh_leap(32, -1.0, 4, 16, 0.05);
+    pysad::NETS nets(32, -1.0, 16, 0.05);
+    pysad::MCOD mcod(32, -1.0, 4, 16, 0.05);
+    pysad::CPOD cpod(32, -1.0, 16, 0.05);
+    pysad::KELOS kelos(32, 0.5, 4);
+    pysad::STARE stare(20, 4, 2, 0.5, 0.1);
+    pysad::AnyOut anyout(0, false, 8, 0.001, 100);
+    pysad::ApproxStorm approx_storm(40, -1.0, 4, 0.1, 16, 0.05, 42);
+    pysad::D3 d3(32, 0.1, 0.5, 42);
+    pysad::OnlineKMeans online_kmeans(2, 8, 42);
 
     std::vector<double> pt(4, 0.0);
     double s_loda = 0.0, s_milof = 0.0, s_flux = 0.0;
+    double s_mcod = 0.0, s_anyout = 0.0, s_okm = 0.0;
     for (size_t i = 0; i < 40; ++i) {
         for (size_t j = 0; j < 4; ++j) {
             pt[j] = ((i % 5) * 0.05) + static_cast<double>(j) * 0.01;
@@ -74,10 +85,22 @@ int main() {
         (void)absad.fit_score_partial(pt);
         (void)dilof.fit_score_partial(pt);
         s_milof = milof.fit_score_partial(pt);
+        (void)thresh_leap.fit_score_partial(pt);
+        (void)nets.fit_score_partial(pt);
+        s_mcod = mcod.fit_score_partial(pt);
+        (void)cpod.fit_score_partial(pt);
+        (void)kelos.fit_score_partial(pt);
+        (void)stare.fit_score_partial(pt);
+        s_anyout = anyout.fit_score_partial(pt);
+        (void)approx_storm.fit_score_partial(pt);
+        (void)d3.fit_score_partial(pt);
+        s_okm = online_kmeans.fit_score_partial(pt);
         double uv = (i == 39) ? 25.0 : static_cast<double>(i % 4) * 0.2;
         s_flux = fluxev.fit_score_partial(std::span<const double>(&uv, 1));
     }
-    CHECK(std::isfinite(s_loda) && s_milof > 1.0 && std::isfinite(s_flux), "Typed C++20 subclasses valid");
+    CHECK(std::isfinite(s_loda) && s_milof > 1.0 && std::isfinite(s_flux) &&
+              std::isfinite(s_mcod) && std::isfinite(s_anyout) && std::isfinite(s_okm),
+          "Typed C++20 subclasses valid");
 
     // 4. DriftMeter, Postprocessor, and Metric RAII wrappers
     auto adwin = pysad::DriftMeter::adwin(0.01, 5);

@@ -202,7 +202,9 @@ class MiLOF(IncrementalLOF):
             return score
         return super().fit_score_partial(X, y)
 
-    def fit_score(self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None) -> NDArray[np.float64]:
+    def fit_score(
+        self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None
+    ) -> NDArray[np.float64]:
         if (arr := _kernels.prepare_batch_2d(self._milof_rust_engine, X, y)) is not None:
             arr64 = np.asarray(arr, dtype=np.float64)
             if len(arr64) == 0:

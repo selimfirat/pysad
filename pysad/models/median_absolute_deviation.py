@@ -107,7 +107,9 @@ class MedianAbsoluteDeviation(BaseModel):
             return float(self._rust_engine.fit_score_scalar(val))
         return super().fit_score_partial(X, y)
 
-    def fit_score(self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None) -> NDArray[np.float64]:
+    def fit_score(
+        self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None
+    ) -> NDArray[np.float64]:
         if (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y, expected_cols=1)) is not None:
             if arr.dtype == np.float32:
                 return np.asarray(self._rust_engine.fit_score_batch_f32(arr), dtype=np.float64)

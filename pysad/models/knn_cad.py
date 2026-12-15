@@ -251,7 +251,9 @@ class KNNCAD(BaseModel):
             return s_rs
         return s_py
 
-    def fit_score(self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None) -> NDArray[np.float64]:
+    def fit_score(
+        self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None
+    ) -> NDArray[np.float64]:
         if (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y, expected_cols=1)) is not None:
             return np.asarray(
                 self._rust_engine.fit_score_batch(np.asarray(arr, dtype=np.float64)),

@@ -292,7 +292,9 @@ class xStream(BaseModel):
         # For now, return projected space SHAP values.
         return score, shap_values
 
-    def fit_score(self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None) -> NDArray[np.float64]:
+    def fit_score(
+        self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None
+    ) -> NDArray[np.float64]:
         if (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y)) is not None:
             out = np.asarray(
                 self._rust_engine.fit_score_batch(np.asarray(arr, dtype=np.float64)),

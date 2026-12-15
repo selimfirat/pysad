@@ -5,7 +5,8 @@ from __future__ import annotations
 import argparse
 import statistics
 import time
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 import numpy as np
 
@@ -15,7 +16,6 @@ from pysad.models import (
     ABSAD,
     DAMP,
     DILOF,
-    EXPoSE,
     KNNCAD,
     LODA,
     MIDAS,
@@ -25,6 +25,7 @@ from pysad.models import (
     DenStream,
     DriftAdaptiveDetector,
     ExactStorm,
+    EXPoSE,
     FluxEV,
     HalfSpaceTrees,
     IncrementalLOF,
@@ -68,7 +69,9 @@ def _make_streams(seed: int = 42, d: int = 8) -> dict[str, Any]:
 
     mv_fast = rng.normal(0.0, 1.0, size=(n_fast, d)).astype(np.float64)
     mv_quad = mv_fast[:n_quad].copy()
-    uv_fast = (5.0 + 2.0 * np.sin(2.0 * np.pi * np.arange(n_fast) / 24.0) + 0.1 * rng.normal(size=n_fast)).reshape(-1, 1)
+    uv_fast = (
+        5.0 + 2.0 * np.sin(2.0 * np.pi * np.arange(n_fast) / 24.0) + 0.1 * rng.normal(size=n_fast)
+    ).reshape(-1, 1)
     uv_quad = uv_fast[:n_quad].copy()
     pos_fast = np.abs(mv_fast) + 0.25
     edge_fast = np.column_stack(
@@ -97,7 +100,12 @@ def _make_streams(seed: int = 42, d: int = 8) -> dict[str, Any]:
 
 def _component_specs(d: int = 8, seed: int = 7) -> list[tuple[str, str, Callable[[], Any], str]]:
     return [
-        ("LODA", "detector", lambda: LODA(num_bins=12, num_random_cuts=50, window_size=128, random_state=seed), "mv_fast"),
+        (
+            "LODA",
+            "detector",
+            lambda: LODA(num_bins=12, num_random_cuts=50, window_size=128, random_state=seed),
+            "mv_fast",
+        ),
         (
             "HalfSpaceTrees",
             "detector",
@@ -114,26 +122,52 @@ def _component_specs(d: int = 8, seed: int = 7) -> list[tuple[str, str, Callable
         (
             "RobustRandomCutForest",
             "detector",
-            lambda: RobustRandomCutForest(num_trees=12, shingle_size=1, tree_size=64, time_decay=0.01, random_state=seed),
+            lambda: RobustRandomCutForest(
+                num_trees=12, shingle_size=1, tree_size=64, time_decay=0.01, random_state=seed
+            ),
             "mv_quad",
         ),
         (
             "StreamKMPlusPlus",
             "detector",
-            lambda: StreamKMPlusPlus(num_clusters=5, coreset_size=32, num_iterations=10, random_state=seed),
+            lambda: StreamKMPlusPlus(
+                num_clusters=5, coreset_size=32, num_iterations=10, random_state=seed
+            ),
             "mv_quad",
         ),
         ("ExactStorm", "detector", lambda: ExactStorm(window_size=128, max_radius=2.5), "mv_fast"),
         ("PEWMA", "detector", lambda: PEWMA(alpha=0.95, beta=1.0, training_period=20), "uv_fast"),
-        ("MedianAbsoluteDeviation", "detector", lambda: MedianAbsoluteDeviation(window_size=128), "uv_fast"),
-        ("StandardAbsoluteDeviation", "detector", lambda: StandardAbsoluteDeviation(window_size=128), "uv_fast"),
+        (
+            "MedianAbsoluteDeviation",
+            "detector",
+            lambda: MedianAbsoluteDeviation(window_size=128),
+            "uv_fast",
+        ),
+        (
+            "StandardAbsoluteDeviation",
+            "detector",
+            lambda: StandardAbsoluteDeviation(window_size=128),
+            "uv_fast",
+        ),
         ("KNNCAD", "detector", lambda: KNNCAD(probationary_period=100), "uv_quad"),
-        ("ConformalProbabilityCalibrator", "calibrator", lambda: ConformalProbabilityCalibrator(window_size=256), "cal_fast"),
-        ("DrainLogParser", "parser", lambda: DrainLogParser(depth=4, st=0.4, max_child=100), "logs_fast"),
+        (
+            "ConformalProbabilityCalibrator",
+            "calibrator",
+            lambda: ConformalProbabilityCalibrator(window_size=256),
+            "cal_fast",
+        ),
+        (
+            "DrainLogParser",
+            "parser",
+            lambda: DrainLogParser(depth=4, st=0.4, max_child=100),
+            "logs_fast",
+        ),
         (
             "OneShotSTL",
             "transformer",
-            lambda: OneShotSTL(period=24, lam=1.0, num_init_periods=4, num_iterations=6, shift_window=4),
+            lambda: OneShotSTL(
+                period=24, lam=1.0, num_init_periods=4, num_iterations=6, shift_window=4
+            ),
             "uv_fast",
         ),
         (
@@ -149,48 +183,155 @@ def _component_specs(d: int = 8, seed: int = 7) -> list[tuple[str, str, Callable
             ),
             "mv_fast",
         ),
-        ("xStream", "detector", lambda: xStream(num_components=25, n_chains=25, depth=8, window_size=128, random_state=seed), "mv_fast"),
+        (
+            "xStream",
+            "detector",
+            lambda: xStream(
+                num_components=25, n_chains=25, depth=8, window_size=128, random_state=seed
+            ),
+            "mv_fast",
+        ),
         (
             "OnlineIsolationForest",
             "detector",
-            lambda: OnlineIsolationForest(num_trees=20, max_leaf_samples=8, window_size=128, subsample=0.8, random_state=seed),
+            lambda: OnlineIsolationForest(
+                num_trees=20, max_leaf_samples=8, window_size=128, subsample=0.8, random_state=seed
+            ),
             "mv_fast",
         ),
-        ("DAMP", "detector", lambda: DAMP(window_length=12, history_size=256, probationary_period=48), "uv_fast"),
-        ("SAND", "detector", lambda: SAND(subsequence_length=8, centroid_length=12, num_clusters=6, batch_size=64, random_state=seed), "uv_fast"),
-        ("EXPoSE", "detector", lambda: EXPoSE(num_random_features=128, gamma=0.5, decay=0.05, random_state=seed), "mv_fast"),
+        (
+            "DAMP",
+            "detector",
+            lambda: DAMP(window_length=12, history_size=256, probationary_period=48),
+            "uv_fast",
+        ),
+        (
+            "SAND",
+            "detector",
+            lambda: SAND(
+                subsequence_length=8,
+                centroid_length=12,
+                num_clusters=6,
+                batch_size=64,
+                random_state=seed,
+            ),
+            "uv_fast",
+        ),
+        (
+            "EXPoSE",
+            "detector",
+            lambda: EXPoSE(num_random_features=128, gamma=0.5, decay=0.05, random_state=seed),
+            "mv_fast",
+        ),
         ("StandardScaler", "transformer", lambda: StandardScaler(), "mv_fast"),
         (
             "SDOstream",
             "detector",
-            lambda: SDOstream(num_observers=64, num_neighbors=5, idle_fraction=0.3, time_param=100.0, random_state=seed),
+            lambda: SDOstream(
+                num_observers=64,
+                num_neighbors=5,
+                idle_fraction=0.3,
+                time_param=100.0,
+                random_state=seed,
+            ),
             "mv_fast",
         ),
         (
             "LocalOutlierProbability",
             "detector",
-            lambda: LocalOutlierProbability(initial_X=np.random.RandomState(seed).normal(size=(40, d)), num_neighbors=8),
+            lambda: LocalOutlierProbability(
+                initial_X=np.random.RandomState(seed).normal(size=(40, d)), num_neighbors=8
+            ),
             "mv_quad",
         ),
         ("TEDA", "detector", lambda: TEDA(), "uv_fast"),
         (
             "MStream",
             "detector",
-            lambda: MStream(num_hash_fns=2, num_buckets=128, alpha=0.85, tick_size=20, log_transform=True, random_state=seed),
+            lambda: MStream(
+                num_hash_fns=2,
+                num_buckets=128,
+                alpha=0.85,
+                tick_size=20,
+                log_transform=True,
+                random_state=seed,
+            ),
             "pos_fast",
         ),
-        ("IncrementalLOF", "detector", lambda: IncrementalLOF(num_neighbors=6, window_size=64), "mv_quad"),
-        ("OnlineOneClassSVM", "detector", lambda: OnlineOneClassSVM(nu=0.2, learning_rate=0.05, window_size=64), "mv_quad"),
-        ("MIDAS", "detector", lambda: MIDAS(num_hash_fns=2, num_buckets=128, tick_size=20, random_state=seed), "edge_fast"),
-        ("FluxEV", "detector", lambda: FluxEV(window_size=8, period=24, num_periods=5, drift=2, calibration_size=100), "uv_fast"),
-        ("DenStream", "detector", lambda: DenStream(decaying_factor=0.05, epsilon=2.5, beta=0.5, mu=3.0, init_samples=40, stream_speed=1), "mv_fast"),
-        ("KitNet", "detector", lambda: KitNet(max_size_ae=4, grace_feature_mapping=40, grace_anomaly_detector=120, random_state=seed), "mv_fast"),
-        ("ABSAD", "detector", lambda: ABSAD(window_size=64, num_neighbors=16, num_references=12), "mv_quad"),
-        ("DILOF", "detector", lambda: DILOF(num_neighbors=6, window_size=64, threshold=1.5), "mv_quad"),
-        ("MiLOF", "detector", lambda: MiLOF(num_neighbors=6, window_size=64, num_summaries=8, random_state=seed), "mv_quad"),
-        ("ZScorePostprocessor", "calibrator", lambda: ZScorePostprocessor(window_size=128), "cal_fast"),
+        (
+            "IncrementalLOF",
+            "detector",
+            lambda: IncrementalLOF(num_neighbors=6, window_size=64),
+            "mv_quad",
+        ),
+        (
+            "OnlineOneClassSVM",
+            "detector",
+            lambda: OnlineOneClassSVM(nu=0.2, learning_rate=0.05, window_size=64),
+            "mv_quad",
+        ),
+        (
+            "MIDAS",
+            "detector",
+            lambda: MIDAS(num_hash_fns=2, num_buckets=128, tick_size=20, random_state=seed),
+            "edge_fast",
+        ),
+        (
+            "FluxEV",
+            "detector",
+            lambda: FluxEV(window_size=8, period=24, num_periods=5, drift=2, calibration_size=100),
+            "uv_fast",
+        ),
+        (
+            "DenStream",
+            "detector",
+            lambda: DenStream(
+                decaying_factor=0.05, epsilon=2.5, beta=0.5, mu=3.0, init_samples=40, stream_speed=1
+            ),
+            "mv_fast",
+        ),
+        (
+            "KitNet",
+            "detector",
+            lambda: KitNet(
+                max_size_ae=4,
+                grace_feature_mapping=40,
+                grace_anomaly_detector=120,
+                random_state=seed,
+            ),
+            "mv_fast",
+        ),
+        (
+            "ABSAD",
+            "detector",
+            lambda: ABSAD(window_size=64, num_neighbors=16, num_references=12),
+            "mv_quad",
+        ),
+        (
+            "DILOF",
+            "detector",
+            lambda: DILOF(num_neighbors=6, window_size=64, threshold=1.5),
+            "mv_quad",
+        ),
+        (
+            "MiLOF",
+            "detector",
+            lambda: MiLOF(num_neighbors=6, window_size=64, num_summaries=8, random_state=seed),
+            "mv_quad",
+        ),
+        (
+            "ZScorePostprocessor",
+            "calibrator",
+            lambda: ZScorePostprocessor(window_size=128),
+            "cal_fast",
+        ),
         ("ADWINMeter", "meter", lambda: ADWINMeter(delta=0.002, max_buckets=5), "cal_fast"),
-        ("PageHinkleyMeter", "meter", lambda: PageHinkleyMeter(delta=0.05, threshold=25.0, min_instances=20), "cal_fast"),
+        (
+            "PageHinkleyMeter",
+            "meter",
+            lambda: PageHinkleyMeter(delta=0.05, threshold=25.0, min_instances=20),
+            "cal_fast",
+        ),
     ]
 
 
@@ -232,7 +373,9 @@ def _run_batch(factory: Callable[[], Any], kind: str, data: Any) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Benchmark all 26 PySAD Rust engines vs Python fallback.")
+    parser = argparse.ArgumentParser(
+        description="Benchmark all 26 PySAD Rust engines vs Python fallback."
+    )
     parser.add_argument("--repeats", type=int, default=3, help="Timed repeats after warmup.")
     parser.add_argument("--dims", type=int, default=8, help="Multivariate feature dimensionality.")
     args = parser.parse_args()
@@ -295,7 +438,9 @@ def main() -> None:
             "Pipeline[OneShotSTL|DAMP|Conformal]",
             lambda: StreamPipeline(
                 preprocessors=[
-                    OneShotSTL(period=24, lam=1.0, num_init_periods=4, num_iterations=6, shift_window=4)
+                    OneShotSTL(
+                        period=24, lam=1.0, num_init_periods=4, num_iterations=6, shift_window=4
+                    )
                 ],
                 model=DAMP(window_length=12, history_size=256, probationary_period=48),
                 postprocessors=[ConformalProbabilityCalibrator(window_size=256)],
@@ -307,10 +452,14 @@ def main() -> None:
     for label, p_factory, p_data in pipelines:
         n = len(p_data)
         with use_backend("python"):
-            tp_py = _bench(lambda: _run_partial(p_factory, "detector", p_data), repeats=args.repeats)
+            tp_py = _bench(
+                lambda: _run_partial(p_factory, "detector", p_data), repeats=args.repeats
+            )
             tb_py = _bench(lambda: _run_batch(p_factory, "detector", p_data), repeats=args.repeats)
         with use_backend("rust"):
-            tp_rs = _bench(lambda: _run_partial(p_factory, "detector", p_data), repeats=args.repeats)
+            tp_rs = _bench(
+                lambda: _run_partial(p_factory, "detector", p_data), repeats=args.repeats
+            )
             tb_rs = _bench(lambda: _run_batch(p_factory, "detector", p_data), repeats=args.repeats)
         print(
             f"{label:<46} | part {tp_py / tp_rs:>6.2f}x ({n / tp_rs:>9.0f}/s) | "
@@ -348,7 +497,9 @@ def main() -> None:
             models=[
                 LODA(num_bins=12, num_random_cuts=50, window_size=128, random_state=7),
                 xStream(num_components=25, n_chains=25, depth=8, window_size=128, random_state=7),
-                RobustRandomCutForest(num_trees=12, shingle_size=1, tree_size=64, time_decay=0.01, random_state=7),
+                RobustRandomCutForest(
+                    num_trees=12, shingle_size=1, tree_size=64, time_decay=0.01, random_state=7
+                ),
             ]
         )
 
@@ -372,25 +523,49 @@ def main() -> None:
         )
         ens_f32 = ens_data.astype(np.float32)
         tf32_loda = _bench(
-            lambda: LODA(num_bins=12, num_random_cuts=50, window_size=128, random_state=7).fit_score(ens_f32),
+            lambda: LODA(
+                num_bins=12, num_random_cuts=50, window_size=128, random_state=7
+            ).fit_score(ens_f32),
             repeats=args.repeats,
         )
         tf32_ss = _bench(lambda: StandardScaler().fit_transform(ens_f32), repeats=args.repeats)
 
-    print(f"{'ModelEnsemble[LODA & xStream & RRCF]':<46} | batch {te_py / te_rs:>6.2f}x ({n_ens / te_rs:>9.0f}/s)")
-    print(f"{'DriftAdaptiveDetector[ExactStorm]':<46} | batch {td_py / td_rs:>6.2f}x ({n_ens / td_rs:>9.0f}/s)")
-    print(f"{'float32 throughput (LODA / StandardScaler)':<46} | {n_ens / tf32_loda:>8.0f}/s | {n_ens / tf32_ss:>9.0f}/s")
+    print(
+        f"{'ModelEnsemble[LODA & xStream & RRCF]':<46} | batch {te_py / te_rs:>6.2f}x ({n_ens / te_rs:>9.0f}/s)"
+    )
+    print(
+        f"{'DriftAdaptiveDetector[ExactStorm]':<46} | batch {td_py / td_rs:>6.2f}x ({n_ens / td_rs:>9.0f}/s)"
+    )
+    print(
+        f"{'float32 throughput (LODA / StandardScaler)':<46} | {n_ens / tf32_loda:>8.0f}/s | {n_ens / tf32_ss:>9.0f}/s"
+    )
 
     y_bin = np.array([0, 1] * (len(ens_data) // 2), dtype=np.int64)
     y_sc = streams["cal_fast"][: len(y_bin)]
     with use_backend("python"):
-        tm1_py = _bench(lambda: TimeDecayedAUROCMetric(0.99).update_batch(y_bin, y_sc).get(), repeats=args.repeats)
-        tm2_py = _bench(lambda: WindowedMetric(AUROCMetric, window_size=100).update_batch(y_bin, y_sc).get(), repeats=args.repeats)
+        tm1_py = _bench(
+            lambda: TimeDecayedAUROCMetric(0.99).update_batch(y_bin, y_sc).get(),
+            repeats=args.repeats,
+        )
+        tm2_py = _bench(
+            lambda: WindowedMetric(AUROCMetric, window_size=100).update_batch(y_bin, y_sc).get(),
+            repeats=args.repeats,
+        )
     with use_backend("rust"):
-        tm1_rs = _bench(lambda: TimeDecayedAUROCMetric(0.99).update_batch(y_bin, y_sc).get(), repeats=args.repeats)
-        tm2_rs = _bench(lambda: WindowedMetric(AUROCMetric, window_size=100).update_batch(y_bin, y_sc).get(), repeats=args.repeats)
-    print(f"{'TimeDecayedAUROCMetric':<46} | batch {tm1_py / tm1_rs:>6.2f}x ({len(y_bin) / tm1_rs:>9.0f}/s)")
-    print(f"{'WindowedMetric[AUROCMetric]':<46} | batch {tm2_py / tm2_rs:>6.2f}x ({len(y_bin) / tm2_rs:>9.0f}/s)")
+        tm1_rs = _bench(
+            lambda: TimeDecayedAUROCMetric(0.99).update_batch(y_bin, y_sc).get(),
+            repeats=args.repeats,
+        )
+        tm2_rs = _bench(
+            lambda: WindowedMetric(AUROCMetric, window_size=100).update_batch(y_bin, y_sc).get(),
+            repeats=args.repeats,
+        )
+    print(
+        f"{'TimeDecayedAUROCMetric':<46} | batch {tm1_py / tm1_rs:>6.2f}x ({len(y_bin) / tm1_rs:>9.0f}/s)"
+    )
+    print(
+        f"{'WindowedMetric[AUROCMetric]':<46} | batch {tm2_py / tm2_rs:>6.2f}x ({len(y_bin) / tm2_rs:>9.0f}/s)"
+    )
 
     print(
         f"\nMedian partial speedup: {statistics.median(partial_speedups):.2f}x | "

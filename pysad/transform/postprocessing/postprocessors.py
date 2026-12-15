@@ -109,7 +109,9 @@ class AveragePostprocessor(_MeterPostprocessor):
 
     def transform_partial(self, score: float | None = None) -> float:
         if self._rust_engine is not None:
-            out_rs = float(self._rust_engine.transform_partial(None if score is None else float(score)))
+            out_rs = float(
+                self._rust_engine.transform_partial(None if score is None else float(score))
+            )
             if not _kernels.is_verify_mode():
                 return out_rs
             out_py = float(super().transform_partial(score))
@@ -242,7 +244,9 @@ class MaxPostprocessor(_MeterPostprocessor):
 
     def transform_partial(self, score: float | None = None) -> float:
         if self._rust_engine is not None:
-            out_rs = float(self._rust_engine.transform_partial(None if score is None else float(score)))
+            out_rs = float(
+                self._rust_engine.transform_partial(None if score is None else float(score))
+            )
             if not _kernels.is_verify_mode():
                 return out_rs
             out_py = float(super().transform_partial(score))

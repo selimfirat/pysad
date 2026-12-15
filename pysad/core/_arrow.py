@@ -70,7 +70,9 @@ def maybe_arrow_to_numpy(X: Any) -> Any:
         try:
             arr = pa.array(X)
             if pa.types.is_fixed_size_list(arr.type) and pa.types.is_float64(arr.type.value_type):
-                return arr.values.to_numpy(zero_copy_only=True).reshape(len(arr), arr.type.list_size)
+                return arr.values.to_numpy(zero_copy_only=True).reshape(
+                    len(arr), arr.type.list_size
+                )
             return arr.to_numpy(zero_copy_only=False)
         except Exception:
             pass
@@ -115,7 +117,9 @@ def maybe_arrow_to_numpy(X: Any) -> Any:
                         buf_ptr = child_array.buffers[1]
                         ctype_arr = (ctypes.c_double * (total + child_off)).from_address(buf_ptr)
                         view = np.ctypeslib.as_array(ctype_arr)[child_off : child_off + total]
-                        return np.array(view.reshape(int(array.length), width), dtype=np.float64, copy=True)
+                        return np.array(
+                            view.reshape(int(array.length), width), dtype=np.float64, copy=True
+                        )
             finally:
                 if schema.release:
                     schema.release(schema_ptr)

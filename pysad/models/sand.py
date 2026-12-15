@@ -290,7 +290,9 @@ class SAND(BaseModel):
 
     def fit_score(self, X: NDArray[Any], y: NDArray[Any] | None = None) -> NDArray[Any]:
         x_in = X[:, None] if isinstance(X, np.ndarray) and X.ndim == 1 else X
-        if (arr := _kernels.prepare_batch_2d(self._rust_engine, x_in, y, expected_cols=1)) is not None:
+        if (
+            arr := _kernels.prepare_batch_2d(self._rust_engine, x_in, y, expected_cols=1)
+        ) is not None:
             if not self._rng_synced:
                 self._rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(None))
                 self._rng_synced = True

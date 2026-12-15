@@ -63,9 +63,7 @@ class TEDA(BaseModel):
         self._py_mean: NDArray[np.float64] | float = 0.0
         self._py_variance = 0.0
         self._rust_engine = (
-            _kernels.TedaEngine()
-            if _kernels.should_use_rust(None, _kernels.TedaEngine)
-            else None
+            _kernels.TedaEngine() if _kernels.should_use_rust(None, _kernels.TedaEngine) else None
         )
 
     @property
@@ -151,7 +149,9 @@ class TEDA(BaseModel):
             if isinstance(X, np.ndarray) and X.size == 1 and X.dtype.kind in "fiu":
                 s_rs = float(self._rust_engine.score_scalar(float(X.item())))
             else:
-                s_rs = float(self._rust_engine.score_partial(np.asarray(X, dtype=np.float64).ravel()))
+                s_rs = float(
+                    self._rust_engine.score_partial(np.asarray(X, dtype=np.float64).ravel())
+                )
             if not _kernels.is_verify_mode():
                 return s_rs
         else:
@@ -171,10 +171,14 @@ class TEDA(BaseModel):
         if self._rust_engine is not None and not _kernels.is_verify_mode():
             if isinstance(X, np.ndarray) and X.size == 1 and X.dtype.kind in "fiu":
                 return float(self._rust_engine.fit_score_scalar(float(X.item())))
-            return float(self._rust_engine.fit_score_partial(np.asarray(X, dtype=np.float64).ravel()))
+            return float(
+                self._rust_engine.fit_score_partial(np.asarray(X, dtype=np.float64).ravel())
+            )
         return super().fit_score_partial(X, y)
 
-    def fit_score(self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None) -> NDArray[np.float64]:
+    def fit_score(
+        self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None
+    ) -> NDArray[np.float64]:
         if (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y)) is not None:
             if arr.dtype == np.float32:
                 out = np.asarray(self._rust_engine.fit_score_batch_f32(arr), dtype=np.float64)

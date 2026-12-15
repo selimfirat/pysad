@@ -230,7 +230,9 @@ class IncrementalLOF(BaseModel):
             return s
         return super().fit_score_partial(X, y)
 
-    def fit_score(self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None) -> NDArray[np.float64]:
+    def fit_score(
+        self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None
+    ) -> NDArray[np.float64]:
         engine = self._rust_engine if type(self) is IncrementalLOF else None
         if (arr := _kernels.prepare_batch_2d(engine, X, y)) is not None:
             n_new = len(arr)

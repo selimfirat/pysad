@@ -18,7 +18,6 @@ from pysad.models import (
     ABSAD,
     DAMP,
     DILOF,
-    EXPoSE,
     KNNCAD,
     LODA,
     MIDAS,
@@ -28,6 +27,7 @@ from pysad.models import (
     DenStream,
     DriftAdaptiveDetector,
     ExactStorm,
+    EXPoSE,
     FluxEV,
     HalfSpaceTrees,
     IncrementalLOF,
@@ -48,11 +48,19 @@ from pysad.models import (
     xStream,
 )
 from pysad.statistics import ADWINMeter, DDMMeter, EDDMMeter, PageHinkleyMeter
-from pysad.transform.ensemble import AverageScoreEnsembler, MaximumScoreEnsembler, MedianScoreEnsembler
-from pysad.transform.postprocessing import AveragePostprocessor, MaxPostprocessor, ZScorePostprocessor
+from pysad.transform.ensemble import (
+    AverageScoreEnsembler,
+    MaximumScoreEnsembler,
+    MedianScoreEnsembler,
+)
+from pysad.transform.postprocessing import (
+    AveragePostprocessor,
+    MaxPostprocessor,
+    ZScorePostprocessor,
+)
 from pysad.transform.preprocessing import DrainLogParser, OneShotSTL, StandardScaler
 from pysad.transform.probability_calibration import ConformalProbabilityCalibrator
-from pysad.utils import fix_seed, run_multi_stream_fit_score
+from pysad.utils import run_multi_stream_fit_score
 
 # ---------------------------------------------------------------------------
 # Helpers & Stream Fixtures
@@ -128,9 +136,13 @@ def _make_component(name: str, seed: int = 7, init_x: np.ndarray | None = None):
             random_state=seed,
         )
     if name == "RobustRandomCutForest":
-        return RobustRandomCutForest(num_trees=8, shingle_size=1, tree_size=32, time_decay=0.01, random_state=seed)
+        return RobustRandomCutForest(
+            num_trees=8, shingle_size=1, tree_size=32, time_decay=0.01, random_state=seed
+        )
     if name == "StreamKMPlusPlus":
-        return StreamKMPlusPlus(num_clusters=3, coreset_size=16, num_iterations=5, random_state=seed)
+        return StreamKMPlusPlus(
+            num_clusters=3, coreset_size=16, num_iterations=5, random_state=seed
+        )
     if name == "ExactStorm":
         return ExactStorm(window_size=30, max_radius=1.5)
     if name == "PEWMA":
@@ -165,19 +177,36 @@ def _make_component(name: str, seed: int = 7, init_x: np.ndarray | None = None):
     if name == "DAMP":
         return DAMP(window_length=6, history_size=80, probationary_period=24)
     if name == "SAND":
-        return SAND(subsequence_length=4, centroid_length=8, num_clusters=4, batch_size=24, random_state=seed)
+        return SAND(
+            subsequence_length=4,
+            centroid_length=8,
+            num_clusters=4,
+            batch_size=24,
+            random_state=seed,
+        )
     if name == "EXPoSE":
         return EXPoSE(num_random_features=64, gamma=0.5, decay=0.05, random_state=seed)
     if name == "StandardScaler":
         return StandardScaler()
     if name == "SDOstream":
-        return SDOstream(num_observers=30, num_neighbors=4, idle_fraction=0.3, time_param=50.0, random_state=seed)
+        return SDOstream(
+            num_observers=30, num_neighbors=4, idle_fraction=0.3, time_param=50.0, random_state=seed
+        )
     if name == "LocalOutlierProbability":
-        return LocalOutlierProbability(initial_X=init_x if init_x is not None else _mv_stream()[:25], num_neighbors=5)
+        return LocalOutlierProbability(
+            initial_X=init_x if init_x is not None else _mv_stream()[:25], num_neighbors=5
+        )
     if name == "TEDA":
         return TEDA()
     if name == "MStream":
-        return MStream(num_hash_fns=2, num_buckets=32, alpha=0.85, tick_size=10, log_transform=True, random_state=seed)
+        return MStream(
+            num_hash_fns=2,
+            num_buckets=32,
+            alpha=0.85,
+            tick_size=10,
+            log_transform=True,
+            random_state=seed,
+        )
     if name == "IncrementalLOF":
         return IncrementalLOF(num_neighbors=4, window_size=40)
     if name == "OnlineOneClassSVM":
@@ -235,7 +264,9 @@ def test_exact_detector_parity_rust_vs_python(name: str, kind: str, atol: float)
         m_rs = _make_component(name, seed=11, init_x=init_x)
         s_rs = m_rs.fit_score(X)
         m_rs_partial = _make_component(name, seed=11, init_x=init_x)
-        s_rs_partial = np.array([m_rs_partial.fit_score_partial(row) for row in X], dtype=np.float64)
+        s_rs_partial = np.array(
+            [m_rs_partial.fit_score_partial(row) for row in X], dtype=np.float64
+        )
 
     np.testing.assert_allclose(s_rs, s_py, rtol=1e-10, atol=atol)
     np.testing.assert_allclose(s_rs, s_rs_partial, rtol=1e-12, atol=1e-12)
@@ -317,12 +348,30 @@ def test_stochastic_auroc_bootstrap_ci_parity(name: str, kind: str) -> None:
 
     mean_py = float(np.mean(aucs_py))
     mean_rs = float(np.mean(aucs_rs))
-    assert abs(mean_rs - mean_py) <= 0.08, f"{name}: rust AUROC {mean_rs:.3f} vs python {mean_py:.3f}"
+    assert abs(mean_rs - mean_py) <= 0.08, (
+        f"{name}: rust AUROC {mean_rs:.3f} vs python {mean_py:.3f}"
+    )
 
 
-@pytest.mark.parametrize("name", [n for n in ALL_26_NAMES if n not in ("StandardScaler", "OneShotSTL", "ConformalProbabilityCalibrator", "DrainLogParser")])
+@pytest.mark.parametrize(
+    "name",
+    [
+        n
+        for n in ALL_26_NAMES
+        if n
+        not in ("StandardScaler", "OneShotSTL", "ConformalProbabilityCalibrator", "DrainLogParser")
+    ],
+)
 def test_score_partial_immutability_across_all_detectors(name: str) -> None:
-    if name in ("PEWMA", "MedianAbsoluteDeviation", "StandardAbsoluteDeviation", "KNNCAD", "DAMP", "SAND", "TEDA"):
+    if name in (
+        "PEWMA",
+        "MedianAbsoluteDeviation",
+        "StandardAbsoluteDeviation",
+        "KNNCAD",
+        "DAMP",
+        "SAND",
+        "TEDA",
+    ):
         X = _uv_stream(n=80)
     elif name == "MStream":
         X = _pos_mv_stream(n=80)
@@ -359,7 +408,16 @@ def test_pickle_and_deepcopy_all_26_components(name: str) -> None:
             assert restored.transform_partial(line) == comp.transform_partial(line)
             assert copied.transform_partial(line) == comp.transform_partial(line)
             return
-        if name in ("PEWMA", "MedianAbsoluteDeviation", "StandardAbsoluteDeviation", "KNNCAD", "OneShotSTL", "DAMP", "SAND", "TEDA"):
+        if name in (
+            "PEWMA",
+            "MedianAbsoluteDeviation",
+            "StandardAbsoluteDeviation",
+            "KNNCAD",
+            "OneShotSTL",
+            "DAMP",
+            "SAND",
+            "TEDA",
+        ):
             X = _uv_stream(n=70)
             probe = X[-1]
         elif name == "ConformalProbabilityCalibrator":
@@ -385,8 +443,12 @@ def test_pickle_and_deepcopy_all_26_components(name: str) -> None:
             comp.fit(X[:60])
             restored = pickle.loads(pickle.dumps(comp))
             copied = copy.deepcopy(comp)
-            np.testing.assert_allclose(restored.transform_partial(probe), comp.transform_partial(probe))
-            np.testing.assert_allclose(copied.transform_partial(probe), comp.transform_partial(probe))
+            np.testing.assert_allclose(
+                restored.transform_partial(probe), comp.transform_partial(probe)
+            )
+            np.testing.assert_allclose(
+                copied.transform_partial(probe), comp.transform_partial(probe)
+            )
             return
 
         for row in X[:40]:
@@ -400,8 +462,14 @@ def test_pickle_and_deepcopy_all_26_components(name: str) -> None:
 @pytest.mark.parametrize(
     ("cls_name", "factory"),
     [
-        ("LodaEngine", lambda: _kernels.LodaEngine(num_bins=6, num_random_cuts=8, window_size=20, seed=1)),
-        ("HalfSpaceTreesEngine", lambda: _kernels.HalfSpaceTreesEngine(np.zeros(3), np.ones(3), 5, 4, 10, 1)),
+        (
+            "LodaEngine",
+            lambda: _kernels.LodaEngine(num_bins=6, num_random_cuts=8, window_size=20, seed=1),
+        ),
+        (
+            "HalfSpaceTreesEngine",
+            lambda: _kernels.HalfSpaceTreesEngine(np.zeros(3), np.ones(3), 5, 4, 10, 1),
+        ),
         ("RrcfEngine", lambda: _kernels.RrcfEngine(4, 1, 16, 0.0, 1)),
         ("StreamKmPlusPlusEngine", lambda: _kernels.StreamKmPlusPlusEngine(2, 10, 5, 1000, 1)),
         ("ExactStormEngine", lambda: _kernels.ExactStormEngine(20, 1.0)),
@@ -411,7 +479,10 @@ def test_pickle_and_deepcopy_all_26_components(name: str) -> None:
         ("KnnCadEngine", lambda: _kernels.KnnCadEngine(48)),
         ("RsHashEngine", lambda: _kernels.RsHashEngine(np.zeros(3), np.ones(3), 0.02, 8, 2, 64, 1)),
         ("XStreamEngine", lambda: _kernels.XStreamEngine(8, 8, 4, 20, 1)),
-        ("OnlineIsolationForestEngine", lambda: _kernels.OnlineIsolationForestEngine(6, 4, 24, "adaptive", 1.0, 2, 1)),
+        (
+            "OnlineIsolationForestEngine",
+            lambda: _kernels.OnlineIsolationForestEngine(6, 4, 24, "adaptive", 1.0, 2, 1),
+        ),
         ("DampEngine", lambda: _kernels.DampEngine(4, 40, 12)),
         ("SandEngine", lambda: _kernels.SandEngine(4, 8, 3, 20, 0.5, None, 1)),
         ("ExposeEngine", lambda: _kernels.ExposeEngine(16, 1.0, None, 1)),
@@ -441,7 +512,15 @@ def test_snapshot_roundtrip_and_corruption_rejection_all_26(cls_name: str, facto
             eng.fit_transform_partial(float(v))
     elif cls_name == "StandardScalerEngine":
         eng.fit_transform_batch(np.arange(30, dtype=np.float64).reshape(10, 3))
-    elif cls_name in ("PewmaEngine", "MadEngine", "SadEngine", "KnnCadEngine", "DampEngine", "SandEngine", "TedaEngine"):
+    elif cls_name in (
+        "PewmaEngine",
+        "MadEngine",
+        "SadEngine",
+        "KnnCadEngine",
+        "DampEngine",
+        "SandEngine",
+        "TedaEngine",
+    ):
         for v in np.linspace(0.0, 3.0, 20):
             eng.fit_partial(np.array([v], dtype=np.float64))
     elif cls_name == "MidasEngine":
@@ -539,9 +618,13 @@ def test_stream_pipeline_fusion_exact_parity() -> None:
             p_partial = build_pipe()
             assert p_fused._fused_engines() is not None
             fit_fused = p_fused.fit_score(X[:80])
-            fit_partial = np.array([p_partial.fit_score_partial(row) for row in X[:80]], dtype=np.float64)
+            fit_partial = np.array(
+                [p_partial.fit_score_partial(row) for row in X[:80]], dtype=np.float64
+            )
             sc_fused = p_fused.score(X[80:])
-            sc_partial = np.array([p_partial.score_partial(row) for row in X[80:]], dtype=np.float64)
+            sc_partial = np.array(
+                [p_partial.score_partial(row) for row in X[80:]], dtype=np.float64
+            )
         np.testing.assert_allclose(fit_fused, fit_partial, rtol=1e-12, atol=1e-12)
         np.testing.assert_allclose(sc_fused, sc_partial, rtol=1e-12, atol=1e-12)
 
@@ -596,7 +679,16 @@ def test_arrow_c_data_interface_and_strided_inputs() -> None:
             parent_children = (ctypes.c_void_p * 1)(child_arr_ptr)
             parent_arr.children = parent_children
 
-            self._keepalive = (schema, child_schema, child_ptrs, child_arr, c_bufs, parent_arr, p_bufs, parent_children)
+            self._keepalive = (
+                schema,
+                child_schema,
+                child_ptrs,
+                child_arr,
+                c_bufs,
+                parent_arr,
+                p_bufs,
+                parent_children,
+            )
             new_cap = ctypes.pythonapi.PyCapsule_New
             new_cap.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_void_p]
             new_cap.restype = ctypes.py_object
@@ -630,7 +722,9 @@ def test_arrow_c_data_interface_and_strided_inputs() -> None:
     fortran = np.asfortranarray(strided)
     assert not fortran.flags["C_CONTIGUOUS"]
     with use_backend("rust"):
-        s_contig = ExactStorm(window_size=15, max_radius=2.0).fit_score(np.ascontiguousarray(strided))
+        s_contig = ExactStorm(window_size=15, max_radius=2.0).fit_score(
+            np.ascontiguousarray(strided)
+        )
         s_strided = ExactStorm(window_size=15, max_radius=2.0).fit_score(strided)
         s_fortran = ExactStorm(window_size=15, max_radius=2.0).fit_score(fortran)
     np.testing.assert_array_equal(s_strided, s_contig)
@@ -664,8 +758,16 @@ def test_drift_meters_parity_snapshot_and_pickle() -> None:
 
     specs = [
         ("adwin", lambda: ADWINMeter(delta=0.05, max_buckets=5), cont_stream),
-        ("ddm", lambda: DDMMeter(warning_level=2.0, drift_level=3.0, min_num_items=20), binary_stream),
-        ("eddm", lambda: EDDMMeter(warning_threshold=0.95, drift_threshold=0.9, min_num_errors=10), binary_stream),
+        (
+            "ddm",
+            lambda: DDMMeter(warning_level=2.0, drift_level=3.0, min_num_items=20),
+            binary_stream,
+        ),
+        (
+            "eddm",
+            lambda: EDDMMeter(warning_threshold=0.95, drift_threshold=0.9, min_num_errors=10),
+            binary_stream,
+        ),
         ("ph", lambda: PageHinkleyMeter(delta=0.05, threshold=20.0, min_instances=20), ph_stream),
     ]
 
@@ -723,8 +825,12 @@ def test_postprocessors_and_zscore_fused_pipeline_parity() -> None:
                 restored = pickle.loads(pickle.dumps(p_rs))
                 copied = copy.deepcopy(p_rs)
                 probe = 3.5
-                assert restored.transform_partial(probe) == pytest.approx(p_rs.transform_partial(probe), rel=1e-12, abs=1e-12)
-                assert copied.transform_partial(probe) == pytest.approx(p_rs.transform_partial(probe), rel=1e-12, abs=1e-12)
+                assert restored.transform_partial(probe) == pytest.approx(
+                    p_rs.transform_partial(probe), rel=1e-12, abs=1e-12
+                )
+                assert copied.transform_partial(probe) == pytest.approx(
+                    p_rs.transform_partial(probe), rel=1e-12, abs=1e-12
+                )
             np.testing.assert_allclose(out_rs, out_py, rtol=1e-11, atol=1e-11)
 
     X = _mv_stream(seed=23, n=120, d=4)
@@ -755,6 +861,7 @@ def test_model_ensemble_fused_parity() -> None:
         MedianScoreEnsembler(),
     ]
     for ens in ensemblers:
+
         def make_ens(e=ens):
             return ModelEnsemble(
                 models=[
@@ -789,6 +896,7 @@ def test_drift_adaptive_detector_fused_parity() -> None:
     X_shifted = np.vstack([rng.normal(0.0, 0.3, size=(50, 4)), rng.normal(8.0, 0.3, size=(70, 4))])
 
     for thresh, X in ((500.0, X_stationary), (12.0, X_shifted)):
+
         def make_dad(t=thresh):
             return DriftAdaptiveDetector(
                 model_factory=lambda: ExactStorm(window_size=25, max_radius=1.5),
@@ -805,7 +913,9 @@ def test_drift_adaptive_detector_fused_parity() -> None:
         np.testing.assert_allclose(out_rs, out_py, rtol=1e-10, atol=1e-10)
         assert d_rs.num_resets_ == d_py.num_resets_
         assert d_rs.drift_detected_ == d_py.drift_detected_
-        assert d_rs.drift_meter_.get() == pytest.approx(d_py.drift_meter_.get(), rel=1e-10, abs=1e-10)
+        assert d_rs.drift_meter_.get() == pytest.approx(
+            d_py.drift_meter_.get(), rel=1e-10, abs=1e-10
+        )
 
 
 def test_float32_fastpath_parity_and_stream_chunks() -> None:
@@ -816,7 +926,14 @@ def test_float32_fastpath_parity_and_stream_chunks() -> None:
 
     mv_factories = [
         lambda: LODA(num_bins=8, num_random_cuts=20, window_size=32, random_state=53),
-        lambda: HalfSpaceTrees(feature_mins=np.full(4, -5.0), feature_maxes=np.full(4, 10.0), window_size=24, num_trees=10, max_depth=5, random_state=53),
+        lambda: HalfSpaceTrees(
+            feature_mins=np.full(4, -5.0),
+            feature_maxes=np.full(4, 10.0),
+            window_size=24,
+            num_trees=10,
+            max_depth=5,
+            random_state=53,
+        ),
         lambda: ExactStorm(window_size=30, max_radius=2.0),
         lambda: EXPoSE(num_random_features=64, gamma=0.5, decay=0.05, random_state=53),
     ]
@@ -846,7 +963,9 @@ def test_float32_fastpath_parity_and_stream_chunks() -> None:
         # BaseModel.fit_score_stream across chunked arrays
         chunks = [X_mv[:30], X_mv[30:75], X_mv[75:]]
         s_full = ExactStorm(window_size=30, max_radius=2.0).fit_score(X_mv)
-        s_stream = np.concatenate(list(ExactStorm(window_size=30, max_radius=2.0).fit_score_stream(chunks)))
+        s_stream = np.concatenate(
+            list(ExactStorm(window_size=30, max_radius=2.0).fit_score_stream(chunks))
+        )
         np.testing.assert_allclose(s_stream, s_full, rtol=1e-12, atol=1e-12)
 
 
@@ -855,9 +974,28 @@ def test_next_wave_6_models_and_metrics_parity() -> None:
     X_mv = _mv_stream(seed=61, n=90, d=4)
 
     factories = [
-        ("FluxEV", lambda: FluxEV(window_size=4, period=12, num_periods=3, drift=1, calibration_size=20), X_uv, 1e-8),
-        ("DenStream", lambda: DenStream(decaying_factor=0.05, epsilon=1.5, beta=0.5, mu=3.0, init_samples=20, stream_speed=1), X_mv, 1e-9),
-        ("KitNet", lambda: KitNet(max_size_ae=2, grace_feature_mapping=20, grace_anomaly_detector=30, random_state=61), X_mv, 1e-9),
+        (
+            "FluxEV",
+            lambda: FluxEV(window_size=4, period=12, num_periods=3, drift=1, calibration_size=20),
+            X_uv,
+            1e-8,
+        ),
+        (
+            "DenStream",
+            lambda: DenStream(
+                decaying_factor=0.05, epsilon=1.5, beta=0.5, mu=3.0, init_samples=20, stream_speed=1
+            ),
+            X_mv,
+            1e-9,
+        ),
+        (
+            "KitNet",
+            lambda: KitNet(
+                max_size_ae=2, grace_feature_mapping=20, grace_anomaly_detector=30, random_state=61
+            ),
+            X_mv,
+            1e-9,
+        ),
         ("ABSAD", lambda: ABSAD(window_size=30, num_neighbors=10, num_references=8), X_mv, 1e-6),
         ("DILOF", lambda: DILOF(num_neighbors=5, window_size=24, threshold=1.5), X_mv, 1e-9),
     ]
@@ -877,8 +1015,12 @@ def test_next_wave_6_models_and_metrics_parity() -> None:
                 np.testing.assert_allclose(exp_rs, exp_py, rtol=1e-8, atol=1e-8)
             restored = pickle.loads(pickle.dumps(m_rs))
             copied = copy.deepcopy(m_rs)
-            assert restored.score_partial(X[-1]) == pytest.approx(m_rs.score_partial(X[-1]), rel=1e-10, abs=1e-10)
-            assert copied.score_partial(X[-1]) == pytest.approx(m_rs.score_partial(X[-1]), rel=1e-10, abs=1e-10)
+            assert restored.score_partial(X[-1]) == pytest.approx(
+                m_rs.score_partial(X[-1]), rel=1e-10, abs=1e-10
+            )
+            assert copied.score_partial(X[-1]) == pytest.approx(
+                m_rs.score_partial(X[-1]), rel=1e-10, abs=1e-10
+            )
             raw = m_rs._rust_engine.to_bytes()
             with pytest.raises(ValueError):
                 type(m_rs._rust_engine).from_bytes(raw[:-1] + bytes([raw[-1] ^ 0xFF]))
@@ -904,8 +1046,12 @@ def test_next_wave_6_models_and_metrics_parity() -> None:
         np.testing.assert_allclose(s_batch, s_part, rtol=1e-12, atol=1e-12)
         restored = pickle.loads(pickle.dumps(m_batch))
         copied = copy.deepcopy(m_batch)
-        assert restored.score_partial(X_mv[-1]) == pytest.approx(m_batch.score_partial(X_mv[-1]), rel=1e-10, abs=1e-10)
-        assert copied.score_partial(X_mv[-1]) == pytest.approx(m_batch.score_partial(X_mv[-1]), rel=1e-10, abs=1e-10)
+        assert restored.score_partial(X_mv[-1]) == pytest.approx(
+            m_batch.score_partial(X_mv[-1]), rel=1e-10, abs=1e-10
+        )
+        assert copied.score_partial(X_mv[-1]) == pytest.approx(
+            m_batch.score_partial(X_mv[-1]), rel=1e-10, abs=1e-10
+        )
         raw = m_batch._rust_engine.to_bytes()
         with pytest.raises(ValueError):
             type(m_batch._rust_engine).from_bytes(raw[:-1] + bytes([raw[-1] ^ 0xFF]))
@@ -918,9 +1064,27 @@ def test_next_wave_6_models_and_metrics_parity() -> None:
     for seed in range(10, 15):
         Xs = _mv_stream(seed=seed, n=90, d=4)
         with use_backend("python"):
-            aucs_milof_py.append(float(roc_auc_score(y_milof, MiLOF(num_neighbors=5, window_size=24, num_summaries=4, random_state=seed).fit_score(Xs))))
+            aucs_milof_py.append(
+                float(
+                    roc_auc_score(
+                        y_milof,
+                        MiLOF(
+                            num_neighbors=5, window_size=24, num_summaries=4, random_state=seed
+                        ).fit_score(Xs),
+                    )
+                )
+            )
         with use_backend("rust"):
-            aucs_milof_rs.append(float(roc_auc_score(y_milof, MiLOF(num_neighbors=5, window_size=24, num_summaries=4, random_state=seed).fit_score(Xs))))
+            aucs_milof_rs.append(
+                float(
+                    roc_auc_score(
+                        y_milof,
+                        MiLOF(
+                            num_neighbors=5, window_size=24, num_summaries=4, random_state=seed
+                        ).fit_score(Xs),
+                    )
+                )
+            )
     assert abs(float(np.mean(aucs_milof_rs)) - float(np.mean(aucs_milof_py))) <= 0.05
 
     # TimeDecayedAUROCMetric & WindowedMetric(AUROCMetric)
@@ -928,11 +1092,15 @@ def test_next_wave_6_models_and_metrics_parity() -> None:
     y_pred = np.random.RandomState(67).uniform(size=120)
     with use_backend("python"):
         td_py = TimeDecayedAUROCMetric(decay_factor=0.95).update_batch(y_true, y_pred)
-        wm_py = WindowedMetric(AUROCMetric, window_size=30, ignore_nonempty_last=True).update_batch(y_true, y_pred)
+        wm_py = WindowedMetric(AUROCMetric, window_size=30, ignore_nonempty_last=True).update_batch(
+            y_true, y_pred
+        )
         td_val_py, wm_val_py = td_py.get(), wm_py.get()
     with use_backend("rust"):
         td_rs = TimeDecayedAUROCMetric(decay_factor=0.95).update_batch(y_true, y_pred)
-        wm_rs = WindowedMetric(AUROCMetric, window_size=30, ignore_nonempty_last=True).update_batch(y_true, y_pred)
+        wm_rs = WindowedMetric(AUROCMetric, window_size=30, ignore_nonempty_last=True).update_batch(
+            y_true, y_pred
+        )
         assert td_rs._rust_engine is not None and wm_rs._rust_engine is not None
         assert td_rs.get() == pytest.approx(td_val_py, rel=1e-11, abs=1e-11)
         assert wm_rs.get() == pytest.approx(wm_val_py, rel=1e-11, abs=1e-11)

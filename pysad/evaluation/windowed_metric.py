@@ -105,8 +105,16 @@ class WindowedMetric(BaseMetric):
     def update_batch(self, y_true: Iterable[int], y_pred: Iterable[float]) -> WindowedMetric:
         """Updates the windowed metric with batches of true labels and predictions."""
         if self._rust_engine is not None and not _kernels.is_verify_mode():
-            yt_arr = y_true if isinstance(y_true, np.ndarray) else np.asarray(list(y_true), dtype=np.int64)
-            yp_arr = y_pred if isinstance(y_pred, np.ndarray) else np.asarray(list(y_pred), dtype=np.float64)
+            yt_arr = (
+                y_true
+                if isinstance(y_true, np.ndarray)
+                else np.asarray(list(y_true), dtype=np.int64)
+            )
+            yp_arr = (
+                y_pred
+                if isinstance(y_pred, np.ndarray)
+                else np.asarray(list(y_pred), dtype=np.float64)
+            )
             if yt_arr.dtype != np.int64:
                 yt_arr = np.asarray(yt_arr, dtype=np.int64)
             self._rust_engine.update_batch(yt_arr, np.asarray(yp_arr, dtype=np.float64))
@@ -114,8 +122,12 @@ class WindowedMetric(BaseMetric):
             self.num_windows = int(self._rust_engine.num_windows)
             return self
         if self._rust_engine is not None:
-            yt_arr = np.asarray(list(y_true) if not isinstance(y_true, np.ndarray) else y_true, dtype=np.int64)
-            yp_arr = np.asarray(list(y_pred) if not isinstance(y_pred, np.ndarray) else y_pred, dtype=np.float64)
+            yt_arr = np.asarray(
+                list(y_true) if not isinstance(y_true, np.ndarray) else y_true, dtype=np.int64
+            )
+            yp_arr = np.asarray(
+                list(y_pred) if not isinstance(y_pred, np.ndarray) else y_pred, dtype=np.float64
+            )
             self._rust_engine.update_batch(yt_arr, yp_arr)
         yt: NDArray[Any] | list[int] = y_true if isinstance(y_true, np.ndarray) else list(y_true)
         yp: NDArray[Any] | list[float] = y_pred if isinstance(y_pred, np.ndarray) else list(y_pred)

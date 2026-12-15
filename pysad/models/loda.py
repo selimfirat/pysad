@@ -346,8 +346,12 @@ class LODA(BaseModel):
 
         return score
 
-    def fit_score(self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None) -> NDArray[np.float64]:
-        if (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y, require_finite=True)) is not None:
+    def fit_score(
+        self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None
+    ) -> NDArray[np.float64]:
+        if (
+            arr := _kernels.prepare_batch_2d(self._rust_engine, X, y, require_finite=True)
+        ) is not None:
             if not self._rng_synced:
                 self._rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(None))
                 self._rng_synced = True

@@ -394,11 +394,7 @@ class HalfSpaceTrees(BaseModel):
         # Mass of every internal node on every tree's path, shape (max_depth, num_trees).
         mass_buf = self._py_l_mass if self._py_is_first_window else self._py_r_mass
         assert mass_buf is not None
-        mass = (
-            mass_buf
-            .reshape(-1)[path][: self.max_depth]
-            .astype(np.float64)
-        )
+        mass = mass_buf.reshape(-1)[path][: self.max_depth].astype(np.float64)
 
         # Each tree blames the feature it splits on at its rarest internal node (fewest reference
         # instances), weighted by two raised to that node's depth. A rare node indicates an
@@ -592,7 +588,9 @@ class HalfSpaceTrees(BaseModel):
 
         return score
 
-    def fit_score(self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None) -> NDArray[np.float64]:
+    def fit_score(
+        self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None
+    ) -> NDArray[np.float64]:
         if (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y)) is not None:
             if arr.dtype == np.float32:
                 out = np.asarray(self._rust_engine.fit_score_batch_f32(arr), dtype=np.float64)

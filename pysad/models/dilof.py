@@ -107,9 +107,7 @@ class DILOF(IncrementalLOF):
 
     def fit_score_partial(self, X: NDArray[np.float64], y: int | None = None) -> float:
         if self._dilof_rust_engine is not None and not _kernels._verify_active:
-            score = float(
-                self._dilof_rust_engine.fit_score_partial(_kernels.as_1d_f64(X))
-            )
+            score = float(self._dilof_rust_engine.fit_score_partial(_kernels.as_1d_f64(X)))
             self.num_instances_ = int(self._dilof_rust_engine.num_instances)
             return score
         return super().fit_score_partial(X, y)
@@ -134,9 +132,7 @@ class DILOF(IncrementalLOF):
             float: The score of the instance. Higher scores represent more anomalous instances.
         """
         if self._dilof_rust_engine is not None:
-            s_rs = float(
-                self._dilof_rust_engine.score_partial(_kernels.as_1d_f64(X))
-            )
+            s_rs = float(self._dilof_rust_engine.score_partial(_kernels.as_1d_f64(X)))
             if not _kernels._verify_active:
                 return s_rs
         else:
@@ -149,7 +145,9 @@ class DILOF(IncrementalLOF):
             return s_rs
         return s_py
 
-    def fit_score(self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None) -> NDArray[np.float64]:
+    def fit_score(
+        self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None
+    ) -> NDArray[np.float64]:
         if (arr := _kernels.prepare_batch_2d(self._dilof_rust_engine, X, y)) is not None:
             out = np.asarray(
                 self._dilof_rust_engine.fit_score_batch(np.asarray(arr, dtype=np.float64)),

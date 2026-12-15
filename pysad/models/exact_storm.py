@@ -82,7 +82,9 @@ class ExactStorm(BaseModel):
             arr = _kernels.as_1d_f64(X)
             self._rust_engine.fit_partial(arr)
             if _kernels._verify_active:
-                self._py_radius = _fit_window_point(self._buffer, self._calibrator, self._py_radius, X)
+                self._py_radius = _fit_window_point(
+                    self._buffer, self._calibrator, self._py_radius, X
+                )
                 assert self._rust_engine.radius == self._py_radius or (
                     self._rust_engine.radius is not None
                     and self._py_radius is not None
@@ -123,7 +125,9 @@ class ExactStorm(BaseModel):
                 else 0
             )
             if second is not None and len(second) > 0:
-                neighbors += int((scipy.spatial.distance.cdist(second, query) <= self._py_radius).sum())
+                neighbors += int(
+                    (scipy.spatial.distance.cdist(second, query) <= self._py_radius).sum()
+                )
             s_py = 1.0 - neighbors / num_window
         if s_rs is not None:
             assert abs(s_rs - s_py) <= 1e-10, f"ExactStorm verify mismatch: {s_rs} vs {s_py}"
@@ -135,7 +139,9 @@ class ExactStorm(BaseModel):
             return float(self._rust_engine.fit_score_partial(_kernels.as_1d_f64(X)))
         return super().fit_score_partial(X, y)
 
-    def fit_score(self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None) -> NDArray[np.float64]:
+    def fit_score(
+        self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None
+    ) -> NDArray[np.float64]:
         if (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y)) is not None:
             if arr.dtype == np.float32:
                 out = self._rust_engine.fit_score_batch_f32(arr)

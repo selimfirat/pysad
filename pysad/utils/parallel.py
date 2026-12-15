@@ -54,4 +54,6 @@ def run_multi_stream_fit_score(
                     sync_fn()
             return [np.asarray(o, dtype=np.float64) for o in outs]
 
-    return [np.asarray(m.fit_score(s), dtype=np.float64) for m, s in zip(models, streams, strict=True)]
+    return [
+        np.asarray(m.fit_score(s), dtype=np.float64) for m, s in zip(models, streams, strict=True)
+    ]

@@ -54,7 +54,7 @@ def _load_module() -> ModuleType | None:
         return None
 
 
-def _load_kernel(module: "ModuleType | None", name: str) -> object | None:
+def _load_kernel(module: ModuleType | None, name: str) -> object | None:
     if module is None:
         return None
     return getattr(module, name, None)

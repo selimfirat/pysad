@@ -40,7 +40,9 @@ class LocalOutlierProbability(BaseModel):
         self.prob_distance_ev_ = prob_distances_ev.mean()
         self.norm_prob_outlier_factor_ = extent * np.sqrt((plofs**2).sum() / plofs.size)
         self._rust_engine = (
-            _kernels.LoopEngine(self.initial_X, num_neighbors=int(num_neighbors), extent=float(extent))
+            _kernels.LoopEngine(
+                self.initial_X, num_neighbors=int(num_neighbors), extent=float(extent)
+            )
             if _kernels.should_use_rust(None, _kernels.LoopEngine)
             else None
         )
@@ -112,7 +114,9 @@ class LocalOutlierProbability(BaseModel):
             )
         return super().score(X)
 
-    def fit_score(self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None) -> NDArray[np.float64]:
+    def fit_score(
+        self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None
+    ) -> NDArray[np.float64]:
         if (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y)) is not None:
             return np.asarray(
                 self._rust_engine.fit_score_batch(np.asarray(arr, dtype=np.float64)),

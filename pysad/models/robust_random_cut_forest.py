@@ -851,7 +851,9 @@ class RobustRandomCutForest(BaseModel):
             raise ValueError(f"{type(self).__name__} does not accept NaN values.")
 
         if self._rust_engine is not None and not _kernels.is_verify_mode():
-            s_rs, phi_rs = self._rust_engine.score_explain_partial(x.astype(np.float64, copy=False).ravel())
+            s_rs, phi_rs = self._rust_engine.score_explain_partial(
+                x.astype(np.float64, copy=False).ravel()
+            )
             return float(s_rs), np.asarray(phi_rs, dtype=np.float64)
 
         score = self.score_partial(X)
@@ -908,7 +910,9 @@ class RobustRandomCutForest(BaseModel):
             return s
         return super().fit_score_partial(X, y)
 
-    def fit_score(self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None) -> NDArray[np.float64]:
+    def fit_score(
+        self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None
+    ) -> NDArray[np.float64]:
         if (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y)) is not None:
             if not self._rng_synced:
                 self._rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(None))

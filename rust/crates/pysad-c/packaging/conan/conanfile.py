@@ -1,4 +1,5 @@
 from pathlib import Path
+
 from conan import ConanFile
 from conan.tools.files import copy, get
 
@@ -17,10 +18,14 @@ class PysadConan(ConanFile):
         get(self, **self.conan_data["sources"][self.version], strip_root=True)
 
     def build(self):
-        self.run(f'cargo build --manifest-path "{self.source_folder}/rust/Cargo.toml" -p pysad-c --release --locked')
+        self.run(
+            f'cargo build --manifest-path "{self.source_folder}/rust/Cargo.toml" -p pysad-c --release --locked'
+        )
 
     def package(self):
-        copy(self, "LICENSE", src=self.source_folder, dst=str(Path(self.package_folder) / "licenses"))
+        copy(
+            self, "LICENSE", src=self.source_folder, dst=str(Path(self.package_folder) / "licenses")
+        )
         copy(
             self,
             "*",

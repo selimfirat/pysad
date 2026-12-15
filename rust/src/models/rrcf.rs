@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::VecDeque;
 
 use rayon::prelude::*;
@@ -15,7 +16,7 @@ use pyo3::prelude::*;
 #[cfg(feature = "python")]
 use pyo3::types::{PyBytes, PyType};
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy)]
 struct RrcNode {
     dim: i32, // -1 for leaf
     cut: f64,
@@ -23,16 +24,17 @@ struct RrcNode {
     right: i32,
     parent: i32,
     count: i32,
-    bbox_low: Vec<f64>,
-    bbox_high: Vec<f64>,
 }
 
 #[derive(Debug, Clone)]
 struct RrcTree {
     nodes: Vec<RrcNode>,
+    dim: usize,
+    bbox_low: Vec<f64>,
+    bbox_high: Vec<f64>,
     free_nodes: Vec<i32>,
     root: i32,
-    /// FIFO/Gumbel active reservoir slots: stores `(prio_key, node_idx, dup_point_index)`
+    /// FIFO/Gumbel active reservoir slots: stores `(prio_key, node_idx)`
     reservoir_slots: Vec<(f64, i32)>,
     n_points: usize,
 }
@@ -41,6 +43,9 @@ impl RrcTree {
     fn new() -> Self {
         Self {
             nodes: Vec::new(),
+            dim: 0,
+            bbox_low: Vec::new(),
+            bbox_high: Vec::new(),
             free_nodes: Vec::new(),
             root: -1,
             reservoir_slots: Vec::new(),
@@ -48,15 +53,30 @@ impl RrcTree {
         }
     }
 
-    fn alloc_node(&mut self, node: RrcNode) -> i32 {
-        if let Some(idx) = self.free_nodes.pop() {
-            self.nodes[idx as usize] = node;
-            idx
-        } else {
-            let idx = self.nodes.len() as i32;
-            self.nodes.push(node);
-            idx
+    fn alloc_slot(&mut self, node: RrcNode, d: usize) -> usize {
+        if self.dim == 0 {
+            self.dim = d;
         }
+        if let Some(idx) = self.free_nodes.pop() {
+            let slot = idx as usize;
+            self.nodes[slot] = node;
+            slot
+        } else {
+            let slot = self.nodes.len();
+            self.nodes.push(node);
+            self.bbox_low.resize(self.bbox_low.len() + d, 0.0);
+            self.bbox_high.resize(self.bbox_high.len() + d, 0.0);
+            slot
+        }
+    }
+
+    fn alloc_point_node(&mut self, node: RrcNode, pt: &[f64]) -> i32 {
+        let d = pt.len();
+        let slot = self.alloc_slot(node, d);
+        let base = slot * d;
+        self.bbox_low[base..base + d].copy_from_slice(pt);
+        self.bbox_high[base..base + d].copy_from_slice(pt);
+        slot as i32
     }
 
     fn free_node(&mut self, idx: i32) {
@@ -92,11 +112,18 @@ impl RrcTree {
         if curr < 0 {
             return None;
         }
+        let d = pt.len();
         loop {
-            let n = &self.nodes[curr as usize];
-            if !Self::point_in_bbox(pt, &n.bbox_low, &n.bbox_high) {
+            let idx = curr as usize;
+            let base = idx * d;
+            if !Self::point_in_bbox(
+                pt,
+                &self.bbox_low[base..base + d],
+                &self.bbox_high[base..base + d],
+            ) {
                 return None;
             }
+            let n = &self.nodes[idx];
             if n.dim < 0 {
                 return Some(curr);
             }
@@ -110,31 +137,37 @@ impl RrcTree {
 
     fn cut_slot_with_u(&self, pt: &[f64], node: i32, u: f64) -> (i32, i32, f64, bool) {
         let d = pt.len();
-        let n = &self.nodes[node as usize];
-        let mut cum_spans = vec![0.0f64; d];
+        let base = (node as usize) * d;
+        let lo_sl = &self.bbox_low[base..base + d];
+        let hi_sl = &self.bbox_high[base..base + d];
         let mut total_span = 0.0f64;
         for j in 0..d {
-            let lo = n.bbox_low[j].min(pt[j]);
-            let hi = n.bbox_high[j].max(pt[j]);
+            let lo = lo_sl[j].min(pt[j]);
+            let hi = hi_sl[j].max(pt[j]);
             total_span += hi - lo;
-            cum_spans[j] = total_span;
         }
         if total_span <= 0.0 {
             return (node, -1, 0.0, false);
         }
         let r = u * total_span;
+        let mut cs = 0.0f64;
         let mut chosen_dim = d - 1;
-        for (j, &cs) in cum_spans.iter().enumerate() {
+        let mut chosen_cs = total_span;
+        for j in 0..d {
+            let lo = lo_sl[j].min(pt[j]);
+            let hi = hi_sl[j].max(pt[j]);
+            cs += hi - lo;
             if cs >= r {
                 chosen_dim = j;
+                chosen_cs = cs;
                 break;
             }
         }
-        let lo_d = n.bbox_low[chosen_dim].min(pt[chosen_dim]);
-        let cut_val = lo_d + cum_spans[chosen_dim] - r;
-        if cut_val <= n.bbox_low[chosen_dim] {
+        let lo_d = lo_sl[chosen_dim].min(pt[chosen_dim]);
+        let cut_val = lo_d + chosen_cs - r;
+        if cut_val <= lo_sl[chosen_dim] {
             (node, chosen_dim as i32, cut_val, true)
-        } else if cut_val >= n.bbox_high[chosen_dim] {
+        } else if cut_val >= hi_sl[chosen_dim] {
             (node, chosen_dim as i32, cut_val, false)
         } else {
             (node, -1, 0.0, false)
@@ -142,16 +175,17 @@ impl RrcTree {
     }
 
     fn insert_empty_root(&mut self, pt: &[f64]) -> i32 {
-        let leaf = self.alloc_node(RrcNode {
-            dim: -1,
-            cut: 0.0,
-            left: -1,
-            right: -1,
-            parent: -1,
-            count: 1,
-            bbox_low: pt.to_vec(),
-            bbox_high: pt.to_vec(),
-        });
+        let leaf = self.alloc_point_node(
+            RrcNode {
+                dim: -1,
+                cut: 0.0,
+                left: -1,
+                right: -1,
+                parent: -1,
+                count: 1,
+            },
+            pt,
+        );
         self.root = leaf;
         leaf
     }
@@ -173,38 +207,42 @@ impl RrcTree {
         pt: &[f64],
     ) -> i32 {
         let parent = self.nodes[node as usize].parent;
-        let leaf = self.alloc_node(RrcNode {
-            dim: -1,
-            cut: 0.0,
-            left: -1,
-            right: -1,
-            parent: -1,
-            count: 1,
-            bbox_low: pt.to_vec(),
-            bbox_high: pt.to_vec(),
-        });
+        let leaf = self.alloc_point_node(
+            RrcNode {
+                dim: -1,
+                cut: 0.0,
+                left: -1,
+                right: -1,
+                parent: -1,
+                count: 1,
+            },
+            pt,
+        );
         let (left_c, right_c) = if pt_goes_left {
             (leaf, node)
         } else {
             (node, leaf)
         };
         let d = pt.len();
-        let mut b_lo = vec![0.0; d];
-        let mut b_hi = vec![0.0; d];
+        let node_count = self.nodes[node as usize].count;
+        let branch_slot = self.alloc_slot(
+            RrcNode {
+                dim: cdim,
+                cut: cval,
+                left: left_c,
+                right: right_c,
+                parent,
+                count: node_count + 1,
+            },
+            d,
+        );
+        let n_base = (node as usize) * d;
+        let b_base = branch_slot * d;
         for j in 0..d {
-            b_lo[j] = self.nodes[node as usize].bbox_low[j].min(pt[j]);
-            b_hi[j] = self.nodes[node as usize].bbox_high[j].max(pt[j]);
+            self.bbox_low[b_base + j] = self.bbox_low[n_base + j].min(pt[j]);
+            self.bbox_high[b_base + j] = self.bbox_high[n_base + j].max(pt[j]);
         }
-        let branch = self.alloc_node(RrcNode {
-            dim: cdim,
-            cut: cval,
-            left: left_c,
-            right: right_c,
-            parent,
-            count: self.nodes[node as usize].count + 1,
-            bbox_low: b_lo,
-            bbox_high: b_hi,
-        });
+        let branch = branch_slot as i32;
         self.nodes[leaf as usize].parent = branch;
         self.nodes[node as usize].parent = branch;
         if parent < 0 {
@@ -221,16 +259,19 @@ impl RrcTree {
     }
 
     fn update_bbox_up(&mut self, start: i32, pt: &[f64]) {
+        let d = pt.len();
         let mut curr = start;
         while curr >= 0 {
-            let n = &mut self.nodes[curr as usize];
+            let idx = curr as usize;
+            let n = &mut self.nodes[idx];
             n.count += 1;
-            for j in 0..pt.len() {
-                if pt[j] < n.bbox_low[j] {
-                    n.bbox_low[j] = pt[j];
+            let base = idx * d;
+            for (j, &pj) in pt.iter().enumerate() {
+                if pj < self.bbox_low[base + j] {
+                    self.bbox_low[base + j] = pj;
                 }
-                if pt[j] > n.bbox_high[j] {
-                    n.bbox_high[j] = pt[j];
+                if pj > self.bbox_high[base + j] {
+                    self.bbox_high[base + j] = pj;
                 }
             }
             curr = n.parent;
@@ -273,21 +314,23 @@ impl RrcTree {
         self.free_node(leaf);
         self.free_node(parent);
 
+        let d = self.dim;
         let mut curr = grandparent;
         while curr >= 0 {
-            let l = self.nodes[curr as usize].left;
-            let r = self.nodes[curr as usize].right;
-            let d = self.nodes[curr as usize].bbox_low.len();
-            self.nodes[curr as usize].count =
-                self.nodes[l as usize].count + self.nodes[r as usize].count;
+            let c_idx = curr as usize;
+            let l = self.nodes[c_idx].left as usize;
+            let r = self.nodes[c_idx].right as usize;
+            self.nodes[c_idx].count = self.nodes[l].count + self.nodes[r].count;
+            let c_base = c_idx * d;
+            let l_base = l * d;
+            let r_base = r * d;
             for j in 0..d {
-                let lo = self.nodes[l as usize].bbox_low[j].min(self.nodes[r as usize].bbox_low[j]);
-                let hi =
-                    self.nodes[l as usize].bbox_high[j].max(self.nodes[r as usize].bbox_high[j]);
-                self.nodes[curr as usize].bbox_low[j] = lo;
-                self.nodes[curr as usize].bbox_high[j] = hi;
+                let lo = self.bbox_low[l_base + j].min(self.bbox_low[r_base + j]);
+                let hi = self.bbox_high[l_base + j].max(self.bbox_high[r_base + j]);
+                self.bbox_low[c_base + j] = lo;
+                self.bbox_high[c_base + j] = hi;
             }
-            curr = self.nodes[curr as usize].parent;
+            curr = self.nodes[c_idx].parent;
         }
     }
 
@@ -421,9 +464,9 @@ impl RrcfEngine {
         })
     }
 
-    fn build_shingle_for_score(&self, x: &[f64]) -> Option<Vec<f64>> {
+    fn build_shingle_for_score<'a>(&self, x: &'a [f64]) -> Option<Cow<'a, [f64]>> {
         if self.shingle_size == 1 {
-            return Some(x.to_vec());
+            return Some(Cow::Borrowed(x));
         }
         if self.recent.len() < self.shingle_size - 1 {
             return None;
@@ -434,12 +477,12 @@ impl RrcfEngine {
             shingle.extend_from_slice(prev);
         }
         shingle.extend_from_slice(x);
-        Some(shingle)
+        Some(Cow::Owned(shingle))
     }
 
-    fn push_shingle_fit(&mut self, x: &[f64]) -> Option<Vec<f64>> {
+    fn push_shingle_fit<'a>(&mut self, x: &'a [f64]) -> Option<Cow<'a, [f64]>> {
         if self.shingle_size == 1 {
-            return Some(x.to_vec());
+            return Some(Cow::Borrowed(x));
         }
         let d = x.len();
         if self.recent.len() == self.shingle_size - 1 {
@@ -450,7 +493,7 @@ impl RrcfEngine {
             s.extend_from_slice(x);
             self.recent.pop_front();
             self.recent.push_back(x.to_vec());
-            Some(s)
+            Some(Cow::Owned(s))
         } else {
             self.recent.push_back(x.to_vec());
             None
@@ -509,25 +552,25 @@ impl RrcfEngine {
 
         let mut done_cuts: Vec<(usize, usize, i32, i32, f64, bool)> =
             Vec::with_capacity(active.len());
-        let mut next_active: Vec<(usize, usize, i32)> = Vec::new();
+        let mut next_active: Vec<(usize, usize, i32)> = Vec::with_capacity(active.len());
         while !active.is_empty() {
-            let u_list: Vec<f64> = (0..active.len()).map(|_| self.rng.next_f64()).collect();
             next_active.clear();
-            for ((t, slot, curr), u) in active.drain(..).zip(u_list) {
+            for (t, slot, curr) in active.drain(..) {
+                let u = self.rng.next_f64();
                 let tree = &mut self.trees[t];
                 let (node, cdim, cval, goes_left) = tree.cut_slot_with_u(pt, curr, u);
                 if cdim >= 0 {
                     done_cuts.push((t, slot, node, cdim, cval, goes_left));
                 } else {
-                    let dim = tree.nodes[node as usize].dim;
-                    if dim < 0 {
+                    let n = &tree.nodes[node as usize];
+                    if n.dim < 0 {
                         tree.increment_dup_chain(node);
                         tree.reservoir_slots[slot].1 = node;
                     } else {
-                        let next_node = if pt[dim as usize] <= tree.nodes[node as usize].cut {
-                            tree.nodes[node as usize].left
+                        let next_node = if pt[n.dim as usize] <= n.cut {
+                            n.left
                         } else {
-                            tree.nodes[node as usize].right
+                            n.right
                         };
                         next_active.push((t, slot, next_node));
                     }
@@ -558,16 +601,23 @@ impl RrcfEngine {
         for tree in &self.trees {
             w.write_i32(tree.root);
             w.write_usize(tree.n_points);
+            let d = tree.dim;
             w.write_usize(tree.nodes.len());
-            for n in &tree.nodes {
+            for (idx, n) in tree.nodes.iter().enumerate() {
                 w.write_i32(n.dim);
                 w.write_f64(n.cut);
                 w.write_i32(n.left);
                 w.write_i32(n.right);
                 w.write_i32(n.parent);
                 w.write_i32(n.count);
-                w.write_vec_f64(&n.bbox_low);
-                w.write_vec_f64(&n.bbox_high);
+                if d == 0 {
+                    w.write_vec_f64(&[]);
+                    w.write_vec_f64(&[]);
+                } else {
+                    let base = idx * d;
+                    w.write_vec_f64(&tree.bbox_low[base..base + d]);
+                    w.write_vec_f64(&tree.bbox_high[base..base + d]);
+                }
             }
             w.write_vec_i32(&tree.free_nodes);
             w.write_usize(tree.reservoir_slots.len());
@@ -648,18 +698,30 @@ impl RrcfEngine {
             if n_nodes > 5_000_000 {
                 return Err(KernelError::CorruptSnapshot("Invalid n_nodes".into()));
             }
+            let mut dim = num_features.saturating_mul(shingle_size);
             let mut nodes = Vec::with_capacity(n_nodes);
+            let mut bbox_low = Vec::with_capacity(n_nodes.saturating_mul(dim));
+            let mut bbox_high = Vec::with_capacity(n_nodes.saturating_mul(dim));
             for _ in 0..n_nodes {
-                nodes.push(RrcNode {
+                let n = RrcNode {
                     dim: r.read_i32()?,
                     cut: r.read_f64()?,
                     left: r.read_i32()?,
                     right: r.read_i32()?,
                     parent: r.read_i32()?,
                     count: r.read_i32()?,
-                    bbox_low: r.read_vec_f64(100_000)?,
-                    bbox_high: r.read_vec_f64(100_000)?,
-                });
+                };
+                let lo = r.read_vec_f64(100_000)?;
+                let hi = r.read_vec_f64(100_000)?;
+                if dim == 0 && !lo.is_empty() {
+                    dim = lo.len();
+                }
+                if lo.len() != hi.len() || (dim != 0 && lo.len() != dim) {
+                    return Err(KernelError::CorruptSnapshot("Invalid RRCF bbox len".into()));
+                }
+                bbox_low.extend_from_slice(&lo);
+                bbox_high.extend_from_slice(&hi);
+                nodes.push(n);
             }
             let free_nodes = r.read_vec_i32(5_000_000)?;
             let res_len = r.read_usize()?;
@@ -672,6 +734,9 @@ impl RrcfEngine {
             }
             trees.push(RrcTree {
                 nodes,
+                dim,
+                bbox_low,
+                bbox_high,
                 free_nodes,
                 root,
                 reservoir_slots,
@@ -747,11 +812,11 @@ impl StreamingDetector for RrcfEngine {
             }
         }
         let mut rng_clone = self.rng.clone();
-        let mut next_active: Vec<(usize, i32)> = Vec::new();
+        let mut next_active: Vec<(usize, i32)> = Vec::with_capacity(active.len());
         while !active.is_empty() {
-            let u_list: Vec<f64> = (0..active.len()).map(|_| rng_clone.next_f64()).collect();
             next_active.clear();
-            for ((t, curr), u) in active.drain(..).zip(u_list) {
+            for (t, curr) in active.drain(..) {
+                let u = rng_clone.next_f64();
                 let tree = &self.trees[t];
                 let (node, cdim, _, _) = tree.cut_slot_with_u(&sh, curr, u);
                 let n = &tree.nodes[node as usize];
@@ -837,18 +902,7 @@ impl PyRrcfEngine {
         py: Python<'py>,
         x: PyReadonlyArray2<'_, f64>,
     ) -> PyResult<Bound<'py, PyArray1<f64>>> {
-        let arr = x.as_array();
-        let (n, d) = arr.dim();
-        let owned;
-        let slice = if let Some(s) = arr.as_slice() {
-            s
-        } else {
-            owned = arr.iter().copied().collect::<Vec<f64>>();
-            &owned
-        };
-        let mut out = vec![0.0f64; n];
-        py.detach(|| self.inner.fit_score_batch(slice, n, d, &mut out))?;
-        Ok(out.into_pyarray(py))
+        crate::models::py_fit_score_batch_f64(&mut self.inner, py, x)
     }
 
     fn score_explain_partial<'py>(

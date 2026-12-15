@@ -1,0 +1,1427 @@
+//! WebAssembly bindings for PySAD streaming anomaly detection (Node.js, browsers, and edge runtimes).
+
+#![allow(clippy::too_many_arguments)]
+#![allow(clippy::new_without_default)]
+
+use pysad::core::error::{KernelError, KernelResult};
+use pysad::models::{
+    absad::AbsadEngine, damp::DampEngine, denstream::DenStreamEngine, dilof::DilofEngine,
+    exact_storm::ExactStormEngine, expose::ExposeEngine, fluxev::FluxEvEngine,
+    half_space_trees::HalfSpaceTreesEngine, incremental_lof::IncrementalLofEngine,
+    kitnet::KitNetEngine, knn_cad::KnnCadEngine, loda::LodaEngine, loop_detector::LoopEngine,
+    mad::MadEngine, midas::MidasEngine, milof::MilofEngine, mstream::MStreamEngine,
+    online_isolation_forest::OnlineIsolationForestEngine, online_ocsvm::OnlineOcsvmEngine,
+    pewma::PewmaEngine, rrcf::RrcfEngine, rs_hash::RsHashEngine, sad::SadEngine,
+    sand::SandEngine, sdostream::SdoStreamEngine, stream_km_plusplus::StreamKmPlusPlusEngine,
+    teda::TedaEngine, xstream::XStreamEngine, StreamingDetector,
+};
+use pysad::statistics::{
+    adwin::AdwinEngine,
+    ddm::{DdmEngine, EddmEngine},
+    metrics::{TimeDecayedAurocEngine, WindowedAurocEngine},
+    page_hinkley::PageHinkleyEngine,
+};
+use pysad::transforms::{
+    conformal::ConformalEngine,
+    drain::DrainEngine,
+    one_shot_stl::OneShotStlEngine,
+    postprocessors::{
+        AveragePostprocessorEngine, MaxPostprocessorEngine, ZScorePostprocessorEngine,
+    },
+    standard_scaler::StandardScalerEngine,
+};
+use wasm_bindgen::prelude::*;
+
+#[inline]
+fn to_js_err(err: KernelError) -> JsError {
+    JsError::new(&err.to_string())
+}
+
+#[inline]
+fn check_batch_shape(x_len: usize, num_instances: usize, num_features: usize) -> KernelResult<()> {
+    let expected = num_instances.checked_mul(num_features).ok_or_else(|| {
+        KernelError::ShapeMismatch("Batch dimensions overflow address space.".into())
+    })?;
+    if x_len != expected {
+        return Err(KernelError::ShapeMismatch(format!(
+            "Expected {expected} elements ({num_instances} x {num_features}), got {x_len}."
+        )));
+    }
+    Ok(())
+}
+
+macro_rules! wasm_detector {
+    ($name:ident, $engine:ty) => {
+        #[wasm_bindgen]
+        pub struct $name {
+            inner: $engine,
+        }
+
+        #[wasm_bindgen]
+        impl $name {
+            #[wasm_bindgen(js_name = fitPartial)]
+            pub fn fit_partial(&mut self, x: &[f64]) -> Result<(), JsError> {
+                self.inner.fit_partial(x).map_err(to_js_err)
+            }
+
+            #[wasm_bindgen(js_name = scorePartial)]
+            pub fn score_partial(&self, x: &[f64]) -> Result<f64, JsError> {
+                self.inner.score_partial(x).map_err(to_js_err)
+            }
+
+            #[wasm_bindgen(js_name = fitScorePartial)]
+            pub fn fit_score_partial(&mut self, x: &[f64]) -> Result<f64, JsError> {
+                self.inner.fit_score_partial(x).map_err(to_js_err)
+            }
+
+            #[wasm_bindgen(js_name = fitBatch)]
+            pub fn fit_batch(
+                &mut self,
+                x: &[f64],
+                num_instances: usize,
+                num_features: usize,
+            ) -> Result<(), JsError> {
+                check_batch_shape(x.len(), num_instances, num_features).map_err(to_js_err)?;
+                self.inner
+                    .fit_batch(x, num_instances, num_features)
+                    .map_err(to_js_err)
+            }
+
+            #[wasm_bindgen(js_name = scoreBatch)]
+            pub fn score_batch(
+                &self,
+                x: &[f64],
+                num_instances: usize,
+                num_features: usize,
+            ) -> Result<Vec<f64>, JsError> {
+                check_batch_shape(x.len(), num_instances, num_features).map_err(to_js_err)?;
+                let mut out = vec![0.0f64; num_instances];
+                self.inner
+                    .score_batch(x, num_instances, num_features, &mut out)
+                    .map_err(to_js_err)?;
+                Ok(out)
+            }
+
+            #[wasm_bindgen(js_name = fitScoreBatch)]
+            pub fn fit_score_batch(
+                &mut self,
+                x: &[f64],
+                num_instances: usize,
+                num_features: usize,
+            ) -> Result<Vec<f64>, JsError> {
+                check_batch_shape(x.len(), num_instances, num_features).map_err(to_js_err)?;
+                let mut out = vec![0.0f64; num_instances];
+                self.inner
+                    .fit_score_batch(x, num_instances, num_features, &mut out)
+                    .map_err(to_js_err)?;
+                Ok(out)
+            }
+
+            #[wasm_bindgen(js_name = toBytes)]
+            pub fn to_bytes(&self) -> Vec<u8> {
+                self.inner.to_bytes()
+            }
+
+            #[wasm_bindgen(js_name = fromBytes)]
+            pub fn from_bytes(bytes: &[u8]) -> Result<$name, JsError> {
+                Ok(Self {
+                    inner: <$engine>::from_bytes(bytes).map_err(to_js_err)?,
+                })
+            }
+        }
+    };
+}
+
+// =========================================================================
+// 28 Streaming Anomaly Detectors
+// =========================================================================
+
+wasm_detector!(HalfSpaceTrees, HalfSpaceTreesEngine);
+#[wasm_bindgen]
+impl HalfSpaceTrees {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        feature_mins: &[f64],
+        feature_maxes: &[f64],
+        num_trees: usize,
+        max_depth: usize,
+        window_size: usize,
+        seed: u32,
+    ) -> Result<HalfSpaceTrees, JsError> {
+        Ok(Self {
+            inner: HalfSpaceTreesEngine::new(
+                feature_mins,
+                feature_maxes,
+                num_trees,
+                max_depth,
+                window_size,
+                seed,
+                None,
+            )
+            .map_err(to_js_err)?,
+        })
+    }
+}
+
+wasm_detector!(Loda, LodaEngine);
+#[wasm_bindgen]
+impl Loda {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        num_bins: usize,
+        num_random_cuts: usize,
+        window_size: usize,
+        seed: u32,
+    ) -> Result<Loda, JsError> {
+        Ok(Self {
+            inner: LodaEngine::new(num_bins, num_random_cuts, window_size, seed, None)
+                .map_err(to_js_err)?,
+        })
+    }
+}
+
+wasm_detector!(Rrcf, RrcfEngine);
+#[wasm_bindgen]
+impl Rrcf {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        num_trees: usize,
+        shingle_size: usize,
+        tree_size: usize,
+        time_decay: f64,
+        seed: u32,
+    ) -> Result<Rrcf, JsError> {
+        Ok(Self {
+            inner: RrcfEngine::new(num_trees, shingle_size, tree_size, time_decay, seed)
+                .map_err(to_js_err)?,
+        })
+    }
+}
+
+wasm_detector!(ExactStorm, ExactStormEngine);
+#[wasm_bindgen]
+impl ExactStorm {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        window_size: usize,
+        max_radius: Option<f64>,
+        calibration_size: usize,
+        outlier_fraction: f64,
+    ) -> Result<ExactStorm, JsError> {
+        Ok(Self {
+            inner: ExactStormEngine::new(
+                window_size,
+                max_radius,
+                calibration_size,
+                outlier_fraction,
+            )
+            .map_err(to_js_err)?,
+        })
+    }
+}
+
+wasm_detector!(Pewma, PewmaEngine);
+#[wasm_bindgen]
+impl Pewma {
+    #[wasm_bindgen(constructor)]
+    pub fn new(alpha: f64, beta: f64, training_period: usize) -> Result<Pewma, JsError> {
+        Ok(Self {
+            inner: PewmaEngine::new(alpha, beta, training_period).map_err(to_js_err)?,
+        })
+    }
+}
+
+wasm_detector!(Mad, MadEngine);
+#[wasm_bindgen]
+impl Mad {
+    #[wasm_bindgen(constructor)]
+    pub fn new(window_size: usize, b: f64, absolute: bool) -> Result<Mad, JsError> {
+        Ok(Self {
+            inner: MadEngine::new(window_size, b, absolute).map_err(to_js_err)?,
+        })
+    }
+}
+
+wasm_detector!(Sad, SadEngine);
+#[wasm_bindgen]
+impl Sad {
+    #[wasm_bindgen(constructor)]
+    pub fn new(window_size: usize, use_median: bool, absolute: bool) -> Result<Sad, JsError> {
+        Ok(Self {
+            inner: SadEngine::new(window_size, use_median, absolute).map_err(to_js_err)?,
+        })
+    }
+}
+
+wasm_detector!(KnnCad, KnnCadEngine);
+#[wasm_bindgen]
+impl KnnCad {
+    #[wasm_bindgen(constructor)]
+    pub fn new(probationary_period: usize) -> Result<KnnCad, JsError> {
+        Ok(Self {
+            inner: KnnCadEngine::new(probationary_period).map_err(to_js_err)?,
+        })
+    }
+}
+
+wasm_detector!(RsHash, RsHashEngine);
+#[wasm_bindgen]
+impl RsHash {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        minimum: &[f64],
+        maximum: &[f64],
+        decay: f64,
+        num_components: usize,
+        num_hash: usize,
+        hash_range: usize,
+        seed: u32,
+    ) -> Result<RsHash, JsError> {
+        Ok(Self {
+            inner: RsHashEngine::new(
+                minimum,
+                maximum,
+                decay,
+                num_components,
+                num_hash,
+                hash_range,
+                seed,
+            )
+            .map_err(to_js_err)?,
+        })
+    }
+}
+
+wasm_detector!(XStream, XStreamEngine);
+#[wasm_bindgen]
+impl XStream {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        num_components: usize,
+        n_chains: usize,
+        depth: usize,
+        window_size: usize,
+        seed: u32,
+    ) -> Result<XStream, JsError> {
+        Ok(Self {
+            inner: XStreamEngine::new(num_components, n_chains, depth, window_size, seed, None)
+                .map_err(to_js_err)?,
+        })
+    }
+}
+
+wasm_detector!(OnlineIsolationForest, OnlineIsolationForestEngine);
+#[wasm_bindgen]
+impl OnlineIsolationForest {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        num_trees: usize,
+        max_leaf_samples: usize,
+        window_size: usize,
+        growth_criterion: &str,
+        subsample: f64,
+        branching_factor: usize,
+        seed: u32,
+    ) -> Result<OnlineIsolationForest, JsError> {
+        Ok(Self {
+            inner: OnlineIsolationForestEngine::new(
+                num_trees,
+                max_leaf_samples,
+                window_size,
+                growth_criterion,
+                subsample,
+                branching_factor,
+                seed,
+            )
+            .map_err(to_js_err)?,
+        })
+    }
+}
+
+wasm_detector!(Damp, DampEngine);
+#[wasm_bindgen]
+impl Damp {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        window_length: usize,
+        history_size: usize,
+        probationary_period: Option<usize>,
+    ) -> Result<Damp, JsError> {
+        Ok(Self {
+            inner: DampEngine::new(window_length, history_size, probationary_period)
+                .map_err(to_js_err)?,
+        })
+    }
+}
+
+wasm_detector!(Sand, SandEngine);
+#[wasm_bindgen]
+impl Sand {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        subsequence_length: usize,
+        centroid_length: Option<usize>,
+        num_clusters: usize,
+        batch_size: usize,
+        alpha: f64,
+        min_weight: Option<f64>,
+        seed: u32,
+    ) -> Result<Sand, JsError> {
+        Ok(Self {
+            inner: SandEngine::new(
+                subsequence_length,
+                centroid_length,
+                num_clusters,
+                batch_size,
+                alpha,
+                min_weight,
+                seed,
+            )
+            .map_err(to_js_err)?,
+        })
+    }
+}
+
+wasm_detector!(Expose, ExposeEngine);
+#[wasm_bindgen]
+impl Expose {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        num_random_features: usize,
+        gamma: f64,
+        decay: Option<f64>,
+        seed: u32,
+    ) -> Result<Expose, JsError> {
+        Ok(Self {
+            inner: ExposeEngine::new(num_random_features, gamma, decay, seed, None)
+                .map_err(to_js_err)?,
+        })
+    }
+}
+
+wasm_detector!(SdoStream, SdoStreamEngine);
+#[wasm_bindgen]
+impl SdoStream {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        num_observers: usize,
+        num_neighbors: usize,
+        idle_fraction: f64,
+        time_param: f64,
+        seed: u32,
+    ) -> Result<SdoStream, JsError> {
+        Ok(Self {
+            inner: SdoStreamEngine::new(num_observers, num_neighbors, idle_fraction, time_param, seed)
+                .map_err(to_js_err)?,
+        })
+    }
+}
+
+wasm_detector!(Loop, LoopEngine);
+#[wasm_bindgen]
+impl Loop {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        initial_x: &[f64],
+        num_initial: usize,
+        num_features: usize,
+        num_neighbors: usize,
+        extent: f64,
+    ) -> Result<Loop, JsError> {
+        check_batch_shape(initial_x.len(), num_initial, num_features).map_err(to_js_err)?;
+        Ok(Self {
+            inner: LoopEngine::new(initial_x, num_initial, num_features, num_neighbors, extent)
+                .map_err(to_js_err)?,
+        })
+    }
+}
+
+wasm_detector!(Teda, TedaEngine);
+#[wasm_bindgen]
+impl Teda {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> Teda {
+        Self {
+            inner: TedaEngine::new(),
+        }
+    }
+}
+
+wasm_detector!(MStream, MStreamEngine);
+#[wasm_bindgen]
+impl MStream {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        num_hash_fns: usize,
+        num_buckets: usize,
+        alpha: f64,
+        tick_size: usize,
+        log_transform: bool,
+        seed: u32,
+    ) -> Result<MStream, JsError> {
+        Ok(Self {
+            inner: MStreamEngine::new(
+                num_hash_fns,
+                num_buckets,
+                alpha,
+                tick_size,
+                log_transform,
+                seed,
+                None,
+            )
+            .map_err(to_js_err)?,
+        })
+    }
+}
+
+wasm_detector!(IncrementalLof, IncrementalLofEngine);
+#[wasm_bindgen]
+impl IncrementalLof {
+    #[wasm_bindgen(constructor)]
+    pub fn new(num_neighbors: usize, window_size: usize) -> Result<IncrementalLof, JsError> {
+        Ok(Self {
+            inner: IncrementalLofEngine::new(num_neighbors, window_size).map_err(to_js_err)?,
+        })
+    }
+}
+
+wasm_detector!(OnlineOcsvm, OnlineOcsvmEngine);
+#[wasm_bindgen]
+impl OnlineOcsvm {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        nu: f64,
+        learning_rate: f64,
+        gamma: Option<f64>,
+        window_size: usize,
+    ) -> Result<OnlineOcsvm, JsError> {
+        Ok(Self {
+            inner: OnlineOcsvmEngine::new(nu, learning_rate, gamma, window_size)
+                .map_err(to_js_err)?,
+        })
+    }
+}
+
+wasm_detector!(Midas, MidasEngine);
+#[wasm_bindgen]
+impl Midas {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        num_hash_fns: usize,
+        num_buckets: usize,
+        tick_size: usize,
+        seed: u32,
+    ) -> Result<Midas, JsError> {
+        Ok(Self {
+            inner: MidasEngine::new(num_hash_fns, num_buckets, tick_size, seed, None)
+                .map_err(to_js_err)?,
+        })
+    }
+}
+
+wasm_detector!(StreamKmPlusPlus, StreamKmPlusPlusEngine);
+#[wasm_bindgen]
+impl StreamKmPlusPlus {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        num_clusters: usize,
+        coreset_size: usize,
+        num_iterations: usize,
+        n_max: usize,
+        seed: u32,
+    ) -> Result<StreamKmPlusPlus, JsError> {
+        Ok(Self {
+            inner: StreamKmPlusPlusEngine::new(
+                num_clusters,
+                coreset_size,
+                num_iterations,
+                n_max,
+                seed,
+            )
+            .map_err(to_js_err)?,
+        })
+    }
+}
+
+wasm_detector!(FluxEv, FluxEvEngine);
+#[wasm_bindgen]
+impl FluxEv {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        window_size: usize,
+        period: Option<usize>,
+        num_periods: usize,
+        drift: usize,
+        calibration_size: usize,
+        alpha: f64,
+        risk: f64,
+    ) -> Result<FluxEv, JsError> {
+        Ok(Self {
+            inner: FluxEvEngine::new(
+                window_size,
+                period,
+                num_periods,
+                drift,
+                calibration_size,
+                alpha,
+                risk,
+            )
+            .map_err(to_js_err)?,
+        })
+    }
+}
+
+wasm_detector!(DenStream, DenStreamEngine);
+#[wasm_bindgen]
+impl DenStream {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        decaying_factor: f64,
+        epsilon: f64,
+        beta: f64,
+        mu: f64,
+        init_samples: usize,
+        stream_speed: usize,
+        prune_interval: Option<usize>,
+    ) -> Result<DenStream, JsError> {
+        Ok(Self {
+            inner: DenStreamEngine::new(
+                decaying_factor,
+                epsilon,
+                beta,
+                mu,
+                init_samples,
+                stream_speed,
+                prune_interval,
+            )
+            .map_err(to_js_err)?,
+        })
+    }
+}
+
+wasm_detector!(KitNet, KitNetEngine);
+#[wasm_bindgen]
+impl KitNet {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        max_size_ae: usize,
+        fm_grace_period: usize,
+        ad_grace_period: usize,
+        lr: f64,
+        hidden_ratio: f64,
+        seed: u32,
+    ) -> KitNet {
+        Self {
+            inner: KitNetEngine::new(
+                max_size_ae,
+                fm_grace_period,
+                ad_grace_period,
+                lr,
+                hidden_ratio,
+                seed,
+            ),
+        }
+    }
+}
+
+wasm_detector!(Absad, AbsadEngine);
+#[wasm_bindgen]
+impl Absad {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        window_size: usize,
+        num_neighbors: usize,
+        num_references: usize,
+        theta: f64,
+        confidence: f64,
+    ) -> Result<Absad, JsError> {
+        Ok(Self {
+            inner: AbsadEngine::new(window_size, num_neighbors, num_references, theta, confidence)
+                .map_err(to_js_err)?,
+        })
+    }
+}
+
+wasm_detector!(Dilof, DilofEngine);
+#[wasm_bindgen]
+impl Dilof {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        num_neighbors: usize,
+        window_size: usize,
+        threshold: Option<f64>,
+    ) -> Result<Dilof, JsError> {
+        Ok(Self {
+            inner: DilofEngine::new(num_neighbors, window_size, threshold).map_err(to_js_err)?,
+        })
+    }
+}
+
+wasm_detector!(Milof, MilofEngine);
+#[wasm_bindgen]
+impl Milof {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        num_neighbors: usize,
+        window_size: usize,
+        num_summaries: usize,
+        seed: u32,
+    ) -> Result<Milof, JsError> {
+        Ok(Self {
+            inner: MilofEngine::new(num_neighbors, window_size, num_summaries, seed)
+                .map_err(to_js_err)?,
+        })
+    }
+}
+
+// =========================================================================
+// 4 Concept Drift Detectors
+// =========================================================================
+
+#[wasm_bindgen]
+pub struct Adwin {
+    inner: AdwinEngine,
+}
+
+#[wasm_bindgen]
+impl Adwin {
+    #[wasm_bindgen(constructor)]
+    pub fn new(delta: f64, max_buckets: usize) -> Result<Adwin, JsError> {
+        Ok(Self {
+            inner: AdwinEngine::new(delta, max_buckets).map_err(to_js_err)?,
+        })
+    }
+
+    pub fn update(&mut self, value: f64) {
+        self.inner.update_scalar(value);
+    }
+
+    pub fn get(&self) -> f64 {
+        self.inner.get()
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn width(&self) -> usize {
+        self.inner.width
+    }
+
+    #[wasm_bindgen(getter, js_name = driftDetected)]
+    pub fn drift_detected(&self) -> bool {
+        self.inner.drift_detected
+    }
+
+    #[wasm_bindgen(js_name = toBytes)]
+    pub fn to_bytes(&self) -> Vec<u8> {
+        self.inner.to_bytes()
+    }
+
+    #[wasm_bindgen(js_name = fromBytes)]
+    pub fn from_bytes(bytes: &[u8]) -> Result<Adwin, JsError> {
+        Ok(Self {
+            inner: AdwinEngine::from_bytes(bytes).map_err(to_js_err)?,
+        })
+    }
+}
+
+#[wasm_bindgen]
+pub struct Ddm {
+    inner: DdmEngine,
+}
+
+#[wasm_bindgen]
+impl Ddm {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        warning_level: f64,
+        drift_level: f64,
+        min_num_items: usize,
+    ) -> Result<Ddm, JsError> {
+        Ok(Self {
+            inner: DdmEngine::new(warning_level, drift_level, min_num_items).map_err(to_js_err)?,
+        })
+    }
+
+    pub fn update(&mut self, value: f64) {
+        self.inner.update_scalar(value);
+    }
+
+    pub fn get(&self) -> f64 {
+        self.inner.get()
+    }
+
+    #[wasm_bindgen(getter, js_name = numItems)]
+    pub fn num_items(&self) -> usize {
+        self.inner.num_items
+    }
+
+    #[wasm_bindgen(getter, js_name = driftDetected)]
+    pub fn drift_detected(&self) -> bool {
+        self.inner.drift_detected
+    }
+
+    #[wasm_bindgen(getter, js_name = warningDetected)]
+    pub fn warning_detected(&self) -> bool {
+        self.inner.warning_detected
+    }
+
+    #[wasm_bindgen(js_name = toBytes)]
+    pub fn to_bytes(&self) -> Vec<u8> {
+        self.inner.to_bytes()
+    }
+
+    #[wasm_bindgen(js_name = fromBytes)]
+    pub fn from_bytes(bytes: &[u8]) -> Result<Ddm, JsError> {
+        Ok(Self {
+            inner: DdmEngine::from_bytes(bytes).map_err(to_js_err)?,
+        })
+    }
+}
+
+#[wasm_bindgen]
+pub struct Eddm {
+    inner: EddmEngine,
+}
+
+#[wasm_bindgen]
+impl Eddm {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        warning_threshold: f64,
+        drift_threshold: f64,
+        min_num_errors: usize,
+    ) -> Result<Eddm, JsError> {
+        Ok(Self {
+            inner: EddmEngine::new(warning_threshold, drift_threshold, min_num_errors)
+                .map_err(to_js_err)?,
+        })
+    }
+
+    pub fn update(&mut self, value: f64) {
+        self.inner.update_scalar(value);
+    }
+
+    pub fn get(&self) -> f64 {
+        self.inner.get()
+    }
+
+    #[wasm_bindgen(getter, js_name = numItems)]
+    pub fn num_items(&self) -> usize {
+        self.inner.num_items
+    }
+
+    #[wasm_bindgen(getter, js_name = numErrors)]
+    pub fn num_errors(&self) -> usize {
+        self.inner.num_errors
+    }
+
+    #[wasm_bindgen(getter, js_name = driftDetected)]
+    pub fn drift_detected(&self) -> bool {
+        self.inner.drift_detected
+    }
+
+    #[wasm_bindgen(getter, js_name = warningDetected)]
+    pub fn warning_detected(&self) -> bool {
+        self.inner.warning_detected
+    }
+
+    #[wasm_bindgen(js_name = toBytes)]
+    pub fn to_bytes(&self) -> Vec<u8> {
+        self.inner.to_bytes()
+    }
+
+    #[wasm_bindgen(js_name = fromBytes)]
+    pub fn from_bytes(bytes: &[u8]) -> Result<Eddm, JsError> {
+        Ok(Self {
+            inner: EddmEngine::from_bytes(bytes).map_err(to_js_err)?,
+        })
+    }
+}
+
+#[wasm_bindgen]
+pub struct PageHinkley {
+    inner: PageHinkleyEngine,
+}
+
+#[wasm_bindgen]
+impl PageHinkley {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        delta: f64,
+        threshold: f64,
+        min_instances: usize,
+    ) -> Result<PageHinkley, JsError> {
+        Ok(Self {
+            inner: PageHinkleyEngine::new(delta, threshold, min_instances).map_err(to_js_err)?,
+        })
+    }
+
+    pub fn update(&mut self, value: f64) {
+        self.inner.update_scalar(value);
+    }
+
+    pub fn get(&self) -> f64 {
+        self.inner.get()
+    }
+
+    pub fn reset(&mut self) {
+        self.inner.reset();
+    }
+
+    #[wasm_bindgen(getter, js_name = numItems)]
+    pub fn num_items(&self) -> usize {
+        self.inner.num_items
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn mean(&self) -> f64 {
+        self.inner.mean
+    }
+
+    #[wasm_bindgen(getter, js_name = gPlus)]
+    pub fn g_plus(&self) -> f64 {
+        self.inner.g_plus
+    }
+
+    #[wasm_bindgen(getter, js_name = gMinus)]
+    pub fn g_minus(&self) -> f64 {
+        self.inner.g_minus
+    }
+
+    #[wasm_bindgen(getter, js_name = driftDetected)]
+    pub fn drift_detected(&self) -> bool {
+        self.inner.drift_detected
+    }
+
+    #[wasm_bindgen(js_name = toBytes)]
+    pub fn to_bytes(&self) -> Vec<u8> {
+        self.inner.to_bytes()
+    }
+
+    #[wasm_bindgen(js_name = fromBytes)]
+    pub fn from_bytes(bytes: &[u8]) -> Result<PageHinkley, JsError> {
+        Ok(Self {
+            inner: PageHinkleyEngine::from_bytes(bytes).map_err(to_js_err)?,
+        })
+    }
+}
+
+// =========================================================================
+// 3 Postprocessors
+// =========================================================================
+
+#[wasm_bindgen]
+pub struct AveragePostprocessor {
+    inner: AveragePostprocessorEngine,
+}
+
+#[wasm_bindgen]
+impl AveragePostprocessor {
+    #[wasm_bindgen(constructor)]
+    pub fn new(window_size: Option<usize>) -> Result<AveragePostprocessor, JsError> {
+        Ok(Self {
+            inner: AveragePostprocessorEngine::new(window_size).map_err(to_js_err)?,
+        })
+    }
+
+    #[wasm_bindgen(js_name = fitPartial)]
+    pub fn fit_partial(&mut self, score: f64) {
+        self.inner.fit_scalar(score);
+    }
+
+    #[wasm_bindgen(js_name = transformPartial)]
+    pub fn transform_partial(&self) -> f64 {
+        self.inner.transform_scalar()
+    }
+
+    #[wasm_bindgen(js_name = fitTransformPartial)]
+    pub fn fit_transform_partial(&mut self, score: f64) -> f64 {
+        self.inner.fit_transform_scalar(score)
+    }
+
+    #[wasm_bindgen(js_name = fitTransformBatch)]
+    pub fn fit_transform_batch(&mut self, scores: &[f64]) -> Vec<f64> {
+        scores
+            .iter()
+            .map(|&s| self.inner.fit_transform_scalar(s))
+            .collect()
+    }
+
+    #[wasm_bindgen(js_name = toBytes)]
+    pub fn to_bytes(&self) -> Vec<u8> {
+        self.inner.to_bytes()
+    }
+
+    #[wasm_bindgen(js_name = fromBytes)]
+    pub fn from_bytes(bytes: &[u8]) -> Result<AveragePostprocessor, JsError> {
+        Ok(Self {
+            inner: AveragePostprocessorEngine::from_bytes(bytes).map_err(to_js_err)?,
+        })
+    }
+}
+
+#[wasm_bindgen]
+pub struct MaxPostprocessor {
+    inner: MaxPostprocessorEngine,
+}
+
+#[wasm_bindgen]
+impl MaxPostprocessor {
+    #[wasm_bindgen(constructor)]
+    pub fn new(window_size: Option<usize>) -> Result<MaxPostprocessor, JsError> {
+        Ok(Self {
+            inner: MaxPostprocessorEngine::new(window_size).map_err(to_js_err)?,
+        })
+    }
+
+    #[wasm_bindgen(js_name = fitPartial)]
+    pub fn fit_partial(&mut self, score: f64) {
+        self.inner.fit_scalar(score);
+    }
+
+    #[wasm_bindgen(js_name = transformPartial)]
+    pub fn transform_partial(&self) -> f64 {
+        self.inner.transform_scalar()
+    }
+
+    #[wasm_bindgen(js_name = fitTransformPartial)]
+    pub fn fit_transform_partial(&mut self, score: f64) -> f64 {
+        self.inner.fit_transform_scalar(score)
+    }
+
+    #[wasm_bindgen(js_name = fitTransformBatch)]
+    pub fn fit_transform_batch(&mut self, scores: &[f64]) -> Vec<f64> {
+        scores
+            .iter()
+            .map(|&s| self.inner.fit_transform_scalar(s))
+            .collect()
+    }
+
+    #[wasm_bindgen(js_name = toBytes)]
+    pub fn to_bytes(&self) -> Vec<u8> {
+        self.inner.to_bytes()
+    }
+
+    #[wasm_bindgen(js_name = fromBytes)]
+    pub fn from_bytes(bytes: &[u8]) -> Result<MaxPostprocessor, JsError> {
+        Ok(Self {
+            inner: MaxPostprocessorEngine::from_bytes(bytes).map_err(to_js_err)?,
+        })
+    }
+}
+
+#[wasm_bindgen]
+pub struct ZScorePostprocessor {
+    inner: ZScorePostprocessorEngine,
+}
+
+#[wasm_bindgen]
+impl ZScorePostprocessor {
+    #[wasm_bindgen(constructor)]
+    pub fn new(window_size: Option<usize>) -> Result<ZScorePostprocessor, JsError> {
+        Ok(Self {
+            inner: ZScorePostprocessorEngine::new(window_size).map_err(to_js_err)?,
+        })
+    }
+
+    #[wasm_bindgen(js_name = fitPartial)]
+    pub fn fit_partial(&mut self, score: f64) {
+        self.inner.fit_scalar(score);
+    }
+
+    #[wasm_bindgen(js_name = transformPartial)]
+    pub fn transform_partial(&self, score: f64) -> f64 {
+        self.inner.transform_scalar(score)
+    }
+
+    #[wasm_bindgen(js_name = fitTransformPartial)]
+    pub fn fit_transform_partial(&mut self, score: f64) -> f64 {
+        self.inner.fit_transform_scalar(score)
+    }
+
+    #[wasm_bindgen(js_name = fitTransformBatch)]
+    pub fn fit_transform_batch(&mut self, scores: &[f64]) -> Vec<f64> {
+        scores
+            .iter()
+            .map(|&s| self.inner.fit_transform_scalar(s))
+            .collect()
+    }
+
+    #[wasm_bindgen(js_name = toBytes)]
+    pub fn to_bytes(&self) -> Vec<u8> {
+        self.inner.to_bytes()
+    }
+
+    #[wasm_bindgen(js_name = fromBytes)]
+    pub fn from_bytes(bytes: &[u8]) -> Result<ZScorePostprocessor, JsError> {
+        Ok(Self {
+            inner: ZScorePostprocessorEngine::from_bytes(bytes).map_err(to_js_err)?,
+        })
+    }
+}
+
+// =========================================================================
+// 4 Preprocessors & Calibrators
+// =========================================================================
+
+#[wasm_bindgen]
+pub struct StandardScaler {
+    inner: StandardScalerEngine,
+}
+
+#[wasm_bindgen]
+impl StandardScaler {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> StandardScaler {
+        Self {
+            inner: StandardScalerEngine::new(),
+        }
+    }
+
+    #[wasm_bindgen(js_name = fitPartial)]
+    pub fn fit_partial(&mut self, x: &[f64]) -> Result<(), JsError> {
+        self.inner.fit_partial(x).map_err(to_js_err)
+    }
+
+    #[wasm_bindgen(js_name = transformPartial)]
+    pub fn transform_partial(&self, x: &[f64]) -> Result<Vec<f64>, JsError> {
+        let mut out = vec![0.0f64; x.len()];
+        self.inner.transform_into(x, &mut out).map_err(to_js_err)?;
+        Ok(out)
+    }
+
+    #[wasm_bindgen(js_name = fitTransformPartial)]
+    pub fn fit_transform_partial(&mut self, x: &[f64]) -> Result<Vec<f64>, JsError> {
+        let mut out = vec![0.0f64; x.len()];
+        self.inner
+            .fit_transform_partial_into(x, &mut out)
+            .map_err(to_js_err)?;
+        Ok(out)
+    }
+
+    #[wasm_bindgen(js_name = transformBatch)]
+    pub fn transform_batch(
+        &self,
+        x: &[f64],
+        num_instances: usize,
+        num_features: usize,
+    ) -> Result<Vec<f64>, JsError> {
+        check_batch_shape(x.len(), num_instances, num_features).map_err(to_js_err)?;
+        let mut out = vec![0.0f64; x.len()];
+        self.inner
+            .transform_batch(x, num_instances, num_features, &mut out)
+            .map_err(to_js_err)?;
+        Ok(out)
+    }
+
+    #[wasm_bindgen(js_name = fitTransformBatch)]
+    pub fn fit_transform_batch(
+        &mut self,
+        x: &[f64],
+        num_instances: usize,
+        num_features: usize,
+    ) -> Result<Vec<f64>, JsError> {
+        check_batch_shape(x.len(), num_instances, num_features).map_err(to_js_err)?;
+        let mut out = vec![0.0f64; x.len()];
+        self.inner
+            .fit_transform_batch(x, num_instances, num_features, &mut out)
+            .map_err(to_js_err)?;
+        Ok(out)
+    }
+
+    #[wasm_bindgen(js_name = toBytes)]
+    pub fn to_bytes(&self) -> Vec<u8> {
+        self.inner.to_bytes()
+    }
+
+    #[wasm_bindgen(js_name = fromBytes)]
+    pub fn from_bytes(bytes: &[u8]) -> Result<StandardScaler, JsError> {
+        Ok(Self {
+            inner: StandardScalerEngine::from_bytes(bytes).map_err(to_js_err)?,
+        })
+    }
+}
+
+#[wasm_bindgen]
+pub struct ConformalCalibrator {
+    inner: ConformalEngine,
+}
+
+#[wasm_bindgen]
+impl ConformalCalibrator {
+    #[wasm_bindgen(constructor)]
+    pub fn new(window_size: usize) -> Result<ConformalCalibrator, JsError> {
+        Ok(Self {
+            inner: ConformalEngine::new(window_size).map_err(to_js_err)?,
+        })
+    }
+
+    #[wasm_bindgen(js_name = fitPartial)]
+    pub fn fit_partial(&mut self, score: f64) {
+        self.inner.fit_scalar(score);
+    }
+
+    #[wasm_bindgen(js_name = transformPartial)]
+    pub fn transform_partial(&self, score: f64) -> f64 {
+        self.inner.transform_scalar(score)
+    }
+
+    #[wasm_bindgen(js_name = fitTransformPartial)]
+    pub fn fit_transform_partial(&mut self, score: f64) -> f64 {
+        self.inner.fit_transform_scalar(score)
+    }
+
+    #[wasm_bindgen(js_name = fitBatch)]
+    pub fn fit_batch(&mut self, scores: &[f64]) {
+        self.inner.fit_batch(scores);
+    }
+
+    #[wasm_bindgen(js_name = transformBatch)]
+    pub fn transform_batch(&self, scores: &[f64]) -> Vec<f64> {
+        let mut out = vec![0.0f64; scores.len()];
+        self.inner.transform_batch(scores, &mut out);
+        out
+    }
+
+    #[wasm_bindgen(js_name = fitTransformBatch)]
+    pub fn fit_transform_batch(&mut self, scores: &[f64]) -> Vec<f64> {
+        let mut out = vec![0.0f64; scores.len()];
+        self.inner.fit_transform_batch(scores, &mut out);
+        out
+    }
+
+    #[wasm_bindgen(js_name = toBytes)]
+    pub fn to_bytes(&self) -> Vec<u8> {
+        self.inner.to_bytes()
+    }
+
+    #[wasm_bindgen(js_name = fromBytes)]
+    pub fn from_bytes(bytes: &[u8]) -> Result<ConformalCalibrator, JsError> {
+        Ok(Self {
+            inner: ConformalEngine::from_bytes(bytes).map_err(to_js_err)?,
+        })
+    }
+}
+
+#[wasm_bindgen]
+pub struct OneShotStl {
+    inner: OneShotStlEngine,
+}
+
+#[wasm_bindgen]
+impl OneShotStl {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        period: usize,
+        lam: f64,
+        num_init_periods: usize,
+        num_iterations: usize,
+        shift_window: usize,
+        shift_threshold: f64,
+    ) -> Result<OneShotStl, JsError> {
+        Ok(Self {
+            inner: OneShotStlEngine::new(
+                period,
+                lam,
+                num_init_periods,
+                num_iterations,
+                shift_window,
+                shift_threshold,
+            )
+            .map_err(to_js_err)?,
+        })
+    }
+
+    #[wasm_bindgen(js_name = fitTransformPartial)]
+    pub fn fit_transform_partial(&mut self, value: f64) -> f64 {
+        self.inner.step_scalar(value, true)
+    }
+
+    #[wasm_bindgen(js_name = transformPartial)]
+    pub fn transform_partial(&mut self, value: f64) -> f64 {
+        self.inner.step_scalar(value, false)
+    }
+
+    #[wasm_bindgen(js_name = fitTransformBatch)]
+    pub fn fit_transform_batch(&mut self, values: &[f64]) -> Vec<f64> {
+        let mut out = vec![0.0f64; values.len()];
+        self.inner.fit_transform_batch(values, &mut out);
+        out
+    }
+
+    #[wasm_bindgen(js_name = toBytes)]
+    pub fn to_bytes(&self) -> Vec<u8> {
+        self.inner.to_bytes()
+    }
+
+    #[wasm_bindgen(js_name = fromBytes)]
+    pub fn from_bytes(bytes: &[u8]) -> Result<OneShotStl, JsError> {
+        Ok(Self {
+            inner: OneShotStlEngine::from_bytes(bytes).map_err(to_js_err)?,
+        })
+    }
+}
+
+#[wasm_bindgen]
+pub struct DrainLogParser {
+    inner: DrainEngine,
+}
+
+#[wasm_bindgen]
+impl DrainLogParser {
+    #[wasm_bindgen(constructor)]
+    pub fn new(depth: usize, st: f64, max_child: usize) -> Result<DrainLogParser, JsError> {
+        Ok(Self {
+            inner: DrainEngine::new(depth, st, max_child).map_err(to_js_err)?,
+        })
+    }
+
+    #[wasm_bindgen(js_name = fitTransformPartial)]
+    pub fn fit_transform_partial(&mut self, line: &str) -> f64 {
+        self.inner.fit_transform_line(line)
+    }
+
+    #[wasm_bindgen(js_name = transformPartial)]
+    pub fn transform_partial(&self, line: &str) -> f64 {
+        self.inner.transform_line(line)
+    }
+
+    #[wasm_bindgen(js_name = toBytes)]
+    pub fn to_bytes(&self) -> Vec<u8> {
+        self.inner.to_bytes()
+    }
+
+    #[wasm_bindgen(js_name = fromBytes)]
+    pub fn from_bytes(bytes: &[u8]) -> Result<DrainLogParser, JsError> {
+        Ok(Self {
+            inner: DrainEngine::from_bytes(bytes).map_err(to_js_err)?,
+        })
+    }
+}
+
+// =========================================================================
+// 2 Streaming Evaluation Metrics
+// =========================================================================
+
+#[wasm_bindgen]
+pub struct TimeDecayedAuroc {
+    inner: TimeDecayedAurocEngine,
+}
+
+#[wasm_bindgen]
+impl TimeDecayedAuroc {
+    #[wasm_bindgen(constructor)]
+    pub fn new(decay_factor: f64) -> Result<TimeDecayedAuroc, JsError> {
+        Ok(Self {
+            inner: TimeDecayedAurocEngine::new(decay_factor).map_err(to_js_err)?,
+        })
+    }
+
+    pub fn update(&mut self, y_true: i32, y_pred: f64) -> Result<(), JsError> {
+        self.inner.update(y_true as i64, y_pred).map_err(to_js_err)
+    }
+
+    #[wasm_bindgen(js_name = updateBatch)]
+    pub fn update_batch(&mut self, y_true: &[i32], y_pred: &[f64]) -> Result<(), JsError> {
+        let labels: Vec<i64> = y_true.iter().map(|&v| v as i64).collect();
+        self.inner.update_batch(&labels, y_pred).map_err(to_js_err)
+    }
+
+    #[wasm_bindgen(js_name = hasBothClasses)]
+    pub fn has_both_classes(&self) -> bool {
+        self.inner.has_both_classes()
+    }
+
+    pub fn get(&self) -> Result<f64, JsError> {
+        self.inner.get().map_err(to_js_err)
+    }
+
+    #[wasm_bindgen(js_name = toBytes)]
+    pub fn to_bytes(&self) -> Vec<u8> {
+        self.inner.to_bytes()
+    }
+
+    #[wasm_bindgen(js_name = fromBytes)]
+    pub fn from_bytes(bytes: &[u8]) -> Result<TimeDecayedAuroc, JsError> {
+        Ok(Self {
+            inner: TimeDecayedAurocEngine::from_bytes(bytes).map_err(to_js_err)?,
+        })
+    }
+}
+
+#[wasm_bindgen]
+pub struct WindowedAuroc {
+    inner: WindowedAurocEngine,
+}
+
+#[wasm_bindgen]
+impl WindowedAuroc {
+    #[wasm_bindgen(constructor)]
+    pub fn new(window_size: usize, ignore_nonempty_last: bool) -> Result<WindowedAuroc, JsError> {
+        Ok(Self {
+            inner: WindowedAurocEngine::new(window_size, ignore_nonempty_last)
+                .map_err(to_js_err)?,
+        })
+    }
+
+    pub fn update(&mut self, y_true: i32, y_pred: f64) -> Result<(), JsError> {
+        self.inner.update(y_true as i64, y_pred).map_err(to_js_err)
+    }
+
+    #[wasm_bindgen(js_name = updateBatch)]
+    pub fn update_batch(&mut self, y_true: &[i32], y_pred: &[f64]) -> Result<(), JsError> {
+        let labels: Vec<i64> = y_true.iter().map(|&v| v as i64).collect();
+        self.inner.update_batch(&labels, y_pred).map_err(to_js_err)
+    }
+
+    pub fn get(&self) -> Result<Option<f64>, JsError> {
+        self.inner.get().map_err(to_js_err)
+    }
+
+    #[wasm_bindgen(js_name = toBytes)]
+    pub fn to_bytes(&self) -> Vec<u8> {
+        self.inner.to_bytes()
+    }
+
+    #[wasm_bindgen(js_name = fromBytes)]
+    pub fn from_bytes(bytes: &[u8]) -> Result<WindowedAuroc, JsError> {
+        Ok(Self {
+            inner: WindowedAurocEngine::from_bytes(bytes).map_err(to_js_err)?,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn check_batch_shape_validates_dimensions() {
+        assert!(check_batch_shape(12, 4, 3).is_ok());
+        assert!(check_batch_shape(10, 4, 3).is_err());
+        assert!(check_batch_shape(0, usize::MAX, 2).is_err());
+    }
+
+    #[test]
+    fn detector_and_transform_engines_construct_and_roundtrip() {
+        let mut hst =
+            HalfSpaceTreesEngine::new(&[-2.0, -2.0], &[2.0, 2.0], 8, 4, 16, 42, None).unwrap();
+        let data = [0.0, 0.0, 0.2, -0.1, -0.2, 0.2, 5.0, 5.0];
+        let mut out = [0.0f64; 4];
+        hst.fit_score_batch(&data, 4, 2, &mut out).unwrap();
+        assert!(out.iter().all(|v| v.is_finite()));
+
+        let snap = hst.to_bytes();
+        let restored = HalfSpaceTreesEngine::from_bytes(&snap).unwrap();
+        assert!((restored.score_partial(&[5.0, 5.0]).unwrap() - hst.score_partial(&[5.0, 5.0]).unwrap()).abs() < 1e-12);
+
+        let mut scaler = StandardScalerEngine::new();
+        let mut scaled = [0.0f64; 8];
+        scaler.fit_transform_batch(&data, 4, 2, &mut scaled).unwrap();
+        assert!(scaled.iter().all(|v| v.is_finite()));
+
+        let mut auroc = TimeDecayedAurocEngine::new(0.95).unwrap();
+        auroc.update_batch(&[0, 0, 1, 1], &[0.1, 0.2, 0.8, 0.9]).unwrap();
+        assert!(auroc.has_both_classes());
+        assert!((auroc.get().unwrap() - 1.0).abs() < 1e-12);
+    }
+}

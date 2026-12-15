@@ -54,7 +54,7 @@ jobs:
         run: uv pip install --system --group test . "maturin==1.8.0"
       - name: Run Rust unit tests, doctests, clippy, and package check
         run: |
-          cargo test --manifest-path rust/Cargo.toml -p pysad -p pysad-c --locked
+          cargo test --manifest-path rust/Cargo.toml -p pysad -p pysad-c -p pysad-wasm --locked
           cargo test --manifest-path rust/Cargo.toml -p pysad --no-default-features --locked
           cargo test --manifest-path rust/Cargo.toml --doc -p pysad --locked
           cargo clippy --manifest-path rust/Cargo.toml -p pysad -p pysad-c --all-targets --locked -- -D warnings
@@ -286,6 +286,50 @@ jobs:
         with:
           name: pysad-c-sdk-${{ matrix.name }}
           path: rust/dist-c-sdk/*
+
+  build-wasm:
+    name: Build WebAssembly / npm package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.merged && github.event.pull_request.merge_commit_sha || '' }}
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+
+      - name: Install wasm32 target and wasm-pack
+        run: |
+          rustup target add wasm32-unknown-unknown
+          curl -fsSL -o wasm-pack.tar.gz "https://github.com/wasm-bindgen/wasm-pack/releases/download/v0.15.1/wasm-pack-v0.15.1-x86_64-unknown-linux-musl.tar.gz"
+          echo "410101009739b9d01c7d5affaaad6e9c9a24b4cba6791a4805db8e89b9bf7af2  wasm-pack.tar.gz" | sha256sum -c -
+          tar -xzf wasm-pack.tar.gz
+          install -m 755 wasm-pack-v0.15.1-x86_64-unknown-linux-musl/wasm-pack /usr/local/bin/wasm-pack
+          rm -rf wasm-pack.tar.gz wasm-pack-v0.15.1-x86_64-unknown-linux-musl
+
+      - name: Build Node.js and Web WASM targets and smoke-test npm package
+        run: |
+          wasm-pack build rust/crates/pysad-wasm --target nodejs --release --out-dir ../../target/wasm-node -- --locked
+          wasm-pack build rust/crates/pysad-wasm --target web --release --out-dir ../../target/wasm-web -- --locked
+          node rust/crates/pysad-wasm/scripts/package_npm.mjs
+          node rust/crates/pysad-wasm/tests/smoke.mjs
+          (cd rust/dist-npm && npm pack --dry-run)
+
+      - name: Upload npm package artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pysad-wasm-npm
+          path: rust/dist-npm
 
   build-wheels:
     name: Build wheels (${{ matrix.name }})

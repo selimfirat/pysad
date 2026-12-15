@@ -1,5 +1,5 @@
-#ifndef PYSAD_KERNELS_H
-#define PYSAD_KERNELS_H
+#ifndef PYSAD_H
+#define PYSAD_H
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -213,4 +213,4 @@ int32_t pysad_metric_get(const PySadMetric* ptr, double* out_value);
 }
 #endif
 
-#endif /* PYSAD_KERNELS_H */
+#endif /* PYSAD_H */

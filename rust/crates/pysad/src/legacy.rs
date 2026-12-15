@@ -27,7 +27,7 @@ use pyo3::prelude::*;
 /// Returns:
 ///     A `float64` array of shape `(num_projections,)`. Zero-width histograms return zero.
 #[pyfunction]
-pub(crate) fn loda_neg_log_densities(
+pub fn loda_neg_log_densities(
     py: Python<'_>,
     indices: PyReadonlyArray1<'_, f64>,
     histograms: PyReadonlyArray2<'_, f64>,
@@ -112,7 +112,7 @@ fn recompute_centers(centers: &mut Array2<f64>, sums: &[f64], counts: &[f64]) ->
 ///     Centers with shape `(num_centers, num_features)` and dtype `float64`.
 ///     Empty clusters keep their old centers. Distance ties select the first center.
 #[pyfunction]
-pub(crate) fn streamkm_lloyd(
+pub fn streamkm_lloyd(
     py: Python<'_>,
     points: PyReadonlyArray2<'_, f64>,
     weights: PyReadonlyArray1<'_, f64>,
@@ -172,7 +172,7 @@ pub(crate) fn streamkm_lloyd(
 ///     contains the flat mass cell indices visited in one tree.
 #[pyfunction]
 #[pyo3(signature = (x, split_atts, split_values, max_depth))]
-pub(crate) fn half_space_trees_path(
+pub fn half_space_trees_path(
     py: Python<'_>,
     x: PyReadonlyArray1<'_, f64>,
     split_atts: PyReadonlyArray2<'_, u16>,
@@ -267,7 +267,7 @@ fn route_single_tree(
 ///     index for each tree. Empty trees return -1.
 #[pyfunction]
 #[pyo3(signature = (x, roots, dim, cut, left, right))]
-pub(crate) fn rrcf_route_to_leaf(
+pub fn rrcf_route_to_leaf(
     _py: Python<'_>,
     x: PyReadonlyArray1<'_, f64>,
     roots: PyReadonlyArray1<'_, i32>,
@@ -309,7 +309,7 @@ pub(crate) fn rrcf_route_to_leaf(
 ///     A float64 scalar: the sum of CoDisp values across all trees.
 #[pyfunction]
 #[pyo3(signature = (leaves, init_counts, parent, sibling, count))]
-pub(crate) fn rrcf_codisp_sum(
+pub fn rrcf_codisp_sum(
     _py: Python<'_>,
     leaves: PyReadonlyArray1<'_, i32>,
     init_counts: PyReadonlyArray1<'_, i32>,

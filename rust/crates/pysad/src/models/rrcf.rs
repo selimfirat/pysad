@@ -1,6 +1,7 @@
 use std::borrow::Cow;
 use std::collections::VecDeque;
 
+#[cfg(feature = "parallel")]
 use rayon::prelude::*;
 
 use crate::core::error::{KernelError, KernelResult};
@@ -846,6 +847,7 @@ impl StreamingDetector for RrcfEngine {
         if n == 0 {
             return Ok(());
         }
+        #[cfg(feature = "parallel")]
         if self.num_trees >= 32 && n >= 64 {
             out.par_iter_mut()
                 .enumerate()

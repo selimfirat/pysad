@@ -216,7 +216,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "pysad_kernels"
+name = "pysad"
 version = "0.2.0"
 dependencies = [
  "matrixmultiply",
@@ -225,6 +225,21 @@ dependencies = [
  "rayon",
  "realfft",
  "rustfft",
+]
+
+[[package]]
+name = "pysad-c"
+version = "0.2.0"
+dependencies = [
+ "pysad",
+]
+
+[[package]]
+name = "pysad_kernels"
+version = "0.2.0"
+dependencies = [
+ "pyo3",
+ "pysad",
 ]
 
 [[package]]

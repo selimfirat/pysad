@@ -2,7 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-#include "pysad_kernels.h"
+#include "pysad.h"
 
 #define CHECK(cond)                                                          \
     do {                                                                     \

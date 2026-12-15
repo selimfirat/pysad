@@ -1,5 +1,6 @@
 use std::collections::VecDeque;
 
+#[cfg(feature = "parallel")]
 use rayon::prelude::*;
 
 use crate::core::error::{KernelError, KernelResult};
@@ -735,6 +736,7 @@ impl StreamingDetector for OnlineIsolationForestEngine {
                 self.num_features
             )));
         }
+        #[cfg(feature = "parallel")]
         if self.num_trees >= 32 && n >= 64 {
             let per_tree: Vec<Vec<f64>> = self
                 .trees

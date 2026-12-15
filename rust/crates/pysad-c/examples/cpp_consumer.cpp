@@ -1,4 +1,4 @@
-#include "pysad_kernels.hpp"
+#include "pysad.hpp"
 
 #include <cmath>
 #include <cstdio>

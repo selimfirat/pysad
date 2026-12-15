@@ -2,7 +2,7 @@
 use numpy::{IntoPyArray, PyArray1, PyArrayMethods, PyReadonlyArray2};
 #[cfg(feature = "python")]
 use pyo3::prelude::*;
-#[cfg(feature = "python")]
+#[cfg(all(feature = "python", feature = "parallel"))]
 use rayon::prelude::*;
 
 use crate::core::error::{KernelError, KernelResult};
@@ -574,15 +574,30 @@ pub fn run_multi_stream_fit_score<'py>(
     }
 
     let results: Vec<KernelResult<Vec<f64>>> = py.detach(|| {
-        slots
-            .par_iter_mut()
-            .zip(data.par_iter())
-            .map(|(det, (xs, n, d))| {
-                let mut out = vec![0.0f64; *n];
-                det.fit_score_batch(xs, *n, *d, &mut out)?;
-                Ok(out)
-            })
-            .collect()
+        #[cfg(feature = "parallel")]
+        {
+            slots
+                .par_iter_mut()
+                .zip(data.par_iter())
+                .map(|(det, (xs, n, d))| {
+                    let mut out = vec![0.0f64; *n];
+                    det.fit_score_batch(xs, *n, *d, &mut out)?;
+                    Ok(out)
+                })
+                .collect()
+        }
+        #[cfg(not(feature = "parallel"))]
+        {
+            slots
+                .iter_mut()
+                .zip(data.iter())
+                .map(|(det, (xs, n, d))| {
+                    let mut out = vec![0.0f64; *n];
+                    det.fit_score_batch(xs, *n, *d, &mut out)?;
+                    Ok(out)
+                })
+                .collect()
+        }
     });
 
     for (d_obj, slot) in detectors.iter().zip(slots) {
@@ -834,10 +849,20 @@ pub fn fused_ensemble_fit_score_batch<'py>(
     };
     let (mut members, handles) = take_ensemble_members(members_spec)?;
     let res: KernelResult<Vec<Vec<f64>>> = py.detach(|| {
-        members
-            .par_iter_mut()
-            .map(|mem| mem.fit_score_batch(slice, n, d))
-            .collect()
+        #[cfg(feature = "parallel")]
+        {
+            members
+                .par_iter_mut()
+                .map(|mem| mem.fit_score_batch(slice, n, d))
+                .collect()
+        }
+        #[cfg(not(feature = "parallel"))]
+        {
+            members
+                .iter_mut()
+                .map(|mem| mem.fit_score_batch(slice, n, d))
+                .collect()
+        }
     });
     restore_ensemble_members(members, &handles);
     let cols = res?;
@@ -876,10 +901,20 @@ pub fn fused_ensemble_score_batch<'py>(
     };
     let (mut members, handles) = take_ensemble_members(members_spec)?;
     let res: KernelResult<Vec<Vec<f64>>> = py.detach(|| {
-        members
-            .par_iter_mut()
-            .map(|mem| mem.score_batch(slice, n, d))
-            .collect()
+        #[cfg(feature = "parallel")]
+        {
+            members
+                .par_iter_mut()
+                .map(|mem| mem.score_batch(slice, n, d))
+                .collect()
+        }
+        #[cfg(not(feature = "parallel"))]
+        {
+            members
+                .iter_mut()
+                .map(|mem| mem.score_batch(slice, n, d))
+                .collect()
+        }
     });
     restore_ensemble_members(members, &handles);
     let cols = res?;

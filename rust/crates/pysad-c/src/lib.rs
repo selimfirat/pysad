@@ -4,8 +4,8 @@ use std::cell::RefCell;
 use std::ffi::{c_char, CString};
 use std::ptr;
 
-use crate::core::error::{KernelError, KernelResult};
-use crate::models::{
+use pysad::core::error::{KernelError, KernelResult};
+use pysad::models::{
     absad::AbsadEngine, damp::DampEngine, denstream::DenStreamEngine, dilof::DilofEngine,
     exact_storm::ExactStormEngine, expose::ExposeEngine, fluxev::FluxEvEngine,
     half_space_trees::HalfSpaceTreesEngine, incremental_lof::IncrementalLofEngine,
@@ -16,14 +16,14 @@ use crate::models::{
     sand::SandEngine, sdostream::SdoStreamEngine, stream_km_plusplus::StreamKmPlusPlusEngine,
     teda::TedaEngine, xstream::XStreamEngine, StreamingDetector,
 };
-use crate::pipeline::{DetectorSlot, EnsembleMember, PostprocessorSlot, PreprocessorSlot};
-use crate::statistics::{
+use pysad::pipeline::{DetectorSlot, EnsembleMember, PostprocessorSlot, PreprocessorSlot};
+use pysad::statistics::{
     adwin::AdwinEngine,
     ddm::{DdmEngine, EddmEngine},
     metrics::{TimeDecayedAurocEngine, WindowedAurocEngine},
     page_hinkley::PageHinkleyEngine,
 };
-use crate::transforms::{
+use pysad::transforms::{
     conformal::ConformalEngine,
     one_shot_stl::OneShotStlEngine,
     postprocessors::{

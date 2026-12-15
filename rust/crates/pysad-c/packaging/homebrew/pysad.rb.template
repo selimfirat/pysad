@@ -1,0 +1,52 @@
+class Pysad < Formula
+  desc "C11 and C++20 streaming anomaly detection SDK from PySAD (zero Python dependency)"
+  homepage "https://github.com/selimfirat/pysad"
+  license "BSD-3-Clause"
+  version "@VERSION@"
+
+  on_macos do
+    on_arm do
+      url "https://github.com/selimfirat/pysad/releases/download/v@VERSION@/pysad-c-sdk-macos-arm64.tar.gz"
+      sha256 "@SHA256_MACOS_ARM64@"
+    end
+  end
+
+  on_linux do
+    on_intel do
+      url "https://github.com/selimfirat/pysad/releases/download/v@VERSION@/pysad-c-sdk-linux-x86_64.tar.gz"
+      sha256 "@SHA256_LINUX_X86_64@"
+    end
+    on_arm do
+      url "https://github.com/selimfirat/pysad/releases/download/v@VERSION@/pysad-c-sdk-linux-aarch64.tar.gz"
+      sha256 "@SHA256_LINUX_AARCH64@"
+    end
+  end
+
+  def install
+    include.install Dir["include/*"]
+    lib.install "lib/libpysad.a"
+    (lib/"cmake/pysad").install "cmake/pysadConfig.cmake"
+    if File.exist?("lib/pkgconfig/pysad.pc")
+      inreplace "lib/pkgconfig/pysad.pc", /^prefix=.*/, "prefix=#{opt_prefix}"
+      (lib/"pkgconfig").install "lib/pkgconfig/pysad.pc"
+    end
+    pkgshare.install "examples"
+  end
+
+  test do
+    (testpath/"smoke.cpp").write <<~CPP
+      #include <pysad.hpp>
+      #include <cassert>
+      #include <vector>
+      int main() {
+        auto det = pysad::Detector::teda();
+        std::vector<double> x = {0.0, 0.1, 0.0};
+        assert(std::isfinite(det.fit_score_partial(x)));
+        return 0;
+      }
+    CPP
+    libs = OS.mac? ? %w[-framework Security -framework CoreFoundation -lm] : %w[-lpthread -ldl -lm]
+    system ENV.cxx, "-std=c++20", "smoke.cpp", "-I#{include}", "#{lib}/libpysad.a", *libs, "-o", "smoke"
+    system "./smoke"
+  end
+end

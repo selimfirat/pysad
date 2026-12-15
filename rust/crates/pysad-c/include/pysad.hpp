@@ -1,7 +1,7 @@
-#ifndef PYSAD_KERNELS_HPP
-#define PYSAD_KERNELS_HPP
+#ifndef PYSAD_HPP
+#define PYSAD_HPP
 
-#include "pysad_kernels.h"
+#include "pysad.h"
 
 #include <cmath>
 #include <cstddef>
@@ -537,4 +537,4 @@ private:
 
 }  // namespace pysad
 
-#endif  // PYSAD_KERNELS_HPP
+#endif  // PYSAD_HPP

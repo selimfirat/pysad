@@ -1,27 +1,23 @@
-[package]
-name = "pysad_kernels"
+[workspace]
+resolver = "2"
+members = [
+    "crates/pysad",
+    "crates/pysad-py",
+    "crates/pysad-c",
+]
+
+[workspace.package]
 version = "0.2.0"
 edition = "2021"
 rust-version = "1.74"
-description = "Rust kernels and stateful engines for PySAD streaming anomaly detection"
 license = "BSD-3-Clause"
 repository = "https://github.com/selimfirat/pysad"
-publish = true
+homepage = "https://github.com/selimfirat/pysad"
 
-[lib]
-name = "pysad_kernels"
-crate-type = ["cdylib", "rlib", "staticlib"]
-
-[features]
-default = ["extension-module"]
-python = ["dep:pyo3", "dep:numpy"]
-extension-module = ["python", "pyo3/extension-module"]
-accelerate = []
-
-[dependencies]
+[workspace.dependencies]
 matrixmultiply = "0.3"
-numpy = { version = "0.30", optional = true }
-pyo3 = { version = "0.30", features = ["abi3-py311"], optional = true }
+numpy = "0.30"
+pyo3 = "0.30"
 rayon = "1.10"
 realfft = "3.4"
 rustfft = "6.2"

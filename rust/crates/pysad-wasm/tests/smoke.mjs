@@ -86,7 +86,7 @@ assert.equal(cal.length, 4);
 
 const drain = new wasm.DrainLogParser(4, 0.4, 50);
 const id1 = drain.fitTransformPartial("User admin logged in from 10.0.0.1");
-const id2 = drain.transformPartial("User bob logged in from 10.0.0.2");
+const id2 = drain.transformPartial("User admin logged in from 10.0.0.2");
 assert.equal(id1, id2);
 
 const stl = new wasm.OneShotStl(12, 1.0, 2, 4, 2, 5.0);

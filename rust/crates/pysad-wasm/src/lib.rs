@@ -1429,5 +1429,10 @@ mod tests {
         auroc.update_batch(&[0, 0, 1, 1], &[0.1, 0.2, 0.8, 0.9]).unwrap();
         assert!(auroc.has_both_classes());
         assert!((auroc.get().unwrap() - 1.0).abs() < 1e-12);
+
+        let mut drain = DrainEngine::new(4, 0.4, 50).unwrap();
+        let id1 = drain.fit_transform_line("User admin logged in from 10.0.0.1");
+        let id2 = drain.transform_line("User admin logged in from 10.0.0.2");
+        assert_eq!(id1, id2);
     }
 }

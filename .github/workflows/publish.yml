@@ -458,6 +458,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      id-token: write
     environment:
       name: npm
       url: https://www.npmjs.com/package/pysad
@@ -470,8 +471,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "22"
-          registry-url: "https://registry.npmjs.org"
+          node-version: "24"
           package-manager-cache: false
 
       - name: Download npm package artifact
@@ -481,16 +481,13 @@ jobs:
           path: dist-npm/
 
       - name: Publish pysad to npm
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        # Initial npm publish uses an environment token until the package exists for npm OIDC Trusted Publishing.
-        run: | # zizmor: ignore[use-trusted-publishing]
+        run: |
           PKG_VERSION=$(node -p "require('./dist-npm/package.json').version")
           if npm view "pysad@${PKG_VERSION}" version > /dev/null 2>&1; then
             echo "pysad@${PKG_VERSION} already exists on npm; skipping."
             exit 0
           fi
-          (cd dist-npm && npm publish --access public)
+          (cd dist-npm && npm publish --provenance --access public)
 
   publish-mcp-registry:
     name: Publish to MCP Registry

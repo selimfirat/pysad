@@ -157,7 +157,10 @@ class OnlineOneClassSVM(BaseModel):
         return score
 
     def fit_score(self, X: NDArray[Any], y: NDArray[Any] | None = None) -> NDArray[Any]:
-        if (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y)) is not None:
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y)) is not None
+        ):
             out = np.asarray(
                 self._rust_engine.fit_score_batch(np.asarray(arr, dtype=np.float64)),
                 dtype=np.float64,

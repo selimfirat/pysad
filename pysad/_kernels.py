@@ -54,7 +54,7 @@ def _load_module() -> ModuleType | None:
         return None
 
 
-def _load_kernel(module: ModuleType | None, name: str) -> object | None:
+def _load_kernel(module: ModuleType | None, name: str) -> Any:
     if module is None:
         return None
     return getattr(module, name, None)
@@ -239,12 +239,12 @@ def seed_from_random_state(random_state: Any) -> int:
     import numpy as _np
 
     if random_state is None:
-        return int(_np.random.randint(0, 0x7FFF_FFFF))
+        return int(_np.random.randint(0, 0x7FFF_FFFF))  # noqa: NPY002
     if isinstance(random_state, (int, _np.integer)):
         return int(random_state) & 0xFFFF_FFFF
     if isinstance(random_state, _np.random.RandomState):
         return int(random_state.randint(0, 0x7FFF_FFFF))
-    return int(_np.random.randint(0, 0x7FFF_FFFF))
+    return int(_np.random.randint(0, 0x7FFF_FFFF))  # noqa: NPY002
 
 
 def mt_state_from_random_state(random_state: Any) -> tuple[list[int], int, int, float]:

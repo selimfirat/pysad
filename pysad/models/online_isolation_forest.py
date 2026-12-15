@@ -797,7 +797,10 @@ class OnlineIsolationForest(BaseModel):
         return super().fit_score_partial(X, y)
 
     def fit_score(self, X: NDArray[Any], y: NDArray[Any] | None = None) -> NDArray[Any]:
-        if (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y)) is not None:
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y)) is not None
+        ):
             if not self._rng_synced:
                 self._rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(None))
                 self._rng_synced = True

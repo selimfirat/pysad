@@ -49,7 +49,7 @@ set_target_properties(pysad PROPERTIES
 )
 
 if(WIN32)
-    set_property(TARGET pysad PROPERTY INTERFACE_LINK_LIBRARIES ws2_32 userenv bcrypt ntdll)
+    set_property(TARGET pysad PROPERTY INTERFACE_LINK_LIBRARIES ws2_32 userenv bcrypt ntdll synchronization)
 elseif(APPLE)
     set(PYSAD_APPLE_LIBS "-framework Security" "-framework CoreFoundation" m)
     if(PYSAD_ACCELERATE)

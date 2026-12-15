@@ -248,7 +248,9 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
           cargo build --manifest-path rust/Cargo.toml -p pysad-c --release --locked
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (-not (Test-Path rust/target/release/pysad.lib)) { throw "pysad.lib not found" }
           $sdkRoot = "$env:TEMP\pysad-c-sdk"
           if (Test-Path $sdkRoot) { Remove-Item -Recurse -Force $sdkRoot }
@@ -274,8 +276,11 @@ jobs:
           target_link_libraries(sdk_smoke PRIVATE pysad::pysad)
           '@ | Set-Content -Path "$smokeDir\CMakeLists.txt"
           cmake -S $smokeDir -B "$smokeDir\build"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build "$smokeDir\build" --config Release --parallel
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & "$smokeDir\build\Release\sdk_smoke.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Upload C/C++20 SDK archive
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

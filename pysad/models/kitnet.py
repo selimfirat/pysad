@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import math
-from typing import ClassVar
+from typing import Any, ClassVar
 
 import numpy as np
 from numpy.typing import NDArray
@@ -441,7 +441,10 @@ class KitNet(BaseModel):
     def fit_score(
         self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None
     ) -> NDArray[np.float64]:
-        if (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y)) is not None:
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y)) is not None
+        ):
             if not self._rng_synced:
                 self._rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(None))
                 self._rng_synced = True

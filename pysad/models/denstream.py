@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import math
-from typing import ClassVar
+from typing import Any, ClassVar
 
 import numpy as np
 from numpy.typing import NDArray
@@ -537,7 +537,10 @@ class DenStream(BaseModel):
     def fit_score(
         self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None
     ) -> NDArray[np.float64]:
-        if (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y)) is not None:
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y)) is not None
+        ):
             return np.asarray(
                 self._rust_engine.fit_score_batch(np.asarray(arr, dtype=np.float64)),
                 dtype=np.float64,

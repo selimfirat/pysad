@@ -62,6 +62,11 @@ from pysad.transform.preprocessing import DrainLogParser, OneShotSTL, StandardSc
 from pysad.transform.probability_calibration import ConformalProbabilityCalibrator
 from pysad.utils import run_multi_stream_fit_score
 
+pytestmark = pytest.mark.skipif(
+    _kernels.LodaEngine is None,
+    reason="pysad_kernels extension is not installed",
+)
+
 # ---------------------------------------------------------------------------
 # Helpers & Stream Fixtures
 # ---------------------------------------------------------------------------

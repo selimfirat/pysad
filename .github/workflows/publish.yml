@@ -315,7 +315,8 @@ jobs:
       - name: Publish pysad crate to crates.io
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
-        run: |
+        # Initial crates.io publish uses a registry token until the crate exists for OIDC Trusted Publishing.
+        run: | # zizmor: ignore[use-trusted-publishing]
           CRATE_VERSION=$(sed -n 's/^version = "\([^"]*\)"/\1/p' rust/Cargo.toml | head -n1)
           if curl -fsSL -A "pysad-release-ci" "https://crates.io/api/v1/crates/pysad/${CRATE_VERSION}" > /dev/null 2>&1; then
             echo "pysad ${CRATE_VERSION} already exists on crates.io; skipping."

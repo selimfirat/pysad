@@ -16,7 +16,7 @@ if(NOT TARGET pysad::pysad)
     )
 
     if(WIN32)
-        set_property(TARGET pysad::pysad PROPERTY INTERFACE_LINK_LIBRARIES ws2_32 userenv bcrypt ntdll)
+        set_property(TARGET pysad::pysad PROPERTY INTERFACE_LINK_LIBRARIES ws2_32 userenv bcrypt ntdll synchronization)
     elseif(APPLE)
         set_property(TARGET pysad::pysad PROPERTY INTERFACE_LINK_LIBRARIES "-framework Security" "-framework CoreFoundation" m)
     elseif(UNIX)

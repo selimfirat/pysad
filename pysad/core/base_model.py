@@ -73,7 +73,7 @@ def _has_nan(X: Any) -> bool:
     """Returns whether `X` is a floating or complex value/array containing NaN."""
     t = type(X)
     if t is float:
-        return X != X
+        return bool(X != X)
     if t is int:
         return False
     if t is np.ndarray:
@@ -263,6 +263,7 @@ class BaseModel(ABC):
     _pipeline_cls: ClassVar[Callable[..., BaseModel] | None] = None
     _ensemble_cls: ClassVar[Callable[..., BaseModel] | None] = None
     _rust_validates_1d_f64: ClassVar[bool] = False
+    _rust_engine: Any = None
     _raw_fit_partial: Callable[..., Any]
     _raw_score_partial: Callable[..., Any]
     _raw_fit_score_partial: Callable[..., Any] | None = None

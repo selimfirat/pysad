@@ -133,7 +133,7 @@ class DrainLogParser(BaseTransformer):
         self.max_child = int(max_child)
         self.root_node = _Node(0)
         self._next_id = 1
-        self._rust_engine = (
+        self._rust_engine: Any = (
             _kernels.DrainEngine(depth=self.depth, st=self.st, max_child=self.max_child)
             if _kernels.should_use_rust(None, _kernels.DrainEngine)
             else None

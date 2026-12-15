@@ -148,7 +148,10 @@ class DILOF(IncrementalLOF):
     def fit_score(
         self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None
     ) -> NDArray[np.float64]:
-        if (arr := _kernels.prepare_batch_2d(self._dilof_rust_engine, X, y)) is not None:
+        if (
+            self._dilof_rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._dilof_rust_engine, X, y)) is not None
+        ):
             out = np.asarray(
                 self._dilof_rust_engine.fit_score_batch(np.asarray(arr, dtype=np.float64)),
                 dtype=np.float64,

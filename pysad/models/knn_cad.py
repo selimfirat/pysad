@@ -65,7 +65,7 @@ class KNNCAD(BaseModel):
         self.dim: int = dim
         self.to_init: bool = True
         self.probationaryPeriod: int = probationary_period
-        self._rust_engine = (
+        self._rust_engine: Any = (
             _kernels.KnnCadEngine(probationary_period=probationary_period)
             if _kernels.should_use_rust(None, _kernels.KnnCadEngine)
             else None
@@ -254,7 +254,11 @@ class KNNCAD(BaseModel):
     def fit_score(
         self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None
     ) -> NDArray[np.float64]:
-        if (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y, expected_cols=1)) is not None:
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y, expected_cols=1))
+            is not None
+        ):
             return np.asarray(
                 self._rust_engine.fit_score_batch(np.asarray(arr, dtype=np.float64)),
                 dtype=np.float64,

@@ -17,7 +17,7 @@
 int main(void) {
     /* 1. Pipeline: OneShotSTL -> DAMP -> ConformalProbabilityCalibrator */
     PySadOneShotStl* stl = pysad_one_shot_stl_create(12, 1.0, 4, 8, 0, 5.0);
-    PySadDamp* damp = pysad_damp_create(12, 200, 48);
+    PySadDamp* damp = pysad_damp_create(14, 200, 48);
     PySadConformal* conf = pysad_conformal_create(100);
     CHECK(stl != NULL && damp != NULL && conf != NULL);
 
@@ -27,7 +27,8 @@ int main(void) {
     double spike_prob = 0.0;
 
     for (size_t i = 0; i < n; ++i) {
-        double y = 50.0 + 10.0 * sin(2.0 * 3.141592653589793 * (double)i / 12.0);
+        double y = 50.0 + 10.0 * sin(2.0 * 3.141592653589793 * (double)i / 12.0) +
+                   0.5 * sin(2.0 * 3.141592653589793 * (double)i / 7.0);
         if (i == 135) {
             y += 25.0; /* Anomaly spike well after STL and DAMP warmups */
         }

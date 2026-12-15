@@ -96,16 +96,16 @@ class LODA(BaseModel):
         n_nonzero_components = max(1, int(np.sqrt(self.num_features)))
         rng = check_random_state(self.random_state)
 
-        self.projections_: NDArray[np.float64] = np.zeros((self.n_random_cuts, self.num_features))
+        self.projections_ = np.zeros((self.n_random_cuts, self.num_features))
         for i in range(self.n_random_cuts):
             nonzero = rng.permutation(self.num_features)[:n_nonzero_components]
             self.projections_[i, nonzero] = rng.randn(n_nonzero_components)
 
         # Two sets of histograms that alternate: [active, scoring]
-        self.histograms_: NDArray[np.float64] = np.zeros((2, self.n_random_cuts, self.n_bins))
-        self.bin_lows_: NDArray[np.float64] = np.zeros((2, self.n_random_cuts))
-        self.bin_widths_: NDArray[np.float64] = np.zeros((2, self.n_random_cuts))
-        self.num_seen_: NDArray[np.int64] = np.zeros(2, dtype=np.int64)
+        self.histograms_ = np.zeros((2, self.n_random_cuts, self.n_bins))
+        self.bin_lows_ = np.zeros((2, self.n_random_cuts))
+        self.bin_widths_ = np.zeros((2, self.n_random_cuts))
+        self.num_seen_ = np.zeros(2, dtype=np.int64)
 
         self.active_idx_ = 0  # 0 or 1, which histogram is being updated
         self.points_in_active_ = 0
@@ -350,8 +350,10 @@ class LODA(BaseModel):
         self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None
     ) -> NDArray[np.float64]:
         if (
-            arr := _kernels.prepare_batch_2d(self._rust_engine, X, y, require_finite=True)
-        ) is not None:
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y, require_finite=True))
+            is not None
+        ):
             if not self._rng_synced:
                 self._rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(None))
                 self._rng_synced = True

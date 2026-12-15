@@ -48,4 +48,4 @@ class PysadConan(ConanFile):
             self.cpp_info.frameworks = ["Security", "CoreFoundation"]
             self.cpp_info.system_libs = ["m"]
         elif self.settings.os == "Windows":
-            self.cpp_info.system_libs = ["ws2_32", "userenv", "bcrypt", "ntdll"]
+            self.cpp_info.system_libs = ["ws2_32", "userenv", "bcrypt", "ntdll", "synchronization"]

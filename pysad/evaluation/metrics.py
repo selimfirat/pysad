@@ -577,14 +577,13 @@ class TimeDecayedAUROCMetric(BaseSKLearnMetric):
             else None
         )
 
-    def update(self, y_true: int, y_pred: float) -> TimeDecayedAUROCMetric:
+    def update(self, y_true: int, y_pred: float) -> None:
         if self._rust_engine is not None and not _kernels.is_verify_mode():
             self._rust_engine.update(int(y_true), float(y_pred))
-            return self
+            return
         if self._rust_engine is not None:
             self._rust_engine.update(int(y_true), float(y_pred))
         super().update(y_true, y_pred)
-        return self
 
     def update_batch(
         self, y_true: Iterable[int], y_pred: Iterable[float]

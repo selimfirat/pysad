@@ -400,12 +400,20 @@ def main() -> None:
             factory = lambda ix=init_x: LocalOutlierProbability(initial_X=ix, num_neighbors=8)  # noqa: E731
 
         with use_backend("python"):
-            t_part_py = _bench(lambda: _run_partial(factory, kind, data), repeats=args.repeats)
-            t_batch_py = _bench(lambda: _run_batch(factory, kind, data), repeats=args.repeats)
+            t_part_py = _bench(
+                lambda f=factory, k=kind, d=data: _run_partial(f, k, d), repeats=args.repeats
+            )
+            t_batch_py = _bench(
+                lambda f=factory, k=kind, d=data: _run_batch(f, k, d), repeats=args.repeats
+            )
 
         with use_backend("rust"):
-            t_part_rs = _bench(lambda: _run_partial(factory, kind, data), repeats=args.repeats)
-            t_batch_rs = _bench(lambda: _run_batch(factory, kind, data), repeats=args.repeats)
+            t_part_rs = _bench(
+                lambda f=factory, k=kind, d=data: _run_partial(f, k, d), repeats=args.repeats
+            )
+            t_batch_rs = _bench(
+                lambda f=factory, k=kind, d=data: _run_batch(f, k, d), repeats=args.repeats
+            )
 
         part_py_ps = n / t_part_py
         part_rs_ps = n / t_part_rs
@@ -453,14 +461,18 @@ def main() -> None:
         n = len(p_data)
         with use_backend("python"):
             tp_py = _bench(
-                lambda: _run_partial(p_factory, "detector", p_data), repeats=args.repeats
+                lambda f=p_factory, d=p_data: _run_partial(f, "detector", d), repeats=args.repeats
             )
-            tb_py = _bench(lambda: _run_batch(p_factory, "detector", p_data), repeats=args.repeats)
+            tb_py = _bench(
+                lambda f=p_factory, d=p_data: _run_batch(f, "detector", d), repeats=args.repeats
+            )
         with use_backend("rust"):
             tp_rs = _bench(
-                lambda: _run_partial(p_factory, "detector", p_data), repeats=args.repeats
+                lambda f=p_factory, d=p_data: _run_partial(f, "detector", d), repeats=args.repeats
             )
-            tb_rs = _bench(lambda: _run_batch(p_factory, "detector", p_data), repeats=args.repeats)
+            tb_rs = _bench(
+                lambda f=p_factory, d=p_data: _run_batch(f, "detector", d), repeats=args.repeats
+            )
         print(
             f"{label:<46} | part {tp_py / tp_rs:>6.2f}x ({n / tp_rs:>9.0f}/s) | "
             f"batch {tb_py / tb_rs:>6.2f}x ({n / tb_rs:>9.0f}/s)"

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import warnings
+from typing import ClassVar
 
 import numpy as np
 from numpy.typing import NDArray
@@ -9,6 +10,7 @@ from sklearn.cluster import KMeans
 from sklearn.exceptions import ConvergenceWarning
 from sklearn.utils import check_random_state
 
+from pysad import _kernels
 from pysad.models.incremental_lof import IncrementalLOF, _lof
 
 # The number of weighted c-means iterations used to merge two summaries, I2 in the paper.
@@ -28,6 +30,8 @@ class MiLOF(IncrementalLOF):
         num_summaries (int): The number of cluster centers summarizing older points, c in the paper. Must be between 1 and `window_size // 2` (Default=10).
         random_state (int, np.random.RandomState or None): The seed or random number generator for the c-means clustering. None draws from NumPy's global random state (Default=None).
     """
+
+    _rust_validates_1d_f64: ClassVar[bool] = True
 
     def __init__(
         self,
@@ -52,19 +56,119 @@ class MiLOF(IncrementalLOF):
         self.random_state = random_state
         # The generator of the c-means clustering. It is resolved once, so that the clustering of
         # each summary continues the same random stream.
-        self._rng = check_random_state(random_state)
+        self._rng = None if random_state is None else check_random_state(random_state)
         # The cluster centers summarizing older points, and the number of raw points each center represents.
-        self.centers_: NDArray[np.float64] | None = None
-        self.center_weights_: NDArray[np.float64] | None = None
-        self.center_k_dists_: NDArray[np.float64] | None = None
-        self.center_reach_dists_: NDArray[np.float64] | None = None
+        self._py_centers: NDArray[np.float64] | None = None
+        self._py_center_weights: NDArray[np.float64] | None = None
+        self._py_center_k_dists: NDArray[np.float64] | None = None
+        self._py_center_reach_dists: NDArray[np.float64] | None = None
         # The previous summary, used to merge with the new one.
         self._prev_centers: NDArray[np.float64] | None = None
         self._prev_weights: NDArray[np.float64] | None = None
         self._prev_k_dists: NDArray[np.float64] | None = None
         self._prev_reach_dists: NDArray[np.float64] | None = None
         # The number of completed summarization steps. The first step has no previous summary to merge.
-        self._merge_step = 0
+        self._py_merge_step = 0
+        self._milof_rust_engine = (
+            _kernels.MilofEngine(
+                num_neighbors=int(num_neighbors),
+                window_size=int(window_size),
+                num_summaries=int(num_summaries),
+                seed=0,
+            )
+            if type(self) is MiLOF and _kernels.should_use_rust(None, _kernels.MilofEngine)
+            else None
+        )
+        self._rust_engine = self._milof_rust_engine
+        if self._milof_rust_engine is not None:
+            self._milof_rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(random_state))
+
+    @property
+    def centers_(self) -> NDArray[np.float64] | None:
+        if self._milof_rust_engine is not None and not _kernels.is_verify_mode():
+            c = self._milof_rust_engine.centers
+            return None if c is None else np.asarray(c, dtype=np.float64)
+        return self._py_centers
+
+    @centers_.setter
+    def centers_(self, value: NDArray[np.float64] | None) -> None:
+        self._py_centers = value
+
+    @property
+    def center_weights_(self) -> NDArray[np.float64] | None:
+        if self._milof_rust_engine is not None and not _kernels.is_verify_mode():
+            w = self._milof_rust_engine.center_weights
+            return None if w is None else np.asarray(w, dtype=np.float64)
+        return self._py_center_weights
+
+    @center_weights_.setter
+    def center_weights_(self, value: NDArray[np.float64] | None) -> None:
+        self._py_center_weights = value
+
+    @property
+    def center_k_dists_(self) -> NDArray[np.float64] | None:
+        if self._milof_rust_engine is not None and not _kernels.is_verify_mode():
+            kd = self._milof_rust_engine.center_k_dists
+            return None if kd is None else np.asarray(kd, dtype=np.float64)
+        return self._py_center_k_dists
+
+    @center_k_dists_.setter
+    def center_k_dists_(self, value: NDArray[np.float64] | None) -> None:
+        self._py_center_k_dists = value
+
+    @property
+    def center_reach_dists_(self) -> NDArray[np.float64] | None:
+        if self._milof_rust_engine is not None and not _kernels.is_verify_mode():
+            rd = self._milof_rust_engine.center_reach_dists
+            return None if rd is None else np.asarray(rd, dtype=np.float64)
+        return self._py_center_reach_dists
+
+    @center_reach_dists_.setter
+    def center_reach_dists_(self, value: NDArray[np.float64] | None) -> None:
+        self._py_center_reach_dists = value
+
+    @property
+    def _merge_step(self) -> int:
+        if self._milof_rust_engine is not None and not _kernels.is_verify_mode():
+            return int(self._milof_rust_engine.merge_step)
+        return self._py_merge_step
+
+    @_merge_step.setter
+    def _merge_step(self, value: int) -> None:
+        self._py_merge_step = value
+
+    def _run_rust_summary(self) -> None:
+        assert self._milof_rust_engine is not None
+        if self._rng is None:
+            self._rng = check_random_state(self.random_state)
+        saved_rng_state = self._rng.get_state() if _kernels.is_verify_mode() else None
+        old, old_k, old_r = self._milof_rust_engine.extract_old_half()
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", category=ConvergenceWarning)
+            km = KMeans(
+                n_clusters=self.num_summaries,
+                random_state=self._rng,
+                n_init=10,
+            ).fit(old)
+        if saved_rng_state is not None:
+            self._rng.set_state(saved_rng_state)
+        labels = km.labels_
+        centers = np.asarray(km.cluster_centers_, dtype=np.float64)
+        weights = np.bincount(labels, minlength=self.num_summaries).astype(np.float64)
+        k_dists = np.empty(self.num_summaries, dtype=np.float64)
+        reach_dists = np.empty(self.num_summaries, dtype=np.float64)
+        fallback_k = float(old_k.mean())
+        fallback_r = float(old_r.mean())
+        for j in range(self.num_summaries):
+            members = labels == j
+            if members.any():
+                k_dists[j] = float(old_k[members].mean())
+                with np.errstate(divide="ignore", invalid="ignore"):
+                    reach_dists[j] = float(1.0 / np.mean(1.0 / old_r[members]))
+            else:
+                k_dists[j] = fallback_k
+                reach_dists[j] = fallback_r
+        self._milof_rust_engine.apply_summary(centers, weights, k_dists, reach_dists)
 
     def fit_partial(self, X: NDArray[np.float64], y: int | None = None) -> MiLOF:
         """Inserts the instance into the window, and summarizes the oldest half into cluster centers when the window is full.
@@ -76,10 +180,42 @@ class MiLOF(IncrementalLOF):
         Returns:
             object: self.
         """
+        if self._milof_rust_engine is not None:
+            arr = _kernels.as_1d_f64(X)
+            if not _kernels._verify_active:
+                self._milof_rust_engine.fit_partial(arr)
+                self.num_instances_ = int(self._milof_rust_engine.num_instances)
+                return self
+            full = self._milof_rust_engine.fit_insert_only(arr)
+            if full:
+                self._run_rust_summary()
+
         super().fit_partial(X)
         if self.num_instances_ == self.window_size:
             self._summarize_and_merge()
         return self
+
+    def fit_score_partial(self, X: NDArray[np.float64], y: int | None = None) -> float:
+        if self._milof_rust_engine is not None and not _kernels._verify_active:
+            score = float(self._milof_rust_engine.fit_score_partial(_kernels.as_1d_f64(X)))
+            self.num_instances_ = int(self._milof_rust_engine.num_instances)
+            return score
+        return super().fit_score_partial(X, y)
+
+    def fit_score(
+        self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None
+    ) -> NDArray[np.float64]:
+        if (
+            self._milof_rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._milof_rust_engine, X, y)) is not None
+        ):
+            arr64 = np.asarray(arr, dtype=np.float64)
+            if len(arr64) == 0:
+                return np.empty(0, dtype=np.float64)
+            out = np.asarray(self._milof_rust_engine.fit_score_batch(arr64), dtype=np.float64)
+            self.num_instances_ = int(self._milof_rust_engine.num_instances)
+            return out
+        return super().fit_score(X, y)
 
     def _candidate_matrix(self) -> NDArray[np.float64]:
         """The candidate neighbor set: the cluster centers followed by the raw points in the window.
@@ -171,6 +307,8 @@ class MiLOF(IncrementalLOF):
         old = self.X_[:half]  # the oldest half, in arrival order
         new = self.X_[half : self.window_size]  # the newest half, kept intact
 
+        if self._rng is None:
+            self._rng = check_random_state(self.random_state)
         with warnings.catch_warnings():
             warnings.filterwarnings("ignore", category=ConvergenceWarning)
             km = KMeans(
@@ -312,31 +450,43 @@ class MiLOF(IncrementalLOF):
         Returns:
             float: The LOF of the instance. Higher scores represent more anomalous instances.
         """
+        if self._milof_rust_engine is not None:
+            s_rs = float(self._milof_rust_engine.score_partial(_kernels.as_1d_f64(X)))
+            if not _kernels._verify_active:
+                return s_rs
+        else:
+            s_rs = None
+
         n = self.num_instances_
-        centers = self.centers_
+        centers = self._py_centers
         c = 0 if centers is None else centers.shape[0]
         if n + c <= self.num_neighbors:
-            return 0.0
+            s_py = 0.0
+        else:
+            raw = self.X_[:n]
+            cand = raw if (c == 0 or centers is None) else np.vstack([raw, centers])
+            dists = cdist(np.atleast_2d(X), cand)[0]  # (n + c,)
+            neighbors = np.argpartition(dists, self.num_neighbors - 1)[: self.num_neighbors]
+            dist_n = dists[neighbors]  # (num_neighbors,)
 
-        raw = self.X_[:n]
-        cand = raw if (c == 0 or centers is None) else np.vstack([raw, centers])
-        dists = cdist(np.atleast_2d(X), cand)[0]  # (n + c,)
-        neighbors = np.argpartition(dists, self.num_neighbors - 1)[: self.num_neighbors]
-        dist_n = dists[neighbors]  # (num_neighbors,)
+            is_center = neighbors >= n
+            raw_idx = neighbors[~is_center]
+            center_idx = neighbors[is_center] - n
 
-        is_center = neighbors >= n
-        raw_idx = neighbors[~is_center]
-        center_idx = neighbors[is_center] - n
+            center_k_dists = self._py_center_k_dists
+            center_reach_dists = self._py_center_reach_dists
+            reach = np.empty(self.num_neighbors)
+            neighbor_reach = np.empty(self.num_neighbors)
+            if raw_idx.size:
+                reach[~is_center] = np.maximum(self.k_dists_[raw_idx], dist_n[~is_center])
+                neighbor_reach[~is_center] = self.reach_dists_[raw_idx]
+            if center_idx.size and center_k_dists is not None and center_reach_dists is not None:
+                reach[is_center] = np.maximum(center_k_dists[center_idx], dist_n[is_center])
+                neighbor_reach[is_center] = center_reach_dists[center_idx]
 
-        center_k_dists = self.center_k_dists_
-        center_reach_dists = self.center_reach_dists_
-        reach = np.empty(self.num_neighbors)
-        neighbor_reach = np.empty(self.num_neighbors)
-        if raw_idx.size:
-            reach[~is_center] = np.maximum(self.k_dists_[raw_idx], dist_n[~is_center])
-            neighbor_reach[~is_center] = self.reach_dists_[raw_idx]
-        if center_idx.size and center_k_dists is not None and center_reach_dists is not None:
-            reach[is_center] = np.maximum(center_k_dists[center_idx], dist_n[is_center])
-            neighbor_reach[is_center] = center_reach_dists[center_idx]
+            s_py = float(_lof(reach.mean(keepdims=True), neighbor_reach[None])[0])
 
-        return float(_lof(reach.mean(keepdims=True), neighbor_reach[None])[0])
+        if s_rs is not None:
+            assert abs(s_rs - s_py) <= 1e-9, f"MiLOF verify mismatch: {s_rs} vs {s_py}"
+            return s_rs
+        return s_py

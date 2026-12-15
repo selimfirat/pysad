@@ -62,6 +62,15 @@ def _format_rate(rate: float) -> str:
     return f"{rate:.0f} points/s"
 
 
+def _format_memory_growth(growth_kb: float) -> str:
+    """Format max memory growth with extra decimals below 0.1 KiB."""
+    if 0.0 < growth_kb < 0.01:
+        return f"{growth_kb:.3f} KiB"
+    if 0.0 < growth_kb < 0.1:
+        return f"{growth_kb:.2f} KiB"
+    return f"{growth_kb:.1f} KiB"
+
+
 def _badge(label: str, message: str, color: str) -> dict:
     """Build a shields.io endpoint badge JSON object."""
     return {
@@ -81,7 +90,7 @@ def main() -> None:
         growth = max(float(row["growth_kb"]) for row in csv.DictReader(handle))
 
     badges = {
-        "memory.json": _badge("max memory growth", f"{growth:.1f} KiB", "00757a"),
+        "memory.json": _badge("max memory growth", _format_memory_growth(growth), "00757a"),
         "throughput.json": _badge("median throughput", rate, "00757a"),
         "univariate_detectors.json": _badge(
             "univariate detectors", str(counts["univariate"]), "00565a"

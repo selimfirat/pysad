@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 from collections import Counter, deque
+from typing import ClassVar
 
 import numpy as np
 from numpy.typing import NDArray
 from scipy.special import logsumexp
 
+from pysad import _kernels
 from pysad.core.base_model import BaseModel
 
 __bibtex__ = r"""
@@ -102,6 +104,8 @@ class STARE(BaseModel):
         skip_threshold (float): The error allowance threshold gamma, above which the local density of a kernel center is updated (Default=0.1).
     """
 
+    _rust_validates_1d_f64: ClassVar[bool] = True
+
     def __init__(
         self,
         window_size: int = 1000,
@@ -136,6 +140,17 @@ class STARE(BaseModel):
         self._weights: NDArray[np.float64] = np.empty(
             0
         )  # the weights of the kernel centers, (num_cells,)
+        self._rust_engine = (
+            _kernels.StareEngine(
+                window_size=int(window_size),
+                slide_size=int(slide_size),
+                num_neighbors=int(num_neighbors),
+                cell_size=float(cell_size),
+                skip_threshold=float(skip_threshold),
+            )
+            if _kernels.should_use_rust(None, _kernels.StareEngine)
+            else None
+        )
 
     def _cell(self, X: NDArray[np.float64]) -> tuple[float, ...]:
         return tuple(np.floor(X / (self.cell_size / np.sqrt(len(X)))).tolist())
@@ -156,6 +171,10 @@ class STARE(BaseModel):
         Returns:
             object: self.
         """
+        if self._rust_engine is not None:
+            self._rust_engine.fit_partial(_kernels.as_1d_f64(X))
+            if not _kernels._verify_active:
+                return self
         self._slide[self._cell(np.asarray(X, dtype=np.float64))] += 1
         self._slide_length += 1
         if self._slide_length == self.slide_size:
@@ -210,19 +229,48 @@ class STARE(BaseModel):
         Returns:
             float: The anomalousness score of the input instance.
         """
-        if not self.kernels_:
-            return 0.0
+        if self._rust_engine is not None:
+            s_rs = float(self._rust_engine.score_partial(_kernels.as_1d_f64(X)))
+            if not _kernels._verify_active:
+                return s_rs
+        else:
+            s_rs = None
 
-        X = np.asarray(X, dtype=np.float64)
-        nearest, _ = _nearest(self._cell_array, np.array(self._cell(X)), self.num_neighbors)
-        weights = self._weights[nearest]
-        log_densities = np.append(
-            [self.kernels_[self._cells[i]].log_density for i in nearest],
-            _log_density(X, self._centers[nearest], weights / weights.sum()),
-        )  # (k + 1,)
-        # A z-score is unchanged when all densities scale by one factor, so scale the largest to 1.
-        densities = np.exp(log_densities - log_densities.max())
-        spread = densities[:-1].std()
-        if spread == 0.0:
-            return 0.0
-        return float((densities[:-1].mean() - densities[-1]) / spread)
+        if not self.kernels_:
+            s_py = 0.0
+        else:
+            X = np.asarray(X, dtype=np.float64)
+            nearest, _ = _nearest(self._cell_array, np.array(self._cell(X)), self.num_neighbors)
+            weights = self._weights[nearest]
+            log_densities = np.append(
+                [self.kernels_[self._cells[i]].log_density for i in nearest],
+                _log_density(X, self._centers[nearest], weights / weights.sum()),
+            )  # (k + 1,)
+            # A z-score is unchanged when all densities scale by one factor, so scale the largest to 1.
+            densities = np.exp(log_densities - log_densities.max())
+            spread = densities[:-1].std()
+            s_py = 0.0 if spread == 0.0 else float((densities[:-1].mean() - densities[-1]) / spread)
+
+        if s_rs is not None:
+            assert abs(s_rs - s_py) <= 1e-8, f"STARE verify mismatch: {s_rs} vs {s_py}"
+            return s_rs
+        return s_py
+
+    def fit_score_partial(self, X: NDArray[np.float64], y: int | None = None) -> float:
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return float(self._rust_engine.fit_score_partial(_kernels.as_1d_f64(X)))
+        return super().fit_score_partial(X, y)
+
+    def fit_score(
+        self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None
+    ) -> NDArray[np.float64]:
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y)) is not None
+        ):
+            if arr.dtype == np.float32:
+                out = self._rust_engine.fit_score_batch_f32(arr)
+            else:
+                out = self._rust_engine.fit_score_batch(np.asarray(arr, dtype=np.float64))
+            return np.asarray(out, dtype=np.float64)
+        return super().fit_score(X, y)

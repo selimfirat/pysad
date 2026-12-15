@@ -14,6 +14,7 @@ from .csv_streamer import CSVStreamer
 from .data import Data
 from .hyperloglog import HyperLogLog
 from .pandas_streamer import PandasStreamer
+from .parallel import run_multi_stream_fit_score
 from .plotting import plot_stream, plot_streaming_ribbon
 from .polars_streamer import PolarsStreamer
 from .synthetic import generate_stream
@@ -37,6 +38,7 @@ __all__ = [
     "plot_streaming_ribbon",
     "PolarsStreamer",
     "RingBuffer",
+    "run_multi_stream_fit_score",
     "Window",
 ]
 

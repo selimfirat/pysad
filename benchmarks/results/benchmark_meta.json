@@ -23,7 +23,7 @@
     "uncached_repeat_mismatches": 0,
     "uncached_repeated_rows": 400
   },
-  "benchmark_date": "2026-12-04",
+  "benchmark_date": "2026-12-15",
   "commit": "c90e420",
   "dataset_checksums": {
     "arrhythmia.mat": "e4d47e499591ae31e5d7f0cd983367092353eac240f48e14c9b36457edb3460d",
@@ -47,6 +47,7 @@
   "runtime": {
     "numpy": "2.2.6",
     "platform": "macOS-27.0.1-arm64-arm-64bit-Mach-O",
+    "pysad_kernels": "0.2.0",
     "python": "3.13.2",
     "scikit-learn": "1.7.2",
     "scipy": "1.18.1"

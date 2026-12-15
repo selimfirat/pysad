@@ -6,9 +6,59 @@ from typing import Any, ClassVar, Literal
 import numpy as np
 from numpy.typing import NDArray
 
+from pysad import _kernels
+from pysad.core._arrow import maybe_arrow_to_numpy
 from pysad.core.base_model import BaseModel
 from pysad.core.base_postprocessor import BasePostprocessor, _PostprocessorChain
 from pysad.core.base_transformer import BaseTransformer, _TransformerChain
+
+_FUSABLE_PRE_ENGINES = tuple(
+    cls for cls in (_kernels.StandardScalerEngine, _kernels.OneShotStlEngine) if cls is not None
+)
+_FUSABLE_POST_ENGINES = tuple(
+    cls
+    for cls in (
+        _kernels.ConformalEngine,
+        _kernels.AveragePostprocessorEngine,
+        _kernels.MaxPostprocessorEngine,
+        _kernels.ZScorePostprocessorEngine,
+    )
+    if cls is not None
+)
+_FUSABLE_DET_ENGINES = tuple(
+    cls
+    for cls in (
+        _kernels.LodaEngine,
+        _kernels.HalfSpaceTreesEngine,
+        _kernels.RrcfEngine,
+        _kernels.StreamKmPlusPlusEngine,
+        _kernels.ExactStormEngine,
+        _kernels.PewmaEngine,
+        _kernels.MadEngine,
+        _kernels.SadEngine,
+        _kernels.KnnCadEngine,
+        _kernels.RsHashEngine,
+        _kernels.XStreamEngine,
+        _kernels.OnlineIsolationForestEngine,
+        _kernels.DampEngine,
+        _kernels.SandEngine,
+        _kernels.ExposeEngine,
+        _kernels.SdoStreamEngine,
+        _kernels.LoopEngine,
+        _kernels.TedaEngine,
+        _kernels.MStreamEngine,
+        _kernels.IncrementalLofEngine,
+        _kernels.OnlineOcsvmEngine,
+        _kernels.MidasEngine,
+        _kernels.FluxEvEngine,
+        _kernels.DenStreamEngine,
+        _kernels.KitNetEngine,
+        _kernels.AbsadEngine,
+        _kernels.DilofEngine,
+        _kernels.MilofEngine,
+    )
+    if cls is not None
+)
 
 
 class StreamPipeline(BaseModel):
@@ -150,6 +200,36 @@ class StreamPipeline(BaseModel):
         self.fit_score(X, y)
         return self
 
+    def _fused_engines(self) -> tuple[list[Any], Any, list[Any]] | None:
+        if _kernels.fused_pipeline_fit_score is None or _kernels.is_verify_mode():
+            return None
+        pre_engines: list[Any] = []
+        for pre in self.preprocessors:
+            eng = getattr(pre, "_rust_engine", None)
+            if not _FUSABLE_PRE_ENGINES or not isinstance(eng, _FUSABLE_PRE_ENGINES):
+                return None
+            pre_engines.append(eng)
+        det_eng = getattr(self.model, "_rust_engine", None)
+        if not _FUSABLE_DET_ENGINES or not isinstance(det_eng, _FUSABLE_DET_ENGINES):
+            return None
+        post_engines: list[Any] = []
+        for post in self.postprocessors:
+            eng = getattr(post, "_rust_engine", None)
+            if not _FUSABLE_POST_ENGINES or not isinstance(eng, _FUSABLE_POST_ENGINES):
+                return None
+            post_engines.append(eng)
+        return pre_engines, det_eng, post_engines
+
+    def _sync_stages_from_rust(self) -> None:
+        for stage in (*self.preprocessors, self.model, *self.postprocessors):
+            sync = getattr(stage, "_sync_from_rust", None)
+            if sync is not None:
+                sync()
+            else:
+                sync_light = getattr(stage, "_sync_light", None)
+                if sync_light is not None:
+                    sync_light()
+
     def score(self, X: Any) -> NDArray[Any]:
         """Scores all instances in order with every stage, fitting no stage.
 
@@ -159,6 +239,21 @@ class StreamPipeline(BaseModel):
         Returns:
             np.float64 array of shape (num_instances,): The outputs of the last stage in order.
         """
+        X = maybe_arrow_to_numpy(X)
+        engines = self._fused_engines()
+        if (
+            engines is not None
+            and isinstance(X, np.ndarray)
+            and X.ndim == 2
+            and X.dtype.kind in "fiu"
+            and bool(np.isfinite(X).all())
+        ):
+            pre_engines, det_eng, post_engines = engines
+            arr = np.asarray(X, dtype=np.float64)
+            return np.asarray(
+                _kernels.fused_pipeline_score(pre_engines, det_eng, post_engines, arr),
+                dtype=np.float64,
+            )
         for preprocessor in self.preprocessors:
             X = preprocessor.transform(X)
         scores = self.model.score(X)
@@ -177,8 +272,26 @@ class StreamPipeline(BaseModel):
         Returns:
             np.float64 array of shape (num_instances,): The outputs of the last stage in order.
         """
+        X = maybe_arrow_to_numpy(X)
         if y is not None and len(X) != len(y):
             raise ValueError("X and y must have the same length.")
+        engines = self._fused_engines()
+        if (
+            engines is not None
+            and isinstance(X, np.ndarray)
+            and X.ndim == 2
+            and X.dtype.kind in "fiu"
+            and bool(np.isfinite(X).all())
+        ):
+            pre_engines, det_eng, post_engines = engines
+            _kernels.sync_rust_rng(self.model, det_eng)
+            arr = np.asarray(X, dtype=np.float64)
+            out = np.asarray(
+                _kernels.fused_pipeline_fit_score(pre_engines, det_eng, post_engines, arr),
+                dtype=np.float64,
+            )
+            self._sync_stages_from_rust()
+            return out
         for preprocessor in self.preprocessors:
             X = preprocessor.fit_transform(X)
         scores = self.model.fit_score(X, y)

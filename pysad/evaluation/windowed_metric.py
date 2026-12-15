@@ -6,7 +6,9 @@ from typing import Any, cast
 import numpy as np
 from numpy.typing import NDArray
 
+from pysad import _kernels
 from pysad.core.base_metric import BaseMetric
+from pysad.evaluation.metrics import AUROCMetric
 from pysad.statistics.basic import AverageMeter
 
 
@@ -50,6 +52,16 @@ class WindowedMetric(BaseMetric):
         self.score_meter = AverageMeter()
         self.step = 0
         self.num_windows = 1
+        self._rust_engine = (
+            _kernels.WindowedAurocEngine(
+                window_size=int(window_size),
+                ignore_nonempty_last=bool(ignore_nonempty_last),
+            )
+            if metric_cls is AUROCMetric
+            and not kwargs
+            and _kernels.should_use_rust(None, _kernels.WindowedAurocEngine)
+            else None
+        )
 
     def _init_metric(self, **kwargs: Any) -> BaseMetric:
         return self.metric_cls(**kwargs)
@@ -75,6 +87,13 @@ class WindowedMetric(BaseMetric):
         Returns:
             object: self.
         """
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            self._rust_engine.update(int(y_true), float(y_pred))
+            self.step = int(self._rust_engine.step)
+            self.num_windows = int(self._rust_engine.num_windows)
+            return self
+        if self._rust_engine is not None:
+            self._rust_engine.update(int(y_true), float(y_pred))
         self.step += 1
         self.metric.update(y_true, y_pred)
 
@@ -85,6 +104,31 @@ class WindowedMetric(BaseMetric):
 
     def update_batch(self, y_true: Iterable[int], y_pred: Iterable[float]) -> WindowedMetric:
         """Updates the windowed metric with batches of true labels and predictions."""
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            yt_arr = (
+                y_true
+                if isinstance(y_true, np.ndarray)
+                else np.asarray(list(y_true), dtype=np.int64)
+            )
+            yp_arr = (
+                y_pred
+                if isinstance(y_pred, np.ndarray)
+                else np.asarray(list(y_pred), dtype=np.float64)
+            )
+            if yt_arr.dtype != np.int64:
+                yt_arr = np.asarray(yt_arr, dtype=np.int64)
+            self._rust_engine.update_batch(yt_arr, np.asarray(yp_arr, dtype=np.float64))
+            self.step = int(self._rust_engine.step)
+            self.num_windows = int(self._rust_engine.num_windows)
+            return self
+        if self._rust_engine is not None:
+            yt_arr = np.asarray(
+                list(y_true) if not isinstance(y_true, np.ndarray) else y_true, dtype=np.int64
+            )
+            yp_arr = np.asarray(
+                list(y_pred) if not isinstance(y_pred, np.ndarray) else y_pred, dtype=np.float64
+            )
+            self._rust_engine.update_batch(yt_arr, yp_arr)
         yt: NDArray[Any] | list[int] = y_true if isinstance(y_true, np.ndarray) else list(y_true)
         yp: NDArray[Any] | list[float] = y_pred if isinstance(y_pred, np.ndarray) else list(y_pred)
         if len(yt) != len(yp):
@@ -109,6 +153,9 @@ class WindowedMetric(BaseMetric):
             float: The average score of the windows that contain both classes.
             Returns None if no windows with both classes have been completed.
         """
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            val = self._rust_engine.get()
+            return None if val is None else float(val)
         if self.num_windows == 1:
             # No completed windows yet, return current metric if it has both classes
             if self.metric.has_both_classes():

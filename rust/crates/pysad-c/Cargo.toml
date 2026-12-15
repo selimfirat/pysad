@@ -1,0 +1,21 @@
+[package]
+name = "pysad-c"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "C11 static library and C++20 header SDK for PySAD streaming anomaly detection"
+publish = false
+
+[lib]
+name = "pysad"
+crate-type = ["staticlib"]
+
+[features]
+default = []
+accelerate = ["pysad/accelerate"]
+
+[dependencies]
+pysad = { path = "../pysad" }

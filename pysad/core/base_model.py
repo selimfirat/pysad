@@ -12,6 +12,7 @@ from typing import Any, ClassVar, Literal, cast
 import numpy as np
 from numpy.typing import NDArray
 
+from pysad import _kernels
 from pysad.core._iterate import _iterate
 from pysad.core.base_postprocessor import BasePostprocessor, _PostprocessorChain
 from pysad.core.base_transformer import BaseTransformer, _TransformerChain
@@ -65,10 +66,35 @@ def _to_int_decision(label: int | bool | np.integer[Any] | NDArray[Any]) -> int:
     raise ValueError(f"Expected binary decision label 0 or 1, got {scalar!r}.")
 
 
+_F64_DTYPE = np.dtype(np.float64)
+
+
 def _has_nan(X: Any) -> bool:
     """Returns whether `X` is a floating or complex value/array containing NaN."""
+    t = type(X)
+    if t is float:
+        return bool(X != X)
+    if t is int:
+        return False
+    if t is np.ndarray:
+        kind = X.dtype.kind
+        if kind not in "fc":
+            return False
+        if X.size == 1 and kind == "f":
+            v = X.item()
+            return bool(v != v)
+        if X.dtype == _F64_DTYPE and X.ndim == 1 and X.flags.c_contiguous:
+            s = float(X.sum())
+            return s != s and bool(np.isnan(X).any())
+        return bool(np.isnan(X).any())
     if isinstance(X, np.ndarray):
-        return X.dtype.kind in "fc" and bool(np.isnan(X).any())
+        kind = X.dtype.kind
+        if kind not in "fc":
+            return False
+        if X.size == 1 and kind == "f":
+            v = X.item()
+            return bool(v != v)
+        return bool(np.isnan(X).any())
     x = np.asarray(X)
     return x.dtype.kind in "fc" and bool(np.isnan(x).any())
 
@@ -168,6 +194,31 @@ def _rejects_nan_input(method: Callable[..., Any]) -> Callable[..., Any]:
     return wrapper
 
 
+def _rejects_nan_input_single(method: Callable[..., Any]) -> Callable[..., Any]:
+    """Single-instance NaN wrapper delegating 1-D contiguous float64 checks to Rust when enabled."""
+
+    @wraps(method)
+    def wrapper(self: BaseModel, X: Any, *args: Any, **kwargs: Any) -> Any:
+        if (
+            self._rust_validates_1d_f64
+            and type(X) is np.ndarray
+            and X.ndim == 1
+            and X.dtype == _F64_DTYPE
+            and X.flags.c_contiguous
+            and not _kernels._verify_active
+            and self._rust_engine is not None
+        ):
+            return method(self, X, *args, **kwargs)
+        if _has_nan(X):
+            raise ValueError(f"{type(self).__name__} does not accept NaN values.")
+
+        return method(self, X, *args, **kwargs)
+
+    marked: Any = wrapper
+    marked._rejects_nan_input = True
+    return wrapper
+
+
 def _wrap_method_if_needed(
     cls: type,
     name: str,
@@ -211,6 +262,8 @@ class BaseModel(ABC):
     _detector_doc: ClassVar[tuple[str, str, str] | None] = None
     _pipeline_cls: ClassVar[Callable[..., BaseModel] | None] = None
     _ensemble_cls: ClassVar[Callable[..., BaseModel] | None] = None
+    _rust_validates_1d_f64: ClassVar[bool] = False
+    _rust_engine: Any = None
     _raw_fit_partial: Callable[..., Any]
     _raw_score_partial: Callable[..., Any]
     _raw_fit_score_partial: Callable[..., Any] | None = None
@@ -255,13 +308,13 @@ class BaseModel(ABC):
             "fit_score",
             "predict",
             "fit_predict",
-            "fit_partial",
-            "score_partial",
-            "fit_score_partial",
             "predict_partial",
             "fit_predict_partial",
         ):
             _wrap_method_if_needed(cls, name, "_rejects_nan_input", _rejects_nan_input)
+
+        for name in ("fit_partial", "score_partial", "fit_score_partial"):
+            _wrap_method_if_needed(cls, name, "_rejects_nan_input", _rejects_nan_input_single)
 
         cls._raw_fit_partial = inspect.unwrap(cls.fit_partial)
         cls._raw_score_partial = inspect.unwrap(cls.score_partial)
@@ -357,6 +410,9 @@ class BaseModel(ABC):
         Returns:
             object: The model itself.
         """
+        from pysad.core._arrow import maybe_arrow_to_numpy
+
+        X = maybe_arrow_to_numpy(X)
         if _clean_numeric_batch(X):
             if y is not None and len(X) != len(y):
                 raise ValueError(_LENGTH_MISMATCH_ERROR)
@@ -386,6 +442,9 @@ class BaseModel(ABC):
         Returns:
             np.float64 array of shape (num_instances,): The anomalousness scores of the instances in order.
         """
+        from pysad.core._arrow import maybe_arrow_to_numpy
+
+        X = maybe_arrow_to_numpy(X)
         if _clean_numeric_batch(X):
             y_pred = np.empty(len(X), dtype=np.float64)
             score_fn = MethodType(type(self)._raw_score_partial, self)
@@ -412,6 +471,9 @@ class BaseModel(ABC):
         Returns:
             np.float64 array of shape (num_instances,): The anomalousness scores of the instances in order.
         """
+        from pysad.core._arrow import maybe_arrow_to_numpy
+
+        X = maybe_arrow_to_numpy(X)
         if not _clean_numeric_batch(X):
             return np.array(
                 [_to_float_score(self.fit_score_partial(xi, yi)) for xi, yi in _iterate(X, y)],
@@ -434,6 +496,13 @@ class BaseModel(ABC):
 
         _run_combined_fit_score(MethodType(cls._raw_fit_score_partial, self), X, y, y_pred)
         return y_pred
+
+    def fit_score_stream(self, chunks: Any) -> Any:
+        """Yield anomaly score arrays across a stream of NumPy, Arrow, or Polars chunks."""
+        from pysad.core._arrow import iter_arrow_or_numpy_chunks
+
+        for chunk in iter_arrow_or_numpy_chunks(chunks):
+            yield self.fit_score(chunk)
 
     def predict_partial(self, X: NDArray[Any]) -> int:
         """Predicts a binary anomaly label for one instance without learning.

@@ -8,7 +8,10 @@ from typing import Any, ClassVar, Literal
 import numpy as np
 from numpy.typing import NDArray
 
+from pysad import _kernels
+from pysad.core._arrow import maybe_arrow_to_numpy
 from pysad.core.base_model import BaseModel
+from pysad.models.stream_pipeline import _FUSABLE_DET_ENGINES
 from pysad.statistics import PageHinkleyMeter
 
 
@@ -139,6 +142,58 @@ class DriftAdaptiveDetector(BaseModel):
         score = self.model_.score_partial(X)
         self._update_after_score(score, X, y)
         return score
+
+    def fit_score(self, X: NDArray[Any], y: NDArray[Any] | None = None) -> NDArray[np.float64]:
+        X = maybe_arrow_to_numpy(X)
+        if y is not None and len(X) != len(y):
+            raise ValueError("X and y must have the same length.")
+        if (
+            not _kernels.is_verify_mode()
+            and _kernels.fused_drift_adaptive_run_segment is not None
+            and self.score_transform is None
+            and getattr(self.drift_meter_, "_rust_engine", None) is not None
+            and isinstance(X, np.ndarray)
+            and X.ndim == 2
+            and X.dtype.kind in "fiu"
+            and not np.isnan(X).any()
+            and y is None
+        ):
+            n = len(X)
+            if n == 0:
+                return np.empty(0, dtype=np.float64)
+            arr = np.asarray(X, dtype=np.float64)
+            chunks: list[NDArray[np.float64]] = []
+            pos = 0
+            while pos < n:
+                det_eng = getattr(self.model_, "_rust_engine", None)
+                ph_eng = getattr(self.drift_meter_, "_rust_engine", None)
+                if (
+                    det_eng is None
+                    or ph_eng is None
+                    or not isinstance(det_eng, _FUSABLE_DET_ENGINES)
+                ):
+                    tail = super().fit_score(arr[pos:], None)
+                    chunks.append(np.asarray(tail, dtype=np.float64))
+                    break
+                _kernels.sync_rust_rng(self.model_, det_eng)
+                seg_scores, stop_idx, drifted = _kernels.fused_drift_adaptive_run_segment(
+                    det_eng, ph_eng, arr, pos, float(self.threshold)
+                )
+                chunks.append(np.asarray(seg_scores, dtype=np.float64))
+                sync_fn = getattr(self.model_, "_sync_from_rust", None)
+                if callable(sync_fn):
+                    sync_fn()
+                if not drifted:
+                    self.drift_detected_ = False
+                    break
+                self.drift_detected_ = True
+                self.model_ = self.model_factory()
+                self.drift_meter_ = deepcopy(self.drift_meter)
+                self.num_resets_ += 1
+                self.model_.fit_partial(arr[stop_idx], None)
+                pos = stop_idx + 1
+            return np.concatenate(chunks) if len(chunks) > 1 else chunks[0]
+        return np.asarray(super().fit_score(X, y), dtype=np.float64)
 
     def predict_partial(self, X: NDArray[np.float64]) -> int:
         """Predicts a binary label using the wrapped detector without learning."""

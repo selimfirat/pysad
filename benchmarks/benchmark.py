@@ -887,7 +887,7 @@ def score_stream(model: BaseModel, X: np.ndarray) -> tuple[np.ndarray, float]:
     with np.errstate(all="ignore"):
         scores = np.array([float(model.fit_score_partial(x)) for x in X])
     seconds = time.perf_counter() - start
-    return significant(scores), round(1000 * seconds / len(X), 3)
+    return significant(scores), _round_ms(seconds, len(X))
 
 
 def run_ensemble(dataset, ensemble, seed, points):
@@ -929,7 +929,7 @@ def run_ensemble(dataset, ensemble, seed, points):
         "seed": seed,
         "auroc": round(float(auroc), 4) if np.isfinite(auroc) else np.nan,
         "aupr": round(float(aupr), 4) if np.isfinite(aupr) else np.nan,
-        "ms_per_point": round(1000 * seconds / len(X), 3),
+        "ms_per_point": _round_ms(seconds, len(X)),
     }
 
 
@@ -1349,7 +1349,7 @@ def write_ranking(results, datasets, prefix):
                 f":class:`~pysad.models.{detectors[i]}`",
                 f"{rank[i]:.1f}",
                 f"{auroc[i]:.3f}",
-                f"{ms[i]:.2f}",
+                _format_ms(ms[i]),
                 commit_links(results, detectors[i]),
             ]
             for i in order
@@ -1391,7 +1391,9 @@ def write_univariate_tables(results, nab):
             str(len(series_of(d))),
             *(f"{score(d, p):.1f}" for p in NAB_PROFILES),
             f"{mean_auroc(d, series_of(d)):.3f}",
-            f"{np.median([number(r['ms_per_point']) for k, r in results.items() if k[1] == d]):.2f}",
+            _format_ms(
+                np.median([number(r["ms_per_point"]) for k, r in results.items() if k[1] == d])
+            ),
             commit_links(results, d),
         ]
     write_csv(
@@ -1446,6 +1448,19 @@ def write_univariate_tables(results, nab):
         ["Detector", "Standard", "AUROC"],
         sorted(merged_seasonal.values(), key=lambda row: -float(row[1])),
     )
+
+
+def _round_ms(seconds: float, n_points: int) -> float:
+    """Round ms/point to 4 decimals while keeping strictly positive timings nonzero."""
+    val = round(1000.0 * seconds / n_points, 4)
+    return 0.0001 if seconds > 0.0 and val == 0.0 else val
+
+
+def _format_ms(value: float) -> str:
+    """Format ms/point with 3 decimals below 0.01 so fast kernels do not print as 0.00."""
+    if 0.0 < value < 0.01:
+        return f"{value:.3f}"
+    return f"{value:.2f}"
 
 
 def number(value):
@@ -1759,7 +1774,7 @@ def run_dimension(detector, d, points, seed):
         "detector": detector,
         "dimension": d,
         "points": points,
-        "ms_per_point": round(1000 * seconds / points, 3),
+        "ms_per_point": _round_ms(seconds, points),
     }
 
 

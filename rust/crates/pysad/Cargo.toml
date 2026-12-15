@@ -1,0 +1,32 @@
+[package]
+name = "pysad"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/pysad"
+readme = "README.md"
+description = "Pure-Rust streaming anomaly detection (zero Python dependency) — native core of PySAD."
+keywords = ["anomaly-detection", "streaming", "outlier-detection", "time-series", "machine-learning"]
+categories = ["algorithms", "science", "mathematics"]
+publish = true
+
+[lib]
+name = "pysad"
+crate-type = ["rlib"]
+
+[features]
+default = ["parallel"]
+parallel = ["dep:rayon"]
+accelerate = []
+python = ["dep:pyo3", "dep:numpy"]
+
+[dependencies]
+matrixmultiply = { workspace = true }
+realfft = { workspace = true }
+rustfft = { workspace = true }
+rayon = { workspace = true, optional = true }
+numpy = { workspace = true, optional = true }
+pyo3 = { workspace = true, features = ["abi3-py311"], optional = true }

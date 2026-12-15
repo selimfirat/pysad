@@ -1,0 +1,24 @@
+[package]
+name = "pysad_kernels"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Python (PyO3) bindings for PySAD streaming anomaly detection kernels"
+publish = false
+
+[lib]
+name = "pysad_kernels"
+crate-type = ["cdylib"]
+test = false
+
+[features]
+default = []
+extension-module = ["pyo3/extension-module"]
+accelerate = ["pysad/accelerate"]
+
+[dependencies]
+pysad = { path = "../pysad", features = ["python"] }
+pyo3 = { workspace = true, features = ["abi3-py311"] }

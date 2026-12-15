@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import math
+from typing import ClassVar
 
 import numpy as np
 from numpy.typing import NDArray
 from sklearn.utils import check_random_state
 
+from pysad import _kernels
 from pysad.core.base_model import BaseModel
 from pysad.utils.validation import _finite_float, _int_at_least, check_feature_bounds
 
@@ -30,6 +32,8 @@ class RSHash(BaseModel):
         TypeError: If `decay` is not a real number (or is a bool), or if `num_components`, `num_hash_fns` or `hash_range` is not an integer (or is a bool).
         ValueError: If `decay` is not positive and finite, if `num_components`, `num_hash_fns` or `hash_range` is below 1, or if `feature_mins` and `feature_maxes` are not finite 1-D arrays of the same length with every minimum at most its maximum.
     """
+
+    _rust_validates_1d_f64: ClassVar[bool] = True
 
     def __init__(
         self,
@@ -110,6 +114,24 @@ class RSHash(BaseModel):
             self._hash_params.append((a, b))
 
         self.index = 1
+        self._rust_engine = (
+            _kernels.RsHashEngine.from_components(
+                self.minimum,
+                self.maximum,
+                float(self.decay),
+                int(self.m),
+                int(self.num_hash),
+                int(self.hash_range),
+                self._V_flat.astype(np.uintp).tolist(),
+                self._alpha_flat.astype(np.float64).tolist(),
+                self._f_flat.astype(np.float64).tolist(),
+                [0, *ends],
+                [int(a) for a, _ in self._hash_params],
+                [int(b) for _, b in self._hash_params],
+            )
+            if _kernels.should_use_rust(None, _kernels.RsHashEngine)
+            else None
+        )
 
     def fit_partial(self, X: NDArray[np.float64], y: int | None = None) -> RSHash:
         """Updates the model with the next instance.
@@ -121,6 +143,12 @@ class RSHash(BaseModel):
         Returns:
             object: The model itself.
         """
+        if self._rust_engine is not None:
+            self._rust_engine.fit_partial(_kernels.as_1d_f64(X))
+            if not _kernels._verify_active:
+                self.index += 1
+                return self
+
         self._fit_slots([self._cell_slots(key) for key in self._cell_keys(X)])
 
         return self
@@ -134,6 +162,8 @@ class RSHash(BaseModel):
         Returns:
             float: The anomalousness score of the input instance. Higher scores represent more anomalous instances.
         """
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return float(self._rust_engine.score_partial(_kernels.as_1d_f64(X)))
         return self._score_slots([self._cell_slots(key) for key in self._cell_keys(X)])
 
     def fit_score_partial(self, X: NDArray[np.float64], y: int | None = None) -> float:
@@ -148,11 +178,30 @@ class RSHash(BaseModel):
         Returns:
             float: The anomalousness score of the input instance.
         """
+        if self._rust_engine is not None and not _kernels._verify_active:
+            s = float(self._rust_engine.fit_score_partial(_kernels.as_1d_f64(X)))
+            self.index += 1
+            return s
         slots = [self._cell_slots(key) for key in self._cell_keys(X)]
         score = self._score_slots(slots)
         self._fit_slots(slots)
 
         return score
+
+    def fit_score(
+        self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None
+    ) -> NDArray[np.float64]:
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y)) is not None
+        ):
+            out = np.asarray(
+                self._rust_engine.fit_score_batch(np.asarray(arr, dtype=np.float64)),
+                dtype=np.float64,
+            )
+            self.index += len(arr)
+            return out
+        return super().fit_score(X, y)
 
     def _fit_slots(self, slots: list[list[int]]) -> None:
         """Updates the sketches at the given slot indices of an instance."""

@@ -7,6 +7,7 @@ from typing import ClassVar
 import numpy as np
 from numpy.typing import NDArray
 
+from pysad import _kernels
 from pysad.core.base_model import BaseModel
 from pysad.utils.validation import _int_at_least, check_univariate
 
@@ -120,7 +121,30 @@ class FluxEV(BaseModel):
         self._peak_mean = 0.0
         self._peak_m2 = 0.0
         self._initial_threshold = 0.0
-        self.threshold_ = math.inf
+        self._py_threshold = math.inf
+        self._rust_engine = (
+            _kernels.FluxEvEngine(
+                window_size=int(window_size),
+                period=None if period is None else int(period),
+                num_periods=int(num_periods),
+                drift=int(drift),
+                calibration_size=int(self.calibration_size),
+                alpha=float(alpha),
+                risk=float(risk),
+            )
+            if _kernels.should_use_rust(None, _kernels.FluxEvEngine)
+            else None
+        )
+
+    @property
+    def threshold_(self) -> float:
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return float(self._rust_engine.threshold)
+        return self._py_threshold
+
+    @threshold_.setter
+    def threshold_(self, value: float) -> None:
+        self._py_threshold = value
 
     def _features(self, x: float) -> tuple[float, float, float]:
         if self._count < self.window_size:
@@ -198,8 +222,13 @@ class FluxEV(BaseModel):
             FluxEV: The model itself.
         """
         x = check_univariate(X, "FluxEV")
+        if self._rust_engine is not None:
+            self._rust_engine.fit_scalar(x)
+            if not _kernels.is_verify_mode():
+                return self
+
         error, fluctuation, score = self._features(x)
-        alarm = score > self.threshold_
+        alarm = score > self._py_threshold
         self._fit_threshold(score)
         self._values.append(x)
         if self._count >= self.window_size:
@@ -210,6 +239,12 @@ class FluxEV(BaseModel):
             )
         self._count += 1
         return self
+
+    def fit_score_partial(self, X: NDArray[np.float64], y: int | None = None) -> float:
+        x = check_univariate(X, "FluxEV")
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return float(self._rust_engine.fit_score_scalar(x))
+        return super().fit_score_partial(X, y)
 
     def score_partial(self, X: NDArray[np.float64]) -> float:
         """Returns the smoothed fluctuation without changing the model.
@@ -223,7 +258,31 @@ class FluxEV(BaseModel):
             :math:`S_{\\text{th}}` is used for binary decision classification
             via :meth:`_decide_from_score`.
         """
-        return self._features(check_univariate(X, "FluxEV"))[2]
+        x = check_univariate(X, "FluxEV")
+        if self._rust_engine is not None:
+            s_rs = float(self._rust_engine.score_scalar(x))
+            if not _kernels.is_verify_mode():
+                return s_rs
+            s_py = self._features(x)[2]
+            assert abs(s_rs - s_py) <= 1e-10, f"FluxEV verify mismatch: {s_rs} vs {s_py}"
+            return s_rs
+        return self._features(x)[2]
+
+    def fit_score(
+        self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None
+    ) -> NDArray[np.float64]:
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y, expected_cols=1))
+            is not None
+        ):
+            if arr.dtype == np.float32:
+                return np.asarray(self._rust_engine.fit_score_batch_f32(arr), dtype=np.float64)
+            return np.asarray(
+                self._rust_engine.fit_score_batch(np.asarray(arr, dtype=np.float64)),
+                dtype=np.float64,
+            )
+        return super().fit_score(X, y)
 
     def _decide_from_score(self, score: float) -> int:
         return 1 if score > self.threshold_ else 0

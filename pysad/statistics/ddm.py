@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 
+from pysad import _kernels
 from pysad.core.base_statistic import BaseStatistic
 
 
@@ -56,12 +57,13 @@ class DDMMeter(BaseStatistic):
         "warning_level",
         "drift_level",
         "min_num_items",
-        "num_items",
-        "drift_detected",
-        "warning_detected",
+        "_py_num_items",
+        "_py_drift_detected",
+        "_py_warning_detected",
         "_num_errors",
         "_p_min",
         "_s_min",
+        "_rust_engine",
     )
 
     def __init__(
@@ -76,12 +78,43 @@ class DDMMeter(BaseStatistic):
         self.warning_level = warning_level
         self.drift_level = drift_level
         self.min_num_items = min_num_items
-        self.drift_detected = False
-        self.warning_detected = False
+        self._py_drift_detected = False
+        self._py_warning_detected = False
         self._reset()
+        self._rust_engine = (
+            _kernels.DdmEngine(
+                warning_level=float(warning_level),
+                drift_level=float(drift_level),
+                min_num_items=int(min_num_items),
+            )
+            if _kernels.should_use_rust(None, _kernels.DdmEngine)
+            else None
+        )
+
+    @property
+    def num_items(self) -> int:
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return int(self._rust_engine.num_items)
+        return self._py_num_items
+
+    @property
+    def drift_detected(self) -> bool:
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return bool(self._rust_engine.drift_detected)
+        return self._py_drift_detected
+
+    @drift_detected.setter
+    def drift_detected(self, value: bool) -> None:
+        self._py_drift_detected = value
+
+    @property
+    def warning_detected(self) -> bool:
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return bool(self._rust_engine.warning_detected)
+        return self._py_warning_detected
 
     def _reset(self) -> None:
-        self.num_items = 0
+        self._py_num_items = 0
         self._num_errors = 0.0
         self._p_min = math.inf
         self._s_min = math.inf
@@ -95,24 +128,34 @@ class DDMMeter(BaseStatistic):
         Returns:
             object: self.
         """
-        if self.drift_detected:
+        if self._rust_engine is not None:
+            self._rust_engine.update(float(num))
+            if not _kernels.is_verify_mode():
+                return self
+
+        if self._py_drift_detected:
             self._reset()
 
-        self.num_items += 1
+        self._py_num_items += 1
         self._num_errors += num
-        if self.num_items <= self.min_num_items:
-            self.drift_detected = self.warning_detected = False
+        if self._py_num_items <= self.min_num_items:
+            self._py_drift_detected = self._py_warning_detected = False
+            if self._rust_engine is not None:
+                assert self._rust_engine.drift_detected == self._py_drift_detected
             return self
 
-        p = self._num_errors / self.num_items
-        s = math.sqrt(p * (1.0 - p) / self.num_items)
+        p = self._num_errors / self._py_num_items
+        s = math.sqrt(p * (1.0 - p) / self._py_num_items)
         if p + s < self._p_min + self._s_min:
             self._p_min, self._s_min = p, s
 
-        self.drift_detected = p + s > self._p_min + self.drift_level * self._s_min
-        self.warning_detected = (
-            not self.drift_detected and p + s > self._p_min + self.warning_level * self._s_min
+        self._py_drift_detected = p + s > self._p_min + self.drift_level * self._s_min
+        self._py_warning_detected = (
+            not self._py_drift_detected and p + s > self._p_min + self.warning_level * self._s_min
         )
+        if self._rust_engine is not None:
+            assert self._rust_engine.drift_detected == self._py_drift_detected
+            assert self._rust_engine.warning_detected == self._py_warning_detected
 
         return self
 
@@ -123,7 +166,9 @@ class DDMMeter(BaseStatistic):
             float: The error rate of the values since the last drift, or 0.0
             before any value has been added.
         """
-        return self._num_errors / self.num_items if self.num_items else 0.0
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return float(self._rust_engine.get())
+        return self._num_errors / self._py_num_items if self._py_num_items else 0.0
 
 
 class EDDMMeter(BaseStatistic):
@@ -190,14 +235,15 @@ class EDDMMeter(BaseStatistic):
         "warning_threshold",
         "drift_threshold",
         "min_num_errors",
-        "num_items",
-        "num_errors",
-        "drift_detected",
-        "warning_detected",
+        "_py_num_items",
+        "_py_num_errors",
+        "_py_drift_detected",
+        "_py_warning_detected",
         "_last_error",
         "_mean",
         "_sum_squares",
         "_max_level",
+        "_rust_engine",
     )
 
     def __init__(
@@ -212,13 +258,50 @@ class EDDMMeter(BaseStatistic):
         self.warning_threshold = warning_threshold
         self.drift_threshold = drift_threshold
         self.min_num_errors = min_num_errors
-        self.drift_detected = False
+        self._py_drift_detected = False
         self._reset()
+        self._rust_engine = (
+            _kernels.EddmEngine(
+                warning_threshold=float(warning_threshold),
+                drift_threshold=float(drift_threshold),
+                min_num_errors=int(min_num_errors),
+            )
+            if _kernels.should_use_rust(None, _kernels.EddmEngine)
+            else None
+        )
+
+    @property
+    def num_items(self) -> int:
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return int(self._rust_engine.num_items)
+        return self._py_num_items
+
+    @property
+    def num_errors(self) -> int:
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return int(self._rust_engine.num_errors)
+        return self._py_num_errors
+
+    @property
+    def drift_detected(self) -> bool:
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return bool(self._rust_engine.drift_detected)
+        return self._py_drift_detected
+
+    @drift_detected.setter
+    def drift_detected(self, value: bool) -> None:
+        self._py_drift_detected = value
+
+    @property
+    def warning_detected(self) -> bool:
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return bool(self._rust_engine.warning_detected)
+        return self._py_warning_detected
 
     def _reset(self) -> None:
-        self.num_items = 0
-        self.num_errors = 0
-        self.warning_detected = False
+        self._py_num_items = 0
+        self._py_num_errors = 0
+        self._py_warning_detected = False
         self._last_error = 0
         self._mean = 0.0
         self._sum_squares = 0.0
@@ -233,28 +316,36 @@ class EDDMMeter(BaseStatistic):
         Returns:
             object: self.
         """
-        if self.drift_detected:
-            self.drift_detected = False
+        if self._rust_engine is not None:
+            self._rust_engine.update(float(num))
+            if not _kernels.is_verify_mode():
+                return self
+
+        if self._py_drift_detected:
+            self._py_drift_detected = False
             self._reset()
 
-        self.num_items += 1
+        self._py_num_items += 1
         if not num:
             return self
 
-        self.num_errors += 1
-        distance = self.num_items - self._last_error
-        self._last_error = self.num_items
+        self._py_num_errors += 1
+        distance = self._py_num_items - self._last_error
+        self._last_error = self._py_num_items
         delta = distance - self._mean
-        self._mean += delta / self.num_errors
+        self._mean += delta / self._py_num_errors
         self._sum_squares += delta * (distance - self._mean)
-        if self.num_errors < self.min_num_errors:
+        if self._py_num_errors < self.min_num_errors:
             return self
 
-        level = self._mean + 2.0 * math.sqrt(self._sum_squares / self.num_errors)
+        level = self._mean + 2.0 * math.sqrt(self._sum_squares / self._py_num_errors)
         self._max_level = max(self._max_level, level)
         ratio = level / self._max_level
-        self.drift_detected = ratio < self.drift_threshold
-        self.warning_detected = not self.drift_detected and ratio < self.warning_threshold
+        self._py_drift_detected = ratio < self.drift_threshold
+        self._py_warning_detected = not self._py_drift_detected and ratio < self.warning_threshold
+        if self._rust_engine is not None:
+            assert self._rust_engine.drift_detected == self._py_drift_detected
+            assert self._rust_engine.warning_detected == self._py_warning_detected
 
         return self
 
@@ -265,4 +356,6 @@ class EDDMMeter(BaseStatistic):
             float: The mean distance between two errors since the last drift, or 0.0
             before the first error.
         """
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return float(self._rust_engine.get())
         return self._mean

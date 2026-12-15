@@ -9,6 +9,7 @@ import numpy as np
 from numpy.typing import NDArray
 from sklearn.metrics import average_precision_score, roc_auc_score
 
+from pysad import _kernels
 from pysad.core.base_metric import BaseMetric
 
 _BINARY_LABEL_ERROR = "y_true must be 0 or 1."
@@ -570,6 +571,65 @@ class TimeDecayedAUROCMetric(BaseSKLearnMetric):
             raise ValueError("decay_factor must be in (0, 1].")
         super().__init__()
         self.decay_factor = decay_factor
+        self._rust_engine = (
+            _kernels.TimeDecayedAurocEngine(decay_factor=float(decay_factor))
+            if _kernels.should_use_rust(None, _kernels.TimeDecayedAurocEngine)
+            else None
+        )
+
+    def update(self, y_true: int, y_pred: float) -> None:
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            self._rust_engine.update(int(y_true), float(y_pred))
+            return
+        if self._rust_engine is not None:
+            self._rust_engine.update(int(y_true), float(y_pred))
+        super().update(y_true, y_pred)
+
+    def update_batch(
+        self, y_true: Iterable[int], y_pred: Iterable[float]
+    ) -> TimeDecayedAUROCMetric:
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            yt_arr = (
+                y_true
+                if isinstance(y_true, np.ndarray)
+                else np.asarray(list(y_true), dtype=np.int64)
+            )
+            yp_arr = (
+                y_pred
+                if isinstance(y_pred, np.ndarray)
+                else np.asarray(list(y_pred), dtype=np.float64)
+            )
+            if yt_arr.dtype.kind == "b":
+                yt_arr = yt_arr.astype(np.int64)
+            elif yt_arr.dtype != np.int64:
+                yt_arr = np.asarray(yt_arr, dtype=np.int64)
+            self._rust_engine.update_batch(yt_arr, np.asarray(yp_arr, dtype=np.float64))
+            return self
+        if self._rust_engine is not None:
+            yt_arr = np.asarray(
+                list(y_true) if not isinstance(y_true, np.ndarray) else y_true, dtype=np.int64
+            )
+            yp_arr = np.asarray(
+                list(y_pred) if not isinstance(y_pred, np.ndarray) else y_pred, dtype=np.float64
+            )
+            self._rust_engine.update_batch(yt_arr, yp_arr)
+        super().update_batch(y_true, y_pred)
+        return self
+
+    def has_both_classes(self) -> bool:
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return bool(self._rust_engine.has_both_classes())
+        return super().has_both_classes()
+
+    def get(self) -> float:
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return float(self._rust_engine.get())
+        res_py = super().get()
+        if self._rust_engine is not None:
+            res_rs = float(self._rust_engine.get())
+            assert abs(res_rs - res_py) <= 1e-10
+            return res_rs
+        return res_py
 
     def _evaluate(self, y_true: list[int], y_pred: list[float]) -> float:
         classes = set(y_true)

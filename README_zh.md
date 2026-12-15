@@ -312,14 +312,14 @@ PySAD 采用逐点预评估（使用默认参数与随机种子 0，在学习每
 
 | 算法 | PySAD (AUROC / ms/点) | 其他库 (AUROC / ms/点) | 对比结果 |
 |---|---|---|---|
-| `LODA` | **0.811** / **0.06 ms** | River `0.771` / `0.26 ms` · CapyMOA `0.715` / `1.16 ms` · StreamAD `0.673` / `0.36 ms` | AUROC 高 +0.040 至 +0.138，**速度提升 4×–19×** |
-| `HalfSpaceTrees` | **0.818** / `0.08 ms` | River `0.702` / **0.03 ms** · CapyMOA `0.500` / `0.01 ms` | 相比 River **AUROC 提升 +0.116** |
-| `IncrementalLOF` | **0.693** / **0.20 ms** | River `0.693` / `9.86 ms` | 精度持平，**速度提升 49×** |
-| `RobustRandomCutForest` | **0.816** / **3.68 ms** | CapyMOA `0.808` / `74.97 ms` | **AUROC 高 +0.008**，**速度提升 20×**，无需 Java |
-| `RSHash` | **0.834** / **0.24 ms** | CapyMOA `0.621` / `2.13 ms` | **AUROC 高 +0.213**，**速度提升 9×** |
-| `OnlineOneClassSVM` | **0.713** / `0.04 ms` | River `0.477` / **<0.01 ms** | **AUROC 高 +0.236** |
+| `LODA` | **0.811** / **0.003 ms** | River `0.771` / `0.26 ms` · CapyMOA `0.715` / `1.16 ms` · StreamAD `0.673` / `0.36 ms` | AUROC 高 +0.040 至 +0.138，**速度提升 87×–387×** |
+| `HalfSpaceTrees` | **0.818** / **0.007 ms** | River `0.702` / `0.03 ms` · CapyMOA `0.500` / `0.01 ms` | 相比 River **AUROC 提升 +0.116**，**速度提升 1.4×–4.3×** |
+| `IncrementalLOF` | **0.693** / **0.07 ms** | River `0.693` / `9.86 ms` | 精度持平，**速度提升 141×** |
+| `RobustRandomCutForest` | **0.816** / **0.45 ms** | CapyMOA `0.808` / `74.97 ms` | **AUROC 高 +0.008**，**速度提升 167×**，无需 Java |
+| `RSHash` | **0.834** / **0.007 ms** | CapyMOA `0.621` / `2.13 ms` | **AUROC 高 +0.213**，**速度提升 304×** |
+| `OnlineOneClassSVM` | **0.713** / `0.007 ms` | River `0.477` / **<0.01 ms** | **AUROC 高 +0.236** |
 
-<sub>PySAD、River 0.27.0、CapyMOA 0.15.1 与 PyOD 3.6.9（通过 `ReferenceWindowModel`）在同一台机器上运行；StreamAD 0.3.1 需要 Python `&lt;3.12` 与 NumPy 1（因 StreamAD 的 `HSTreeDetector`、`RShashDetector` 和 `xStreamDetector` 返回的分数符号相反导致 AUROC 低于 0.5，表格仅列出方向一致的 `LODA`）。所有库均接收相同的 `[0, 1]` 全流最小-最大缩放输入；关于因果缩放的注意事项，请参阅[评估方法](https://pysad.readthedocs.io/en/stable/benchmarks/methodology.html)。完整结果请参阅 [基准测试](https://pysad.readthedocs.io/en/stable/benchmark.html) 与 [库对比详情](https://pysad.readthedocs.io/en/stable/comparisons/index.html)（含 River、CapyMOA、StreamAD、PyOD、Alibi Detect 与 Darts）。</sub>
+<sub>PySAD（启用 `pysad[kernels]`）、River 0.27.0、CapyMOA 0.15.1 与 PyOD 3.6.9（通过 `ReferenceWindowModel`）在同一台机器上运行；StreamAD 0.3.1 需要 Python `&lt;3.12` 与 NumPy 1（因 StreamAD 的 `HSTreeDetector`、`RShashDetector` 和 `xStreamDetector` 返回的分数符号相反导致 AUROC 低于 0.5，表格仅列出方向一致的 `LODA`）。所有库均接收相同的 `[0, 1]` 全流最小-最大缩放输入；关于因果缩放的注意事项，请参阅[评估方法](https://pysad.readthedocs.io/en/stable/benchmarks/methodology.html)。完整结果请参阅 [基准测试](https://pysad.readthedocs.io/en/stable/benchmark.html) 与 [库对比详情](https://pysad.readthedocs.io/en/stable/comparisons/index.html)（含 River、CapyMOA、StreamAD、PyOD、Alibi Detect 与 Darts）。</sub>
 
 如需将 PySAD 检测器与 River 的流式检测器对比，请运行 `benchmarks/compare_river_adapter.py`。它会通过 `PySADToRiverAdapter` 在相同的打乱并缩放后的 ODDS 数据点上与 River 对比每个 PySAD 检测器，并将各检测器在各数据集上的 AUROC、AUPR 和每点毫秒数写入 `benchmarks/results/comparison_river_adapter.csv`。River 为可选依赖；未安装时该脚本会打印提示信息且不写出文件。
 
@@ -333,7 +333,7 @@ PySAD 采用逐点预评估（使用默认参数与随机种子 0，在学习每
 | 具有日周期或周周期的单变量序列 | `SeasonalHybridESD` | 去除周期成分。窗口中较早出现的异常对它影响很小 |
 | 没有明显周期的单变量序列 | `MedianAbsoluteDeviation` | 窗口中的异常对它影响很小。只使用近期的值，因此能跟随漂移 |
 | 时间序列中的异常子序列 | `DAMP` 或 `SAND` | 识别异常波形子序列，而不仅是单点尖峰 |
-| 多个特征，初次尝试 | `LODA` | 极快（约 40 µs/点），参数少，逐点学习并支持 `explain_partial` |
+| 多个特征，初次尝试 | `LODA` | 极快（使用 `pysad[kernels]` 时约 3 µs/点），参数少，逐点学习并支持 `explain_partial` |
 | 特征取值范围已知 | `HalfSpaceTrees` | 每个点的处理时间恒定，以上一个窗口为参照打分 |
 | 特征很多 | `xStream` | 用流式哈希把数据点投影到更少的特征上 |
 | 网络流量或日志 | `KitNet`、`MIDAS` 或 `DrainLogParser` + `LODA` | `KitNet` 面向数据包入侵；`MIDAS` 检测图边流；`DrainLogParser` 将原始日志解析为事件 ID |
@@ -455,21 +455,17 @@ pysad-live --source synthetic --detector loda --calibrator conformal
 
 - [`pysad.mcp`](https://pysad.readthedocs.io/en/stable/guides/mcp.html) 通过 Model Context Protocol (MCP) 暴露检测器、漂移检测器与特征归因功能。安装 `pysad[mcp]` 后运行 `pysad-mcp` 即可连接 MCP 客户端。服务端会自动从 `pysad.models.__all__` 与 `pysad.statistics.__all__` 发现组件，工具名称为 `pysad_<lowercase_name>`，并附带构造参数与默认值的元数据。
 
-### 可选 PyO3 内核
+### 可选 Rust 内核与多语言发行版
 
-安装带可选 PyO3 Rust 内核的 PySAD：
+安装带可选 Rust 扩展（`pysad_kernels >= 0.2.0`）的 PySAD：
 
 ```bash
 pip install "pysad[kernels]"
 ```
 
-该扩展为四个检测器提供加速内核：
+安装后，PySAD 会自动为 38 个检测器、4 个漂移监测器、4 个预处理器/校准器、3 个后处理器、2 个流式指标，以及融合执行的 `StreamPipeline`、`ModelEnsemble` 和 `DriftAdaptiveDetector` 启用 Rust 加速（可通过 `pysad.set_backend("python")` 或环境变量 `PYSAD_BACKEND=python` 切回纯 Python）。无扩展环境下会自动回退到纯 NumPy，且 pickle 文件在有无扩展环境间通用。
 
-- `HalfSpaceTrees` 和 `RobustRandomCutForest` 会自动使用可用的树内核。
-- `LODA` 默认使用 NumPy，设置 `use_rust=True` 可启用密度内核。
-- `StreamKMPlusPlus` 默认使用 NumPy，设置 `use_rust=True` 可启用加权 Lloyd 内核；采样仍保留在 Python 中，浮点舍入差异可能改变簇分配结果。
-
-当内核不可用时，检测器会自动回退到 NumPy。PySAD 并不依赖该扩展，pickle 序列化文件也可在无内核环境下正常加载。
+同一 Rust 核心库也独立发布于 crates.io（`cargo add pysad`）、C11/C++20 Homebrew（`brew install selimfirat/tap/pysad`）与 npm WebAssembly（`npm install pysad`）。详情请参阅[可选 Rust 内核](https://pysad.readthedocs.io/en/stable/benchmarks/kernels.html)与[安装指南](https://pysad.readthedocs.io/en/stable/installation.html)。
 
 ## 迁移指南
 

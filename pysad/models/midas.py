@@ -6,6 +6,7 @@ import numpy as np
 from numpy.typing import NDArray
 from sklearn.utils import check_random_state
 
+from pysad import _kernels
 from pysad.core.base_model import BaseModel
 from pysad.utils.validation import _int_at_least
 
@@ -36,6 +37,7 @@ class MIDAS(BaseModel):
     """
 
     _input_kind: ClassVar[Literal["multivariate", "univariate", "timestamped", "edge"]] = "edge"
+    _rust_validates_1d_f64: ClassVar[bool] = True
 
     def __init__(
         self,
@@ -49,6 +51,17 @@ class MIDAS(BaseModel):
         self.tick_size = _int_at_least(tick_size, "tick_size", 1)
         self.random_state = random_state
         self.num_fitted_ = 0
+        self._rust_engine = (
+            _kernels.MidasEngine(
+                num_hash_fns=self.num_hash_fns,
+                num_buckets=self.num_buckets,
+                tick_size=self.tick_size,
+                seed=0,
+                mt_state=_kernels.mt_state_from_random_state(self.random_state),
+            )
+            if _kernels.should_use_rust(None, _kernels.MidasEngine)
+            else None
+        )
 
     def _buckets(self, X: NDArray[np.float64]) -> NDArray[np.intp]:
         """The bucket of the edge in each row, shape (num_hash_fns,)."""
@@ -72,6 +85,10 @@ class MIDAS(BaseModel):
         Returns:
             object: The model itself.
         """
+        if self._rust_engine is not None and not _kernels._verify_active:
+            self._rust_engine.fit_partial(_kernels.as_1d_f64(X))
+            self.num_fitted_ += 1
+            return self
         if self.num_fitted_ == 0:
             if X.shape[0] != 2:
                 raise ValueError(
@@ -108,6 +125,8 @@ class MIDAS(BaseModel):
         Returns:
             float: The anomalousness score of the edge, at least 0.0. Higher scores represent more anomalous edges.
         """
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return float(self._rust_engine.score_partial(_kernels.as_1d_f64(X)))
         t = self.num_fitted_ // self.tick_size + 1
         if t == 1:
             return 0.0
@@ -117,3 +136,25 @@ class MIDAS(BaseModel):
         current = (0.0 if new_tick else self.current_[self._rows, buckets].min()) + 1.0
         total = self.total_[self._rows, buckets].min() + 1.0
         return float((current - total / t) ** 2 * t * t / (total * (t - 1)))
+
+    def fit_score_partial(self, X: NDArray[np.float64], y: int | None = None) -> float:
+        if self._rust_engine is not None and not _kernels._verify_active:
+            s = float(self._rust_engine.fit_score_partial(_kernels.as_1d_f64(X)))
+            self.num_fitted_ += 1
+            return s
+        return super().fit_score_partial(X, y)
+
+    def fit_score(
+        self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None
+    ) -> NDArray[np.float64]:
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y)) is not None
+        ):
+            out = np.asarray(
+                self._rust_engine.fit_score_batch(np.asarray(arr, dtype=np.float64)),
+                dtype=np.float64,
+            )
+            self.num_fitted_ += len(arr)
+            return out
+        return super().fit_score(X, y)

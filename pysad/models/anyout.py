@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+from typing import ClassVar
+
 import numpy as np
 from numpy.typing import NDArray
 
+from pysad import _kernels
 from pysad.core.base_model import BaseModel
 
 _FANOUT = 3  # M = L = 3, the fanout that the ClusTree experiments recommend
@@ -82,6 +85,7 @@ class AnyOut(BaseModel):
     """
 
     origin_: NDArray[np.float64]
+    _rust_validates_1d_f64: ClassVar[bool] = True
 
     def __init__(
         self,
@@ -99,8 +103,33 @@ class AnyOut(BaseModel):
         self.decay = decay
         self.snapshot_interval = snapshot_interval
         self.root_: _Node | None = None
-        self.height_ = 1
+        self._py_height = 1
         self._time = 0
+        self._rust_engine = (
+            _kernels.AnyOutEngine(
+                depth=None if depth is None else int(depth),
+                outlier_score=outlier_score,
+                max_height=int(max_height),
+                decay=float(decay),
+                snapshot_interval=int(snapshot_interval),
+            )
+            if _kernels.should_use_rust(None, _kernels.AnyOutEngine)
+            else None
+        )
+
+    @property
+    def height_(self) -> int:
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return int(self._rust_engine.height)
+        return self._py_height
+
+    @height_.setter
+    def height_(self, value: int) -> None:
+        self._py_height = value
+
+    def _sync_from_rust(self) -> None:
+        if self._rust_engine is not None:
+            self._py_height = int(self._rust_engine.height)
 
     def _decay_node(self, node: _Node) -> None:
         factor = 2.0 ** (-self.decay * (self._time - node.ts))
@@ -119,6 +148,10 @@ class AnyOut(BaseModel):
         Returns:
             object: self.
         """
+        if self._rust_engine is not None:
+            self._rust_engine.fit_partial(_kernels.as_1d_f64(X))
+            if not _kernels._verify_active:
+                return self
         x = np.asarray(X, dtype=np.float64)
         if self.root_ is None:
             self.root_ = _Node(len(x), self._time)
@@ -150,7 +183,7 @@ class AnyOut(BaseModel):
     def _overflow(self, node: _Node, path: list[tuple[_Node, int]]) -> None:
         """Discards an outdated entry, splits up the path, or merges the closest leaf entries."""
         threshold = 2.0 ** (-self.decay * self.snapshot_interval)
-        can_split = self.height_ < self.max_height or any(
+        can_split = self._py_height < self.max_height or any(
             p.size < _FANOUT or p.n[: p.size].min() < threshold for p, _ in path
         )
         level = len(path)
@@ -174,7 +207,7 @@ class AnyOut(BaseModel):
                 root.append(*node.totals(), node)
                 root.append(*sibling.totals(), sibling)
                 self.root_ = root
-                self.height_ += 1
+                self._py_height += 1
                 return
             parent, i = path[level - 1]
             parent.n[i], parent.ls[i], parent.ss[i] = node.totals()
@@ -226,25 +259,59 @@ class AnyOut(BaseModel):
         Returns:
             float: The anomalousness score of the input instance. 0 before the first fit.
         """
+        if self._rust_engine is not None:
+            s_rs = float(self._rust_engine.score_partial(_kernels.as_1d_f64(X)))
+            if not _kernels._verify_active:
+                return s_rs
+        else:
+            s_rs = None
+
         x = np.asarray(X, dtype=np.float64)
         if self.root_ is None:
-            return 0.0
-
-        x = x - self.origin_
-        node = self.root_
-        i = node.closest(x)
-        for _ in range(1, self.height_ if self.depth is None else self.depth):
-            if node.children is None:
-                break
-            node = node.children[i]
+            s_py = 0.0
+        else:
+            x = x - self.origin_
+            node = self.root_
             i = node.closest(x)
+            for _ in range(1, self._py_height if self.depth is None else self.depth):
+                if node.children is None:
+                    break
+                node = node.children[i]
+                i = node.closest(x)
 
-        n = max(node.n[i], np.finfo(np.float64).tiny)
-        mean = node.ls[i] / n
-        if self.outlier_score == "mean":
-            return float(np.linalg.norm(x - mean))
+            n = max(node.n[i], np.finfo(np.float64).tiny)
+            mean = node.ls[i] / n
+            if self.outlier_score == "mean":
+                s_py = float(np.linalg.norm(x - mean))
+            else:
+                mean_sq = node.ss[i] / n
+                variance = mean_sq - mean * mean
+                variance = np.where(variance > _VARIANCE_RTOL * mean_sq, variance, _MIN_VARIANCE)
+                s_py = float(
+                    0.5 * ((x - mean) ** 2 / variance + np.log(2 * np.pi * variance)).sum()
+                )
 
-        mean_sq = node.ss[i] / n
-        variance = mean_sq - mean * mean
-        variance = np.where(variance > _VARIANCE_RTOL * mean_sq, variance, _MIN_VARIANCE)
-        return float(0.5 * ((x - mean) ** 2 / variance + np.log(2 * np.pi * variance)).sum())
+        if s_rs is not None:
+            assert abs(s_rs - s_py) <= 1e-8, f"AnyOut verify mismatch: {s_rs} vs {s_py}"
+            return s_rs
+        return s_py
+
+    def fit_score_partial(self, X: NDArray[np.float64], y: int | None = None) -> float:
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return float(self._rust_engine.fit_score_partial(_kernels.as_1d_f64(X)))
+        return super().fit_score_partial(X, y)
+
+    def fit_score(
+        self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None
+    ) -> NDArray[np.float64]:
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y)) is not None
+        ):
+            if arr.dtype == np.float32:
+                out = self._rust_engine.fit_score_batch_f32(arr)
+            else:
+                out = self._rust_engine.fit_score_batch(np.asarray(arr, dtype=np.float64))
+            self._sync_from_rust()
+            return np.asarray(out, dtype=np.float64)
+        return super().fit_score(X, y)

@@ -1,4 +1,4 @@
-"""Bounded-memory and throughput benchmark for pure-NumPy and optional PyO3 detector paths.
+"""Bounded-memory and throughput benchmark for pure-Python and Rust kernel detector paths.
 
 Run it from the repository root:
 
@@ -17,12 +17,10 @@ Multivariate detectors see five features from the unit interval, univariate dete
 value, timestamped detectors see ``(timestamp, value)``, and edge-stream detectors see
 ``(source, destination)``.
 
-For detectors that accept ``use_rust`` (LODA and StreamKMPlusPlus), the benchmark runs the
-pure-NumPy path (``use_rust=False``) and, when ``pysad_kernels`` is importable or ``--extension``
-points to a compiled artifact, the PyO3 path (``use_rust=True``). HalfSpaceTrees and
-RobustRandomCutForest use the PyO3 kernel automatically when it is importable, so they run the
-path that is available and report which one it is. When both paths run, the script checks that
-they give the same scores and reports the speedup of the PyO3 path over the NumPy path.
+When ``pysad_kernels`` is importable (or ``--extension`` is given), the benchmark executes both the
+pure-Python backend (``pysad.use_backend("python")``) and the Rust backend
+(``pysad.use_backend("rust")``) for every Rust-accelerated detector, checks that their scores agree
+within tolerance, and reports peak memory and throughput for both paths.
 
 No core dependency is added: ``pysad_kernels`` is optional and loaded at import time, and this
 script only uses NumPy and the standard library.
@@ -51,6 +49,7 @@ from benchmark import _is_detector_model, _model_input_kind  # noqa: E402
 from pysad import (  # noqa: E402
     _kernels,
     models,
+    use_backend,
 )
 
 NUM_FEATURES = 5
@@ -126,36 +125,32 @@ def _required_kwargs(cls: type[Any], points: int, use_rust: bool) -> dict[str, A
     return kwargs
 
 
+def _has_rust_engine(name: str) -> bool:
+    """Whether ``name`` resolves to a Rust-backed engine when ``use_backend('rust')`` is active."""
+    if _kernels._mod is None:
+        return False
+    try:
+        with use_backend("rust"):
+            det = _build(name, 1000, True)
+    except Exception:
+        return False
+    return (
+        getattr(det, "_rust_engine", None) is not None
+        or getattr(det, "_rust_kernel", None) is not None
+    )
+
+
 def _build(name: str, points: int, use_rust: bool) -> Any:
-    """Build one detector instance for the given path.
-
-    Args:
-        name (str): The detector name in ``pysad.models.__all__``.
-        points (int): The stream length, used for probationary periods and windows.
-        use_rust (bool): Whether to request the optional PyO3 path. Ignored by detectors
-            whose constructor has no ``use_rust`` parameter.
-
-    Returns:
-        Any: A fresh detector instance.
-    """
+    """Build one detector instance for the given backend mode."""
     cls = getattr(models, name)
-    return cls(**_required_kwargs(cls, points, use_rust))
+    kwargs = _required_kwargs(cls, points, use_rust)
+    with use_backend("rust" if use_rust else "python"):
+        return cls(**kwargs)
 
 
 def _rust_available(extension: Path | None) -> bool:
-    """Whether the optional PyO3 kernels can be used.
-
-    Args:
-        extension (Path | None): Optional path to a compiled ``pysad_kernels`` extension.
-
-    Returns:
-        bool: True when the kernels module imports and exposes at least one kernel.
-    """
-    if (
-        _kernels.loda_neg_log_densities is not None
-        or _kernels.half_space_trees_path is not None
-        or _kernels.rrcf_route_to_leaf is not None
-    ):
+    """Whether the optional Rust kernels can be used."""
+    if _kernels._mod is not None:
         return True
     return extension is not None and extension.exists()
 
@@ -163,33 +158,13 @@ def _rust_available(extension: Path | None) -> bool:
 def _variants(
     name: str, points: int, rust_available: bool, numpy_only: bool
 ) -> list[tuple[str, Callable[[], Any]]]:
-    """Build the NumPy and optional PyO3 factories for one detector.
-
-    Args:
-        name (str): The detector name.
-        points (int): The stream length.
-        rust_available (bool): Whether the PyO3 kernels are available.
-        numpy_only (bool): Skip the PyO3 path when True.
-
-    Returns:
-        list[tuple[str, Callable[[], Any]]]: One ``(label, factory)`` pair per path.
-    """
-    factories: list[tuple[str, Callable[[], Any]]] = []
-    accepts_rust = _accepts_rust(name)
-    if accepts_rust:
-        # LODA and StreamKMPlusPlus: run both the NumPy path and the optional PyO3 path.
+    """Build the pure-Python and optional Rust kernel factories for one detector."""
+    factories: list[tuple[str, Callable[[], Any]]] = [
+        ("python", cast(Callable[[], Any], lambda n=name, p=points: _build(n, p, False)))
+    ]
+    if not numpy_only and rust_available and _has_rust_engine(name):
         factories.append(
-            ("numpy", cast(Callable[[], Any], lambda n=name, p=points: _build(n, p, False)))
-        )
-        if not numpy_only and rust_available:
-            factories.append(
-                ("pyO3", cast(Callable[[], Any], lambda n=name, p=points: _build(n, p, True)))
-            )
-    else:
-        # HalfSpaceTrees and RobustRandomCutForest use the kernel automatically when available.
-        label = "pyO3" if rust_available else "numpy"
-        factories.append(
-            (label, cast(Callable[[], Any], lambda n=name, p=points: _build(n, p, rust_available)))
+            ("rust", cast(Callable[[], Any], lambda n=name, p=points: _build(n, p, True)))
         )
     return factories
 
@@ -449,9 +424,9 @@ def main(argv: list[str] | None = None) -> int:
             writer.writerows(rows)
 
     rust_note = (
-        "PyO3 path available."
+        "Rust kernel backend available."
         if rust_available and not args.numpy_only
-        else "PyO3 path not available (NumPy only)."
+        else "Rust kernel backend not active (pure-Python path only)."
     )
     print(f"\n{rust_note}")
     return 0

@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+from typing import ClassVar
+
 import numpy as np
 from numpy.typing import NDArray
 from scipy.special import logsumexp
 
+from pysad import _kernels
 from pysad.core.base_model import BaseModel
 
 _MIN_BANDWIDTH = 1e-12  # keeps the kernel finite when the k nearest centers coincide
@@ -29,6 +32,8 @@ class KELOS(BaseModel):
         num_neighbors (int): The number of nearest abstract kernel centers k of each density estimate (Default=100).
     """
 
+    _rust_validates_1d_f64: ClassVar[bool] = True
+
     def __init__(
         self, window_size: int = 1000, radius: float = 0.5, num_neighbors: int = 100
     ) -> None:
@@ -50,6 +55,15 @@ class KELOS(BaseModel):
         )  # the linear sum of each cluster, (window_size, num_features)
         self._num = 0  # the number of instances in the window
         self._next = 0  # the slot of the next instance, which holds the oldest one in a full window
+        self._rust_engine = (
+            _kernels.KelosEngine(
+                window_size=int(window_size),
+                radius=float(radius),
+                num_neighbors=int(num_neighbors),
+            )
+            if _kernels.should_use_rust(None, _kernels.KelosEngine)
+            else None
+        )
 
     def _insert(
         self, X: NDArray[np.float64], counts: NDArray[np.int64], sums: NDArray[np.float64]
@@ -81,6 +95,10 @@ class KELOS(BaseModel):
         Returns:
             object: self.
         """
+        if self._rust_engine is not None:
+            self._rust_engine.fit_partial(_kernels.as_1d_f64(X))
+            if not _kernels._verify_active:
+                return self
         X = np.array(X, dtype=np.float64)
         if self.points_.size == 0:
             self.points_ = np.empty((self.window_size, len(X)))
@@ -103,52 +121,83 @@ class KELOS(BaseModel):
         Returns:
             float: The anomalousness score of the input instance.
         """
+        if self._rust_engine is not None:
+            s_rs = float(self._rust_engine.score_partial(_kernels.as_1d_f64(X)))
+            if not _kernels._verify_active:
+                return s_rs
+        else:
+            s_rs = None
+
         X = np.asarray(X, dtype=np.float64)
         if self.points_.size == 0:
-            return 0.0
+            s_py = 0.0
+        else:
+            counts, sums = self.counts_.copy(), self.sums_.copy()
+            self._insert(X, counts, sums)
+            active = counts > 0
+            weights = counts[active].astype(np.float64)  # (m,)
+            centers = (
+                sums[active] / weights[:, None] - X
+            )  # (m, d), relative to the instance at the origin
+            num_centers, num_features = centers.shape
+            k = min(self.num_neighbors, num_centers)
 
-        counts, sums = self.counts_.copy(), self.sums_.copy()
-        self._insert(X, counts, sums)
-        active = counts > 0
-        weights = counts[active].astype(np.float64)  # (m,)
-        centers = (
-            sums[active] / weights[:, None] - X
-        )  # (m, d), relative to the instance at the origin
-        num_centers, num_features = centers.shape
-        k = min(self.num_neighbors, num_centers)
+            # The instance, then its k nearest centers, are the points where the density is estimated.
+            sq_norms = np.einsum(_ROW_DOT_EINSUM, centers, centers)  # (m,)
+            points = np.vstack(
+                [np.zeros(num_features), centers[np.argpartition(sq_norms, k - 1)[:k]]]
+            )  # (k+1, d)
+            sq_dists = np.maximum(
+                sq_norms
+                - 2 * points @ centers.T
+                + np.einsum(_ROW_DOT_EINSUM, points, points)[:, None],
+                0.0,
+            )  # (k+1, m)
+            nearest = np.argpartition(sq_dists, k - 1, axis=1)[:, :k]  # (k+1, k)
+            nearest_sq_dists = np.take_along_axis(sq_dists, nearest, axis=1)  # (k+1, k)
+            omega = weights[nearest]
+            omega /= omega.sum(axis=1, keepdims=True)  # Eq. 7, (k+1, k)
 
-        # The instance, then its k nearest centers, are the points where the density is estimated.
-        sq_norms = np.einsum(_ROW_DOT_EINSUM, centers, centers)  # (m,)
-        points = np.vstack(
-            [np.zeros(num_features), centers[np.argpartition(sq_norms, k - 1)[:k]]]
-        )  # (k+1, d)
-        sq_dists = np.maximum(
-            sq_norms - 2 * points @ centers.T + np.einsum(_ROW_DOT_EINSUM, points, points)[:, None],
-            0.0,
-        )  # (k+1, m)
-        nearest = np.argpartition(sq_dists, k - 1, axis=1)[:, :k]  # (k+1, k)
-        nearest_sq_dists = np.take_along_axis(sq_dists, nearest, axis=1)  # (k+1, k)
-        omega = weights[nearest]
-        omega /= omega.sum(axis=1, keepdims=True)  # Eq. 7, (k+1, k)
+            # sigma^2 = sum_l sigma_l^2 (Eq. 9) from the squared distances to the point p: sum(omega |cc - p|^2) - |mu - p|^2.
+            omega_rows = np.zeros((k + 1, num_centers))
+            np.put_along_axis(omega_rows, nearest, omega, axis=1)
+            offsets = omega_rows @ centers - points  # mu - p, (k+1, d)
+            variance = np.einsum(_ROW_DOT_EINSUM, omega, nearest_sq_dists) - np.einsum(
+                _ROW_DOT_EINSUM, offsets, offsets
+            )
+            sigma = np.sqrt(np.maximum(variance, 0.0))  # (k+1,)
+            bandwidth = np.maximum(
+                1.06 * sigma * k ** (-1 / (num_features + 1)), _MIN_BANDWIDTH
+            )  # Eq. 8
+            log_densities = logsumexp(
+                -nearest_sq_dists / (2 * bandwidth[:, None] ** 2), b=omega, axis=1
+            ) - np.log(np.sqrt(2 * np.pi) * bandwidth)  # Eqs. 2 and 6, (k+1,)
 
-        # sigma^2 = sum_l sigma_l^2 (Eq. 9) from the squared distances to the point p: sum(omega |cc - p|^2) - |mu - p|^2.
-        omega_rows = np.zeros((k + 1, num_centers))
-        np.put_along_axis(omega_rows, nearest, omega, axis=1)
-        offsets = omega_rows @ centers - points  # mu - p, (k+1, d)
-        variance = np.einsum(_ROW_DOT_EINSUM, omega, nearest_sq_dists) - np.einsum(
-            _ROW_DOT_EINSUM, offsets, offsets
-        )
-        sigma = np.sqrt(np.maximum(variance, 0.0))  # (k+1,)
-        bandwidth = np.maximum(
-            1.06 * sigma * k ** (-1 / (num_features + 1)), _MIN_BANDWIDTH
-        )  # Eq. 8
-        log_densities = logsumexp(
-            -nearest_sq_dists / (2 * bandwidth[:, None] ** 2), b=omega, axis=1
-        ) - np.log(np.sqrt(2 * np.pi) * bandwidth)  # Eqs. 2 and 6, (k+1,)
+            # A z-score is unchanged when all densities scale by one factor, so scale the largest to 1.
+            densities = np.exp(log_densities - log_densities.max())
+            spread = densities[1:].std()
+            s_py = 0.0 if spread == 0.0 else float((densities[1:].mean() - densities[0]) / spread)
 
-        # A z-score is unchanged when all densities scale by one factor, so scale the largest to 1.
-        densities = np.exp(log_densities - log_densities.max())
-        spread = densities[1:].std()
-        if spread == 0.0:
-            return 0.0
-        return float((densities[1:].mean() - densities[0]) / spread)
+        if s_rs is not None:
+            assert abs(s_rs - s_py) <= 1e-8, f"KELOS verify mismatch: {s_rs} vs {s_py}"
+            return s_rs
+        return s_py
+
+    def fit_score_partial(self, X: NDArray[np.float64], y: int | None = None) -> float:
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return float(self._rust_engine.fit_score_partial(_kernels.as_1d_f64(X)))
+        return super().fit_score_partial(X, y)
+
+    def fit_score(
+        self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None
+    ) -> NDArray[np.float64]:
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y)) is not None
+        ):
+            if arr.dtype == np.float32:
+                out = self._rust_engine.fit_score_batch_f32(arr)
+            else:
+                out = self._rust_engine.fit_score_batch(np.asarray(arr, dtype=np.float64))
+            return np.asarray(out, dtype=np.float64)
+        return super().fit_score(X, y)

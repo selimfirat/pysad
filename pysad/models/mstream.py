@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import math
+from typing import ClassVar
 
 import numpy as np
 from numpy.typing import NDArray
 from sklearn.utils import check_random_state
 
+from pysad import _kernels
 from pysad.core.base_model import BaseModel
 from pysad.utils.validation import _int_at_least
 
@@ -41,6 +43,8 @@ class MStream(BaseModel):
         ValueError: If ``alpha`` is not in (0, 1).
     """
 
+    _rust_validates_1d_f64: ClassVar[bool] = True
+
     def __init__(
         self,
         num_hash_fns: int = 2,
@@ -59,6 +63,22 @@ class MStream(BaseModel):
         self.log_transform = log_transform
         self.random_state = random_state
         self.num_fitted_ = 0
+        self._rust_engine = (
+            _kernels.MStreamEngine(
+                num_hash_fns=self.num_hash_fns,
+                num_buckets=self.num_buckets,
+                alpha=float(self.alpha),
+                tick_size=self.tick_size,
+                log_transform=bool(self.log_transform),
+                seed=0,
+            )
+            if _kernels.should_use_rust(None, _kernels.MStreamEngine)
+            else None
+        )
+        self._rng_synced = False
+        if self._rust_engine is not None and random_state is not None:
+            self._rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(random_state))
+            self._rng_synced = True
 
     def _transform(self, X: NDArray[np.float64]) -> NDArray[np.float64]:
         x = np.asarray(X, dtype=np.float64)
@@ -94,6 +114,13 @@ class MStream(BaseModel):
         Returns:
             object: The model itself.
         """
+        if self._rust_engine is not None and not _kernels._verify_active:
+            if not self._rng_synced:
+                self._rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(None))
+                self._rng_synced = True
+            self._rust_engine.fit_partial(_kernels.as_1d_f64(X))
+            self.num_fitted_ += 1
+            return self
         x = self._transform(X)
         if self.num_fitted_ == 0:
             num_features = x.shape[0]
@@ -135,6 +162,8 @@ class MStream(BaseModel):
         Returns:
             float: The anomalousness score of the record, at least 0.0. Higher scores represent more anomalous records.
         """
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return float(self._rust_engine.score_partial(_kernels.as_1d_f64(X)))
         x = self._transform(X)
         t = self.num_fitted_ // self.tick_size + 1
         if t == 1:
@@ -157,3 +186,31 @@ class MStream(BaseModel):
             + 1.0
         )
         return float(((current - total / t) ** 2 / total).sum() * t * t / (t - 1))
+
+    def fit_score_partial(self, X: NDArray[np.float64], y: int | None = None) -> float:
+        if self._rust_engine is not None and not _kernels._verify_active:
+            if not self._rng_synced:
+                self._rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(None))
+                self._rng_synced = True
+            s = float(self._rust_engine.fit_score_partial(_kernels.as_1d_f64(X)))
+            self.num_fitted_ += 1
+            return s
+        return super().fit_score_partial(X, y)
+
+    def fit_score(
+        self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None
+    ) -> NDArray[np.float64]:
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y)) is not None
+        ):
+            if not self._rng_synced:
+                self._rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(None))
+                self._rng_synced = True
+            out = np.asarray(
+                self._rust_engine.fit_score_batch(np.asarray(arr, dtype=np.float64)),
+                dtype=np.float64,
+            )
+            self.num_fitted_ += len(arr)
+            return out
+        return super().fit_score(X, y)

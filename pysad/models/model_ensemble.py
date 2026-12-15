@@ -7,10 +7,16 @@ from typing import Any, ClassVar, Self
 import numpy as np
 from numpy.typing import NDArray
 
+from pysad import _kernels
+from pysad.core._arrow import maybe_arrow_to_numpy
 from pysad.core.base_model import BaseModel
 from pysad.core.base_score_ensembler import BaseScoreEnsembler
-from pysad.models.stream_pipeline import StreamPipeline
-from pysad.transform.ensemble import AverageScoreEnsembler
+from pysad.models.stream_pipeline import _FUSABLE_DET_ENGINES, StreamPipeline
+from pysad.transform.ensemble import (
+    AverageScoreEnsembler,
+    MaximumScoreEnsembler,
+    MedianScoreEnsembler,
+)
 
 
 def _uses_global_rng(obj: Any) -> bool:
@@ -155,6 +161,60 @@ class ModelEnsemble(BaseModel):
         self.fit_score(X, y)
         return self
 
+    def _fused_members_spec(self) -> list[Any] | None:
+        if _kernels.fused_ensemble_fit_score_batch is None or _kernels.is_verify_mode():
+            return None
+        spec: list[Any] = []
+        for m in self.models:
+            if isinstance(m, StreamPipeline):
+                eng = m._fused_engines()
+                if eng is None:
+                    return None
+                spec.append(eng)
+            else:
+                det_eng = getattr(m, "_rust_engine", None)
+                if det_eng is None or not isinstance(det_eng, _FUSABLE_DET_ENGINES):
+                    return None
+                spec.append(det_eng)
+        return spec
+
+    def _sync_rust_rngs_for_members(self) -> None:
+        for m in self.models:
+            target = m.model if isinstance(m, StreamPipeline) else m
+            _kernels.sync_rust_rng(target, getattr(target, "_rust_engine", None))
+
+    def _sync_members_from_rust(self) -> None:
+        for m in self.models:
+            if isinstance(m, StreamPipeline):
+                m._sync_stages_from_rust()
+            else:
+                sync_fn = getattr(m, "_sync_from_rust", None)
+                if callable(sync_fn):
+                    sync_fn()
+
+    def _ensemble_combine_args(self, n_detectors: int) -> tuple[str, list[float] | None]:
+        ens = self.ensembler
+        if isinstance(ens, AverageScoreEnsembler):
+            if ens.estimator_weights is None:
+                return "average", None
+            weights = np.asarray(ens.estimator_weights, dtype=np.float64)
+            if weights.shape not in ((n_detectors,), (1, n_detectors)):
+                raise ValueError(
+                    f"Bad input shape of estimator_weights: expected ({n_detectors},) or (1, {n_detectors}), "
+                    f"got {weights.shape}."
+                )
+            w = weights.ravel()
+            if not np.all(np.isfinite(w)):
+                raise ValueError("AverageScoreEnsembler got non-finite estimator_weights.")
+            if w.sum() == 0.0:
+                raise ValueError("AverageScoreEnsembler got estimator_weights that sum to zero.")
+            return "average", w.tolist()
+        if isinstance(ens, MaximumScoreEnsembler):
+            return "max", None
+        if isinstance(ens, MedianScoreEnsembler):
+            return "median", None
+        return "matrix", None
+
     def score(self, X: NDArray[Any]) -> NDArray[np.float64]:
         """Scores a batch of instances across all constituent models without mutating state.
 
@@ -167,10 +227,25 @@ class ModelEnsemble(BaseModel):
         Returns:
             np.float64 array of shape (num_instances,): The combined anomaly scores of the instances in order.
         """
+        X = maybe_arrow_to_numpy(X)
         if not self._can_batch():
             return super().score(X)
         if len(X) == 0:
             return np.empty(0, dtype=np.float64)
+        spec = self._fused_members_spec()
+        if (
+            spec is not None
+            and isinstance(X, np.ndarray)
+            and X.ndim == 2
+            and X.dtype.kind in "fiu"
+            and bool(np.isfinite(X).all())
+        ):
+            mode, w_list = self._ensemble_combine_args(len(self.models))
+            arr = np.asarray(X, dtype=np.float64)
+            out = _kernels.fused_ensemble_score_batch(spec, arr, mode, w_list)
+            if mode == "matrix":
+                return np.asarray(self.ensembler.transform(out), dtype=np.float64)
+            return np.asarray(out, dtype=np.float64)
         matrix = np.column_stack([model.score(X) for model in self.models])
         return np.asarray(self.ensembler.transform(matrix), dtype=np.float64)
 
@@ -190,12 +265,30 @@ class ModelEnsemble(BaseModel):
         Returns:
             np.float64 array of shape (num_instances,): The combined anomaly scores of the instances in order.
         """
+        X = maybe_arrow_to_numpy(X)
         if y is not None and len(X) != len(y):
             raise ValueError("X and y must have the same length.")
         if not self._can_batch():
             return super().fit_score(X, y)
         if len(X) == 0:
             return np.empty(0, dtype=np.float64)
+        spec = self._fused_members_spec()
+        if (
+            spec is not None
+            and isinstance(X, np.ndarray)
+            and X.ndim == 2
+            and X.dtype.kind in "fiu"
+            and bool(np.isfinite(X).all())
+            and y is None
+        ):
+            mode, w_list = self._ensemble_combine_args(len(self.models))
+            self._sync_rust_rngs_for_members()
+            arr = np.asarray(X, dtype=np.float64)
+            out = _kernels.fused_ensemble_fit_score_batch(spec, arr, mode, w_list)
+            self._sync_members_from_rust()
+            if mode == "matrix":
+                return np.asarray(self.ensembler.fit_transform(out), dtype=np.float64)
+            return np.asarray(out, dtype=np.float64)
         matrix = np.column_stack([model.fit_score(X, y) for model in self.models])
         return np.asarray(self.ensembler.fit_transform(matrix), dtype=np.float64)
 

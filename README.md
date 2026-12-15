@@ -312,14 +312,14 @@ Comparing implementations of the same streaming algorithm under the exact same p
 
 | Algorithm | PySAD (AUROC / ms/pt) | Other library (AUROC / ms/pt) | Comparison |
 |---|---|---|---|
-| `LODA` | **0.811** / **0.06 ms** | River `0.771` / `0.26 ms` · CapyMOA `0.715` / `1.16 ms` · StreamAD `0.673` / `0.36 ms` | +0.040 to +0.138 AUROC, **4×–19× faster** |
-| `HalfSpaceTrees` | **0.818** / `0.08 ms` | River `0.702` / **0.03 ms** · CapyMOA `0.500` / `0.01 ms` | **+0.116 AUROC** over River |
-| `IncrementalLOF` | **0.693** / **0.20 ms** | River `0.693` / `9.86 ms` | Matching AUROC, **49× faster** |
-| `RobustRandomCutForest` | **0.816** / **3.68 ms** | CapyMOA `0.808` / `74.97 ms` | **+0.008 AUROC**, **20× faster**, no Java |
-| `RSHash` | **0.834** / **0.24 ms** | CapyMOA `0.621` / `2.13 ms` | **+0.213 AUROC**, **9× faster** |
-| `OnlineOneClassSVM` | **0.713** / `0.04 ms` | River `0.477` / **<0.01 ms** | **+0.236 AUROC** |
+| `LODA` | **0.811** / **0.003 ms** | River `0.771` / `0.26 ms` · CapyMOA `0.715` / `1.16 ms` · StreamAD `0.673` / `0.36 ms` | +0.040 to +0.138 AUROC, **87×–387× faster** |
+| `HalfSpaceTrees` | **0.818** / **0.007 ms** | River `0.702` / `0.03 ms` · CapyMOA `0.500` / `0.01 ms` | **+0.116 AUROC** over River, **1.4×–4.3× faster** |
+| `IncrementalLOF` | **0.693** / **0.07 ms** | River `0.693` / `9.86 ms` | Matching AUROC, **141× faster** |
+| `RobustRandomCutForest` | **0.816** / **0.45 ms** | CapyMOA `0.808` / `74.97 ms` | **+0.008 AUROC**, **167× faster**, no Java |
+| `RSHash` | **0.834** / **0.007 ms** | CapyMOA `0.621` / `2.13 ms` | **+0.213 AUROC**, **304× faster** |
+| `OnlineOneClassSVM` | **0.713** / `0.007 ms` | River `0.477` / **<0.01 ms** | **+0.236 AUROC** |
 
-<sub>PySAD, River 0.27.0, CapyMOA 0.15.1, and PyOD 3.6.9 (via `ReferenceWindowModel`) ran on the same computer; StreamAD 0.3.1 requires Python `&lt;3.12` and NumPy 1 (tabled for `LODA` only because StreamAD's `HSTreeDetector`, `RShashDetector`, and `xStreamDetector` invert score orientation). All libraries receive the same `[0, 1]` whole-stream min-max scaled inputs; see the [evaluation methodology](https://pysad.readthedocs.io/en/stable/benchmarks/methodology.html) for causal-scaling caveats. See the full [benchmark results](https://pysad.readthedocs.io/en/stable/benchmark.html) and detailed [library comparisons](https://pysad.readthedocs.io/en/stable/comparisons/index.html) (River, CapyMOA, StreamAD, PyOD, Alibi Detect, and Darts).</sub>
+<sub>PySAD (with `pysad[kernels]`), River 0.27.0, CapyMOA 0.15.1, and PyOD 3.6.9 (via `ReferenceWindowModel`) ran on the same computer; StreamAD 0.3.1 requires Python `&lt;3.12` and NumPy 1 (tabled for `LODA` only because StreamAD's `HSTreeDetector`, `RShashDetector`, and `xStreamDetector` invert score orientation). All libraries receive the same `[0, 1]` whole-stream min-max scaled inputs; see the [evaluation methodology](https://pysad.readthedocs.io/en/stable/benchmarks/methodology.html) for causal-scaling caveats. See the full [benchmark results](https://pysad.readthedocs.io/en/stable/benchmark.html) and detailed [library comparisons](https://pysad.readthedocs.io/en/stable/comparisons/index.html) (River, CapyMOA, StreamAD, PyOD, Alibi Detect, and Darts).</sub>
 
 To compare PySAD detectors with River's streaming detectors, run `benchmarks/compare_river_adapter.py`. It scores each PySAD detector through `PySADToRiverAdapter` against River on the same shuffled, scaled ODDS points and writes `benchmarks/results/comparison_river_adapter.csv` with AUROC, AUPR and milliseconds per point for each detector and dataset. River is optional. Without it, the script prints a message and writes nothing.
 
@@ -333,7 +333,7 @@ To compare PySAD detectors with River's streaming detectors, run `benchmarks/com
 | One series of values with daily or weekly cycles | `SeasonalHybridESD` | Removes the cycle. Earlier anomalies in the window have little effect on it |
 | One series of values without a strong cycle | `MedianAbsoluteDeviation` | Anomalies in the window have little effect on it. Uses recent values only, so it follows drift |
 | Subsequence discords in a time series | `DAMP` or `SAND` | Finds unusual shapes or subsequences rather than single-point spikes |
-| Several features, first try | `LODA` | Fast (~40 µs/point), parameter-light, learns from every point, and supports `explain_partial` |
+| Several features, first try | `LODA` | Fast (~3 µs/point with `pysad[kernels]`), parameter-light, learns from every point, and supports `explain_partial` |
 | Features with known value ranges | `HalfSpaceTrees` | Constant time per point, scored against the previous window |
 | Many features | `xStream` | Projects points to fewer features with stream hashing |
 | Network traffic or logs | `KitNet`, `MIDAS`, or `DrainLogParser` + `LODA` | `KitNet` targets packet intrusion; `MIDAS` scores graph edge streams; `DrainLogParser` parses raw log lines into event IDs |
@@ -458,21 +458,17 @@ Add `--web` to open the dashboard in your browser, or `--source data.csv` to sco
 
 - [`pysad.mcp`](https://pysad.readthedocs.io/en/stable/guides/mcp.html) exposes detectors, drift meters, and explanations through the Model Context Protocol (MCP). Install `pysad[mcp]`, then run `pysad-mcp` to connect an MCP client. The server auto-discovers detectors from `pysad.models.__all__` and statistics from `pysad.statistics.__all__`. Tool names use `pysad_<lowercase_name>`. Each tool includes metadata for constructor parameters and defaults.
 
-### Optional PyO3 kernels
+### Optional Rust kernels & multi-language packages
 
-Install the optional PyO3 Rust kernels with PySAD:
+Install the optional Rust extension (`pysad_kernels >= 0.2.0`) with PySAD:
 
 ```bash
 pip install "pysad[kernels]"
 ```
 
-The extension provides kernels for four detectors:
+When installed, PySAD automatically uses Rust kernels across 38 detectors, 4 drift meters, 4 preprocessors/calibrators, 3 postprocessors, 2 metrics, and fused `StreamPipeline`, `ModelEnsemble`, and `DriftAdaptiveDetector` wrappers (call `pysad.set_backend("python")` or set `PYSAD_BACKEND=python` to force pure Python). Pickles stay compatible across environments, and PySAD runs in pure NumPy without the extension.
 
-- `HalfSpaceTrees` and `RobustRandomCutForest` use available tree kernels automatically.
-- `LODA` uses NumPy by default. Set `use_rust=True` to use the density kernel.
-- `StreamKMPlusPlus` uses NumPy by default. Set `use_rust=True` to use the weighted Lloyd kernel. Sampling stays in Python. Floating-point rounding can change cluster assignments.
-
-If a kernel is unavailable, the detector uses NumPy. PySAD does not require the extension. Pickles also work without it.
+The same Rust core crate is also published for Rust (`cargo add pysad`), C11/C++20 (`brew install selimfirat/tap/pysad`), and Node.js/browsers via WebAssembly (`npm install pysad`). See [optional Rust kernels](https://pysad.readthedocs.io/en/stable/benchmarks/kernels.html) and [installation](https://pysad.readthedocs.io/en/stable/installation.html).
 
 ## Migration guides
 

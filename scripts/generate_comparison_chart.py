@@ -32,7 +32,7 @@ PLOT_W = WIDTH - MARGIN_LEFT - MARGIN_RIGHT
 PLOT_H = HEIGHT - MARGIN_TOP - MARGIN_BOTTOM
 
 LOG_X_MIN = 0.0  # 1 point/s
-LOG_X_MAX = 5.25  # ~178,000 points/s
+LOG_X_MAX = 6.15  # ~1,412,000 points/s
 Y_MIN = 0.44
 Y_MAX = 0.88
 
@@ -65,17 +65,17 @@ class LabelSpec:
 # Carefully tuned offsets around each highlighted marker to keep all labels
 # legible without overlapping neighboring points or labels.
 HIGHLIGHT_LABELS: dict[tuple[str, str], LabelSpec] = {
-    ("pysad", "SDOstream"): LabelSpec("SDOstream", 10, -10, "start"),
-    ("pysad", "LocalOutlierProbability"): LabelSpec("LoOP", -10, -8, "end"),
-    ("pysad", "RSHash"): LabelSpec("RSHash", 6, -28, "start"),
+    ("pysad", "SDOstream"): LabelSpec("SDOstream", -10, -10, "end"),
+    ("pysad", "LocalOutlierProbability"): LabelSpec("LoOP", 10, -8, "start"),
+    ("pysad", "RSHash"): LabelSpec("RSHash", 14, -4, "start"),
     ("pysad", "IForestASD"): LabelSpec("IForestASD", 0, -22, "middle"),
-    ("pysad", "ExactStorm"): LabelSpec("ExactStorm", 14, -22, "start"),
-    ("pysad", "HalfSpaceTrees"): LabelSpec("HalfSpaceTrees", 20, -6, "start"),
-    ("pysad", "LODA"): LabelSpec("LODA", 14, 12, "start"),
-    ("pysad", "RobustRandomCutForest"): LabelSpec("RRCF", -14, 16, "end"),
-    ("pysad", "xStream"): LabelSpec("xStream", -10, 16, "end"),
-    ("pysad", "TEDA"): LabelSpec("TEDA", -10, -6, "end"),
-    ("river", "river.anomaly.LODA"): LabelSpec("River LODA", -16, -12, "end"),
+    ("pysad", "ExactStorm"): LabelSpec("ExactStorm", -12, -10, "end"),
+    ("pysad", "HalfSpaceTrees"): LabelSpec("HalfSpaceTrees", 14, 24, "start"),
+    ("pysad", "LODA"): LabelSpec("LODA", 12, -6, "start"),
+    ("pysad", "RobustRandomCutForest"): LabelSpec("RRCF", -12, 14, "end"),
+    ("pysad", "xStream"): LabelSpec("xStream", 10, -22, "start"),
+    ("pysad", "TEDA"): LabelSpec("TEDA", 10, -4, "start"),
+    ("river", "river.anomaly.LODA"): LabelSpec("River LODA", -8, 66, "end"),
     ("river", "river.anomaly.HalfSpaceTrees"): LabelSpec("River HST", 10, 14, "start"),
     ("river", "river.anomaly.LocalOutlierFactor"): LabelSpec("River LOF", -10, 4, "end"),
     ("river", "river.anomaly.OneClassSVM"): LabelSpec("River OCSVM", -10, 4, "end"),
@@ -93,8 +93,8 @@ HIGHLIGHT_LABELS: dict[tuple[str, str], LabelSpec] = {
     ("pyod", "pyod.models.iforest.IForest"): LabelSpec("PyOD IForest", -10, -22, "end"),
     ("pyod", "pyod.models.loda.LODA"): LabelSpec("PyOD LODA", 10, -22, "start"),
     ("pyod", "pyod.models.knn.KNN"): LabelSpec("PyOD KNN", -14, -26, "end"),
-    ("pyod", "pyod.models.hbos.HBOS"): LabelSpec("PyOD HBOS", -12, 18, "end"),
-    ("pyod", "pyod.models.lof.LOF"): LabelSpec("PyOD LOF", 20, 6, "start"),
+    ("pyod", "pyod.models.hbos.HBOS"): LabelSpec("PyOD HBOS", 10, 18, "start"),
+    ("pyod", "pyod.models.lof.LOF"): LabelSpec("PyOD LOF", 0, 56, "middle"),
 }
 
 
@@ -336,6 +336,7 @@ def _render_axes(parts: list[str]) -> None:
         (1_000.0, "1k"),
         (10_000.0, "10k"),
         (100_000.0, "100k"),
+        (1_000_000.0, "1M"),
     ]
     for tps, tick_label in x_ticks:
         xp = _x_px(tps)

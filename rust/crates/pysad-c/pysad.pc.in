@@ -1,0 +1,12 @@
+prefix=@PREFIX@
+exec_prefix=${prefix}
+libdir=${exec_prefix}/lib
+includedir=${prefix}/include
+
+Name: pysad
+Description: C11 and C++20 streaming anomaly detection SDK from PySAD
+URL: https://github.com/selimfirat/pysad
+Version: @VERSION@
+Cflags: -I${includedir}
+Libs: -L${libdir} -lpysad
+Libs.private: @LIBS_PRIVATE@

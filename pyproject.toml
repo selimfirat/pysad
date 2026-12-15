@@ -290,6 +290,7 @@ ignore_notebooks = true
 scikit-learn = "sklearn"
 
 [tool.deptry.per_rule_ignores]
+DEP001 = ["pyarrow"]
 DEP002 = ["pysad_kernels"]
 DEP003 = ["uvicorn"]
 DEP004 = ["matplotlib", "polars", "river"]

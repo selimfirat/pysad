@@ -6,6 +6,8 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
+from pysad import _kernels
+from pysad.core._arrow import maybe_arrow_to_numpy
 from pysad.core.base_transformer import BaseTransformer
 from pysad.statistics import AverageMeter, VarianceMeter
 from pysad.transform.preprocessing._scaler_utils import (
@@ -47,6 +49,11 @@ class StandardScaler(BaseTransformer):
         super().__init__(-1)
         self.means_: list[AverageMeter] | None = None
         self.variances_: list[VarianceMeter] | None = None
+        self._rust_engine = (
+            _kernels.StandardScalerEngine()
+            if _kernels.should_use_rust(None, _kernels.StandardScalerEngine)
+            else None
+        )
 
     def fit_partial(self, X: NDArray[Any]) -> StandardScaler:
         """Update the running mean and variance of each feature with X.
@@ -57,6 +64,12 @@ class StandardScaler(BaseTransformer):
         Returns:
             StandardScaler: The scaler.
         """
+        if self._rust_engine is not None:
+            arr = np.asarray(X, dtype=np.float64).ravel()
+            self._rust_engine.fit_partial(arr)
+            if not _kernels.is_verify_mode():
+                return self
+
         if self.means_ is None:
             self._init_meters(X.size)
 
@@ -74,21 +87,66 @@ class StandardScaler(BaseTransformer):
         Returns:
             np.float64 array of shape (num_features,): Scaled features. A constant feature scales to zero.
         """
+        if self._rust_engine is not None:
+            out_rs = np.asarray(
+                self._rust_engine.transform_partial(np.asarray(X, dtype=np.float64).ravel()),
+                dtype=np.float64,
+            )
+            if not _kernels.is_verify_mode():
+                return out_rs
+        else:
+            out_rs = None
+
         if self.means_ is None:
-            return X.astype(np.float64, copy=True)
+            out_py = X.astype(np.float64, copy=True)
+        else:
+            means, variances = _require_meter_pair(self.means_, self.variances_, "StandardScaler")
 
-        means, variances = _require_meter_pair(self.means_, self.variances_, "StandardScaler")
+            scaled = np.empty(X.size, dtype=np.float64)
+            for i, (x, mean, variance) in enumerate(zip(X, means, variances, strict=True)):
+                mean_value = mean.get()
+                variance_value = variance.get()
+                if variance_value == 0.0:
+                    scaled[i] = 0.0
+                else:
+                    scaled[i] = (float(x) - mean_value) / math.sqrt(variance_value)
+            out_py = scaled
+        if out_rs is not None:
+            assert np.allclose(out_rs, out_py, atol=1e-10, rtol=1e-10)
+            return out_rs
+        return out_py
 
-        scaled = np.empty(X.size, dtype=np.float64)
-        for i, (x, mean, variance) in enumerate(zip(X, means, variances, strict=True)):
-            mean_value = mean.get()
-            variance_value = variance.get()
-            if variance_value == 0.0:
-                scaled[i] = 0.0
-            else:
-                scaled[i] = (float(x) - mean_value) / math.sqrt(variance_value)
+    def transform(self, X: NDArray[Any]) -> NDArray[Any]:
+        X = maybe_arrow_to_numpy(X)
+        if (
+            self._rust_engine is not None
+            and not _kernels.is_verify_mode()
+            and isinstance(X, np.ndarray)
+            and X.ndim == 2
+            and X.dtype.kind in "fiu"
+        ):
+            return np.asarray(
+                self._rust_engine.transform_batch(np.asarray(X, dtype=np.float64)),
+                dtype=np.float64,
+            )
+        return super().transform(X)
 
-        return scaled
+    def fit_transform(self, X: NDArray[Any]) -> NDArray[Any]:
+        X = maybe_arrow_to_numpy(X)
+        if (
+            self._rust_engine is not None
+            and not _kernels.is_verify_mode()
+            and isinstance(X, np.ndarray)
+            and X.ndim == 2
+            and X.dtype.kind in "fiu"
+        ):
+            if X.dtype == np.float32:
+                return np.asarray(self._rust_engine.fit_transform_batch_f32(X), dtype=np.float64)
+            return np.asarray(
+                self._rust_engine.fit_transform_batch(np.asarray(X, dtype=np.float64)),
+                dtype=np.float64,
+            )
+        return super().fit_transform(X)
 
     def _init_meters(self, num_features: int) -> None:
         self.means_ = [AverageMeter() for _ in range(num_features)]

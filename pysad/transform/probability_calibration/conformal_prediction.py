@@ -7,6 +7,8 @@ from typing import Any, ClassVar, Literal, cast
 import numpy as np
 from numpy.typing import NDArray
 
+from pysad import _kernels
+from pysad.core._arrow import maybe_arrow_to_numpy
 from pysad.core.base_postprocessor import BasePostprocessor
 from pysad.utils.window import Window
 
@@ -119,7 +121,22 @@ class ConformalProbabilityCalibrator(BasePostprocessor):
     def __init__(self, window_size: int = 300) -> None:
         self.window_size = window_size
         self.window = Window(window_size=self.window_size)
-        self._sorted: list[float] = []
+        self._sorted_py: list[float] = []
+        self._rust_engine = (
+            _kernels.ConformalEngine(window_size=self.window_size)
+            if _kernels.should_use_rust(None, _kernels.ConformalEngine)
+            else None
+        )
+
+    @property
+    def _sorted(self) -> list[float]:
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return list(self._rust_engine.sorted_values())
+        return self._sorted_py
+
+    @_sorted.setter
+    def _sorted(self, value: list[float]) -> None:
+        self._sorted_py = value
 
     def fit_partial(self, score: float) -> ConformalProbabilityCalibrator:
         """Fits particular (next) timestep's score to train the postprocessor.
@@ -130,7 +147,12 @@ class ConformalProbabilityCalibrator(BasePostprocessor):
         Returns:
             object: self.
         """
-        _push_sorted_window(self.window, self._sorted, self._validate_score(score))
+        s = self._validate_score(score)
+        if self._rust_engine is not None:
+            self._rust_engine.fit_partial(s)
+            if not _kernels.is_verify_mode():
+                return self
+        _push_sorted_window(self.window, self._sorted_py, s)
         return self
 
     def transform_partial(self, score: float) -> float:
@@ -142,14 +164,45 @@ class ConformalProbabilityCalibrator(BasePostprocessor):
         Returns:
             float: One minus the conformal p-value of the score, or 0.0 before the first fit.
         """
-        return _transform_conformal_partial(score, len(self.window), self._sorted)
+        s = self._validate_score(score)
+        if self._rust_engine is not None:
+            p_rs = float(self._rust_engine.transform_partial(s))
+            if not _kernels.is_verify_mode():
+                return p_rs
+            p_py = _transform_conformal_partial(s, len(self.window), self._sorted)
+            assert abs(p_rs - p_py) <= 1e-10, f"Conformal verify mismatch: {p_rs} vs {p_py}"
+            return p_rs
+        return _transform_conformal_partial(s, len(self.window), self._sorted)
+
+    def fit_transform_partial(self, score: float) -> float:
+        s = self._validate_score(score)
+        if self._rust_engine is not None:
+            p_rs = float(self._rust_engine.fit_transform_partial(s))
+            if not _kernels.is_verify_mode():
+                return p_rs
+            _push_sorted_window(self.window, self._sorted, s)
+            p_py = _transform_conformal_partial(s, len(self.window), self._sorted)
+            assert abs(p_rs - p_py) <= 1e-10, f"Conformal verify mismatch: {p_rs} vs {p_py}"
+            return p_rs
+        return super().fit_transform_partial(s)
 
     def fit(self, scores: NDArray[Any]) -> ConformalProbabilityCalibrator:
         """Fits all scores in stream order, keeping the last ``window_size`` scores."""
+        scores = maybe_arrow_to_numpy(scores)
+        if (
+            self._rust_engine is not None
+            and not _kernels.is_verify_mode()
+            and isinstance(scores, np.ndarray)
+            and scores.ndim == 1
+        ):
+            self._rust_engine.fit_batch(np.asarray(scores, dtype=np.float64))
+            return self
         if isinstance(scores, np.ndarray) and scores.ndim == 1:
             if len(scores) == 0:
                 return self
-            if len(scores) >= self.window_size:
+            if len(scores) >= self.window_size and (
+                self._rust_engine is None or not _kernels.is_verify_mode()
+            ):
                 tail = cast(
                     list[float], scores[-self.window_size :].astype(np.float64, copy=False).tolist()
                 )
@@ -166,11 +219,38 @@ class ConformalProbabilityCalibrator(BasePostprocessor):
 
     def transform(self, scores: NDArray[Any]) -> NDArray[Any]:
         """Transforms a batch of scores against the frozen calibration window."""
+        scores = maybe_arrow_to_numpy(scores)
+        if (
+            self._rust_engine is not None
+            and not _kernels.is_verify_mode()
+            and isinstance(scores, np.ndarray)
+            and scores.ndim == 1
+        ):
+            return np.asarray(
+                self._rust_engine.transform_batch(np.asarray(scores, dtype=np.float64)),
+                dtype=np.float64,
+            )
         return _transform_conformal_batch(self, scores, len(self.window), self._sorted)
 
     def fit_transform(self, scores: NDArray[Any]) -> NDArray[Any]:
         """Fits and calibrates a 1-D score batch in ``O(N log W)`` time."""
-        if isinstance(scores, np.ndarray) and scores.ndim == 1 and not np.isnan(scores).any():
+        scores = maybe_arrow_to_numpy(scores)
+        if (
+            self._rust_engine is not None
+            and not _kernels.is_verify_mode()
+            and isinstance(scores, np.ndarray)
+            and scores.ndim == 1
+        ):
+            return np.asarray(
+                self._rust_engine.fit_transform_batch(np.asarray(scores, dtype=np.float64)),
+                dtype=np.float64,
+            )
+        if (
+            (self._rust_engine is None or not _kernels.is_verify_mode())
+            and isinstance(scores, np.ndarray)
+            and scores.ndim == 1
+            and not np.isnan(scores).any()
+        ):
             vals = cast(list[float], scores.astype(np.float64, copy=False).tolist())
             return _conformal_fit_transform_1d(vals, self.window, self._sorted)
         return super().fit_transform(scores)

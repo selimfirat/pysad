@@ -94,7 +94,16 @@ Optional extras
 PySAD provides two optional extras:
 
 - ``pip install "pysad[mcp]"`` installs the ``mcp`` package (``>=2.0.0,<3``) for the :doc:`MCP server <guides/mcp>`.
-- ``pip install "pysad[kernels]"`` installs ``pysad_kernels`` (``>=0.1.0``) for the :doc:`optional Rust kernels <benchmarks/kernels>`.
+- ``pip install "pysad[kernels]"`` installs ``pysad_kernels`` (``>=0.2.0``), which accelerates 38 detectors, drift meters, transforms, metrics, and fused pipelines with Rust automatically (see :doc:`benchmarks/kernels`).
+
+Other languages
+---------------
+
+PySAD's Rust streaming engine is also packaged outside Python:
+
+- **Rust**: ``cargo add pysad`` installs the native crate from crates.io.
+- **C11 and C++20**: ``brew install selimfirat/tap/pysad`` installs headers, shared/static libraries, CMake config, and ``pkg-config`` metadata; prebuilt archives for Linux, macOS, and Windows are published on GitHub Releases.
+- **JavaScript and TypeScript (WebAssembly)**: ``npm install pysad`` installs universal Node.js and browser ESM bindings built with ``wasm-bindgen``.
 
 Install integration libraries
 -----------------------------

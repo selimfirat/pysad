@@ -8,6 +8,7 @@ on:
       - "pyproject.toml"
       - ".github/workflows/quality.yml"
   pull_request:
+    types: [opened, synchronize, reopened, edited]
     paths:
       - "pysad/**"
       - "pyproject.toml"

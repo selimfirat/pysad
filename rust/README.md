@@ -1,27 +1,27 @@
-# pysad_kernels
+# PySAD Rust Workspace
 
-Optional Rust (PyO3) native kernels for [PySAD](https://github.com/selimfirat/pysad) streaming anomaly detection.
+Native Rust streaming anomaly detection engine and language bindings for [PySAD](https://github.com/selimfirat/pysad).
 
-## Installation
+## Crates
 
-Install alongside PySAD via the `kernels` extra or directly:
+| Crate | Path | Artifact | Purpose |
+|---|---|---|---|
+| `pysad` | [`crates/pysad`](crates/pysad) | `rlib` (crates.io) | Pure-Rust streaming detectors, statistics, transforms, metrics, pipelines, and `"PSAD"` snapshots (zero Python dependency). |
+| `pysad_kernels` | [`crates/pysad-py`](crates/pysad-py) | `cdylib` (`pysad-kernels` on PyPI) | Python PyO3 + NumPy bindings built via `maturin`. |
+| `pysad-c` | [`crates/pysad-c`](crates/pysad-c) | `staticlib` (`libpysad.a` / `pysad.lib`) | C11 ABI (`pysad.h`), header-only C++20 SDK (`pysad.hpp`), CMake, and `pkg-config` support. |
+
+## Build & Test
 
 ```bash
-pip install "pysad[kernels]"
-# or
-pip install pysad-kernels
+# Test all crates
+cargo test --workspace
+
+# Test pure Rust without Rayon
+cargo test -p pysad --no-default-features
+
+# Build Python wheel / editable extension
+maturin develop --release -m crates/pysad-py/Cargo.toml
+
+# Build C/C++20 static library
+cargo build -p pysad-c --release
 ```
-
-PySAD automatically detects `pysad_kernels` at runtime and transparently falls back to NumPy when it is not installed.
-
-## Accelerated Kernels
-
-- `HalfSpaceTrees`: `half_space_trees_path` routes instances through tree heaps.
-- `RobustRandomCutForest`: `rrcf_route_to_leaf` and `rrcf_codisp_sum` accelerate dynamic tree traversal and collusive displacement scoring.
-- `LODA`: `loda_neg_log_densities` accelerates projection density scoring.
-- `StreamKMPlusPlus`: `streamkm_lloyd` accelerates weighted Lloyd coreset clustering.
-
-## Links
-
-- Documentation: https://pysad.readthedocs.io/
-- Repository: https://github.com/selimfirat/pysad

@@ -3,6 +3,7 @@ from __future__ import annotations
 import numpy as np
 from numpy.typing import NDArray
 
+from pysad import _kernels
 from pysad.core.base_model import BaseModel
 from pysad.statistics.basic import VarianceMeter
 from pysad.statistics.quantiles import MedianMeter
@@ -65,6 +66,16 @@ class StandardAbsoluteDeviation(BaseModel):
         elif subtracted_statistic != "mean":
             raise ValueError("Unknown subtracted_statistic value! Please choose median or mean.")
 
+        self._rust_engine = (
+            _kernels.SadEngine(
+                window_size=int(window_size),
+                use_median=(subtracted_statistic == "median"),
+                absolute=bool(absolute),
+            )
+            if _kernels.should_use_rust(None, _kernels.SadEngine)
+            else None
+        )
+
     def fit_partial(
         self, X: NDArray[np.float64], y: int | None = None
     ) -> StandardAbsoluteDeviation:
@@ -78,6 +89,11 @@ class StandardAbsoluteDeviation(BaseModel):
             object: The model itself.
         """
         val = check_univariate(X, "StandardAbsoluteDeviation")
+        if self._rust_engine is not None:
+            self._rust_engine.fit_scalar(val)
+            if not _kernels.is_verify_mode():
+                return self
+
         self.variance_meter.update(val)
         if self.sub_meter is not None:
             self.sub_meter.update(val)
@@ -93,13 +109,44 @@ class StandardAbsoluteDeviation(BaseModel):
         Returns:
             float: The anomalousness score of the input instance.
         """
-        if self.variance_meter.count == 0:
-            return 0.0
-
         val = check_univariate(X, "StandardAbsoluteDeviation")
-        sub = self.variance_meter.mean if self.sub_meter is None else self.sub_meter.get()
-        dev = self.variance_meter.get() ** 0.5
+        if self._rust_engine is not None:
+            s_rs = float(self._rust_engine.score_scalar(val))
+            if not _kernels.is_verify_mode():
+                return s_rs
+        else:
+            s_rs = None
 
-        score = (val - sub) / (dev if dev > 0 else 1e-10)
+        if self.variance_meter.count == 0:
+            s_py = 0.0
+        else:
+            sub = self.variance_meter.mean if self.sub_meter is None else self.sub_meter.get()
+            dev = self.variance_meter.get() ** 0.5
+            score = (val - sub) / (dev if dev > 0 else 1e-10)
+            s_py = float(abs(score) if self.absolute else score)
+        if s_rs is not None:
+            assert abs(s_rs - s_py) <= 1e-10, f"SAD verify mismatch: {s_rs} vs {s_py}"
+            return s_rs
+        return s_py
 
-        return float(abs(score) if self.absolute else score)
+    def fit_score_partial(self, X: NDArray[np.float64], y: int | None = None) -> float:
+        val = check_univariate(X, "StandardAbsoluteDeviation")
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return float(self._rust_engine.fit_score_scalar(val))
+        return super().fit_score_partial(X, y)
+
+    def fit_score(
+        self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None
+    ) -> NDArray[np.float64]:
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y, expected_cols=1))
+            is not None
+        ):
+            if arr.dtype == np.float32:
+                return np.asarray(self._rust_engine.fit_score_batch_f32(arr), dtype=np.float64)
+            return np.asarray(
+                self._rust_engine.fit_score_batch(np.asarray(arr, dtype=np.float64)),
+                dtype=np.float64,
+            )
+        return super().fit_score(X, y)

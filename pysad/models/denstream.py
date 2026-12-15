@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import math
+from typing import Any, ClassVar
 
 import numpy as np
 from numpy.typing import NDArray
 
+from pysad import _kernels
 from pysad.core.base_model import BaseModel
 
 
@@ -174,6 +176,7 @@ class DenStream(BaseModel):
     _output_kind = "score"
     _has_decision_rule = False
     _is_detector = True
+    _rust_validates_1d_f64: ClassVar[bool] = True
 
     def __init__(
         self,
@@ -208,10 +211,10 @@ class DenStream(BaseModel):
         self.stream_speed = stream_speed
         self.prune_interval = prune_interval
 
-        self.timestamp_ = -1
-        self.initialized_ = False
-        self.p_micro_clusters_: list[_DenStreamMicroCluster] = []
-        self.o_micro_clusters_: list[_DenStreamMicroCluster] = []
+        self._py_timestamp = -1
+        self._py_initialized = False
+        self._py_p_micro_clusters: list[_DenStreamMicroCluster] = []
+        self._py_o_micro_clusters: list[_DenStreamMicroCluster] = []
         self._init_buffer: list[NDArray[np.float64]] = []  # buffered points during initialization
         self._n_samples_seen = 0
 
@@ -225,6 +228,67 @@ class DenStream(BaseModel):
 
         # Thresholds
         self._core_threshold = beta * mu  # weight threshold for p-micro-clusters
+        self._rust_engine = (
+            _kernels.DenStreamEngine(
+                decaying_factor=float(decaying_factor),
+                epsilon=float(epsilon),
+                beta=float(beta),
+                mu=float(mu),
+                init_samples=int(init_samples),
+                stream_speed=int(stream_speed),
+                prune_interval=None if prune_interval is None else int(prune_interval),
+            )
+            if _kernels.should_use_rust(None, _kernels.DenStreamEngine)
+            else None
+        )
+
+    @property
+    def timestamp_(self) -> int:
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return int(self._rust_engine.timestamp)
+        return self._py_timestamp
+
+    @property
+    def initialized_(self) -> bool:
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return bool(self._rust_engine.initialized)
+        return self._py_initialized
+
+    def _rebuild_mc_list(self, tuples: list[Any]) -> list[_DenStreamMicroCluster]:
+        out: list[_DenStreamMicroCluster] = []
+        for ls, ss, weight, last_edit, created in tuples:
+            mc = _DenStreamMicroCluster.__new__(_DenStreamMicroCluster)
+            mc.linear_sum = np.asarray(ls, dtype=np.float64)
+            mc.squared_sum = np.asarray(ss, dtype=np.float64)
+            mc.weight = float(weight)
+            mc.last_edit_time = int(last_edit)
+            mc.creation_time = int(created)
+            mc.decaying_factor = self.decaying_factor
+            mc._center = None
+            out.append(mc)
+        return out
+
+    @property
+    def p_micro_clusters_(self) -> list[_DenStreamMicroCluster]:
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            p_raw, _ = self._rust_engine.export_clusters()
+            return self._rebuild_mc_list(p_raw)
+        return self._py_p_micro_clusters
+
+    @p_micro_clusters_.setter
+    def p_micro_clusters_(self, value: list[_DenStreamMicroCluster]) -> None:
+        self._py_p_micro_clusters = value
+
+    @property
+    def o_micro_clusters_(self) -> list[_DenStreamMicroCluster]:
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            _, o_raw = self._rust_engine.export_clusters()
+            return self._rebuild_mc_list(o_raw)
+        return self._py_o_micro_clusters
+
+    @o_micro_clusters_.setter
+    def o_micro_clusters_(self, value: list[_DenStreamMicroCluster]) -> None:
+        self._py_o_micro_clusters = value
 
     def _distance(self, a: NDArray[np.float64], b: NDArray[np.float64]) -> float:
         """Returns the Euclidean distance between two points."""
@@ -372,30 +436,39 @@ class DenStream(BaseModel):
         Returns:
             DenStream: The model itself.
         """
+        if self._rust_engine is not None:
+            self._rust_engine.fit_partial(_kernels.as_1d_f64(X))
+            if not _kernels._verify_active:
+                return self
         X = np.asarray(X, dtype=np.float64)
 
         self._n_samples_seen += 1
 
         # Control stream speed: advance timestamp every stream_speed instances
         if self._n_samples_seen % self.stream_speed == 0:
-            self.timestamp_ += 1
+            self._py_timestamp += 1
 
         # Initialization phase: buffer points until we have init_samples
-        if not self.initialized_:
+        if not self._py_initialized:
             self._init_buffer.append(X.copy())
             if len(self._init_buffer) >= self.init_samples:
                 self._initialize_clusters()
-                self.initialized_ = True
+                self._py_initialized = True
                 self._init_buffer = []  # Clear buffer
             return self
 
         self._insert_online(X)
 
         # Periodic pruning
-        if self.timestamp_ > 0 and self.timestamp_ % self.prune_interval_ == 0:
+        if self._py_timestamp > 0 and self._py_timestamp % self.prune_interval_ == 0:
             self._prune_clusters()
 
         return self
+
+    def fit_score_partial(self, X: NDArray[np.float64], y: int | None = None) -> float:
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return float(self._rust_engine.fit_score_partial(_kernels.as_1d_f64(X)))
+        return super().fit_score_partial(X, y)
 
     def score_partial(self, X: NDArray[np.float64]) -> float:
         """Scores the anomalousness of the next instance.
@@ -411,39 +484,57 @@ class DenStream(BaseModel):
         Returns:
             float: The anomaly score (higher means more anomalous).
         """
+        if self._rust_engine is not None:
+            s_rs = float(self._rust_engine.score_partial(_kernels.as_1d_f64(X)))
+            if not _kernels._verify_active:
+                return s_rs
+        else:
+            s_rs = None
         X = np.asarray(X, dtype=np.float64)
 
-        if not self.initialized_:
+        if not self._py_initialized:
             # Not enough data to score, return 0
-            return 0.0
+            s_py = 0.0
+        else:
+            # Check distance to nearest p-micro-cluster
+            min_p_dist = float("inf")
+            nearest_p = None
+            for cluster in self._py_p_micro_clusters:
+                dist = self._distance(X, cluster.center)
+                if dist < min_p_dist:
+                    min_p_dist = dist
+                    nearest_p = cluster
 
-        # Check distance to nearest p-micro-cluster
-        min_p_dist = float("inf")
-        nearest_p = None
-        for cluster in self.p_micro_clusters_:
-            dist = self._distance(X, cluster.center)
-            if dist < min_p_dist:
-                min_p_dist = dist
-                nearest_p = cluster
+            # Check distance to nearest o-micro-cluster
+            min_o_dist = float("inf")
+            nearest_o = None
+            for cluster in self._py_o_micro_clusters:
+                dist = self._distance(X, cluster.center)
+                if dist < min_o_dist:
+                    min_o_dist = dist
+                    nearest_o = cluster
 
-        # Check distance to nearest o-micro-cluster
-        min_o_dist = float("inf")
-        nearest_o = None
-        for cluster in self.o_micro_clusters_:
-            dist = self._distance(X, cluster.center)
-            if dist < min_o_dist:
-                min_o_dist = dist
-                nearest_o = cluster
+            if nearest_p is not None and min_p_dist <= self.epsilon:
+                s_py = min_p_dist / self.epsilon
+            elif nearest_o is not None and min_o_dist <= self.epsilon:
+                s_py = 0.5 + 0.5 * (min_o_dist / self.epsilon)
+            else:
+                s_py = 1.0
 
-        # Determine score based on where the point would fall
-        if nearest_p is not None and min_p_dist <= self.epsilon:
-            # Would merge into p-micro-cluster: normal, score is normalized distance
-            return min_p_dist / self.epsilon
+        if s_rs is not None:
+            assert abs(s_rs - s_py) <= 1e-10, f"DenStream verify mismatch: {s_rs} vs {s_py}"
+            return s_rs
+        return s_py
 
-        if nearest_o is not None and min_o_dist <= self.epsilon:
-            # Would merge into o-micro-cluster: potential outlier
-            # Score is normalized distance plus penalty
-            return 0.5 + 0.5 * (min_o_dist / self.epsilon)
-
-        # Would create new o-micro-cluster: strong outlier
-        return 1.0
+    def fit_score(
+        self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None
+    ) -> NDArray[np.float64]:
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y)) is not None
+        ):
+            return np.asarray(
+                self._rust_engine.fit_score_batch(np.asarray(arr, dtype=np.float64)),
+                dtype=np.float64,
+            )
+        return super().fit_score(X, y)

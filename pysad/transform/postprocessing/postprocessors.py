@@ -5,6 +5,7 @@ from typing import Any, ClassVar, Literal, cast
 import numpy as np
 from numpy.typing import NDArray
 
+from pysad import _kernels
 from pysad.core.base_postprocessor import BasePostprocessor
 from pysad.core.base_statistic import BaseStatistic
 from pysad.statistics.basic import AverageMeter, MaxMeter, VarianceMeter
@@ -83,10 +84,60 @@ class AveragePostprocessor(_MeterPostprocessor):
             else RunningStatistic(statistic_cls=AverageMeter, window_size=window_size)
         )
         super().__init__(meter)
+        self._rust_engine = (
+            _kernels.AveragePostprocessorEngine(window_size=window_size)
+            if _kernels.should_use_rust(None, _kernels.AveragePostprocessorEngine)
+            else None
+        )
+
+    @property
+    def num_seen_(self) -> int:
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return int(self._rust_engine.num_seen)
+        return int(self._py_num_seen)
+
+    @num_seen_.setter
+    def num_seen_(self, value: int) -> None:
+        self._py_num_seen = value
+
+    def fit_partial(self, score: float) -> AveragePostprocessor:
+        if self._rust_engine is not None:
+            self._rust_engine.fit_partial(float(score))
+            if not _kernels.is_verify_mode():
+                return self
+        return cast(AveragePostprocessor, super().fit_partial(score))
+
+    def transform_partial(self, score: float | None = None) -> float:
+        if self._rust_engine is not None:
+            out_rs = float(
+                self._rust_engine.transform_partial(None if score is None else float(score))
+            )
+            if not _kernels.is_verify_mode():
+                return out_rs
+            out_py = float(super().transform_partial(score))
+            assert abs(out_rs - out_py) <= 1e-10
+            return out_rs
+        return float(super().transform_partial(score))
+
+    def fit_transform_partial(self, score: float) -> float:
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return float(self._rust_engine.fit_transform_partial(float(score)))
+        return float(super().fit_transform_partial(score))
 
     def fit(self, scores: NDArray[Any]) -> AveragePostprocessor:
         if (
+            self._rust_engine is not None
+            and not _kernels.is_verify_mode()
+            and isinstance(scores, np.ndarray)
+            and scores.ndim == 1
+            and scores.dtype.kind in "fiu"
+            and not np.isnan(scores).any()
+        ):
+            self._rust_engine.fit_batch(np.asarray(scores, dtype=np.float64))
+            return self
+        if (
             self.window_size is None
+            and (self._rust_engine is None or not _kernels.is_verify_mode())
             and isinstance(scores, np.ndarray)
             and scores.ndim == 1
             and not np.isnan(scores).any()
@@ -95,13 +146,41 @@ class AveragePostprocessor(_MeterPostprocessor):
                 meter = cast(AverageMeter, self.meter)
                 meter.sum += float(scores.astype(np.float64, copy=False).sum())
                 meter.num_items += len(scores)
-                self.num_seen_ += len(scores)
+                self._py_num_seen += len(scores)
             return self
         return cast(AveragePostprocessor, super().fit(scores))
 
+    def transform(self, scores: NDArray[Any]) -> NDArray[Any]:
+        if (
+            self._rust_engine is not None
+            and not _kernels.is_verify_mode()
+            and isinstance(scores, np.ndarray)
+            and scores.ndim == 1
+            and scores.dtype.kind in "fiu"
+            and not np.isnan(scores).any()
+        ):
+            return np.asarray(
+                self._rust_engine.transform_batch(np.asarray(scores, dtype=np.float64)),
+                dtype=np.float64,
+            )
+        return super().transform(scores)
+
     def fit_transform(self, scores: NDArray[Any]) -> NDArray[Any]:
         if (
+            self._rust_engine is not None
+            and not _kernels.is_verify_mode()
+            and isinstance(scores, np.ndarray)
+            and scores.ndim == 1
+            and scores.dtype.kind in "fiu"
+            and not np.isnan(scores).any()
+        ):
+            return np.asarray(
+                self._rust_engine.fit_transform_batch(np.asarray(scores, dtype=np.float64)),
+                dtype=np.float64,
+            )
+        if (
             self.window_size is None
+            and (self._rust_engine is None or not _kernels.is_verify_mode())
             and isinstance(scores, np.ndarray)
             and scores.ndim == 1
             and not np.isnan(scores).any()
@@ -116,7 +195,7 @@ class AveragePostprocessor(_MeterPostprocessor):
             )
             meter.sum = float(cumsum[-1])
             meter.num_items += len(arr)
-            self.num_seen_ += len(arr)
+            self._py_num_seen += len(arr)
             return cumsum / counts
         return super().fit_transform(scores)
 
@@ -142,10 +221,60 @@ class MaxPostprocessor(_MeterPostprocessor):
             else RunningStatistic(statistic_cls=MaxMeter, window_size=window_size)
         )
         super().__init__(meter)
+        self._rust_engine = (
+            _kernels.MaxPostprocessorEngine(window_size=window_size)
+            if _kernels.should_use_rust(None, _kernels.MaxPostprocessorEngine)
+            else None
+        )
+
+    @property
+    def num_seen_(self) -> int:
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return int(self._rust_engine.num_seen)
+        return int(self._py_num_seen)
+
+    @num_seen_.setter
+    def num_seen_(self, value: int) -> None:
+        self._py_num_seen = value
+
+    def fit_partial(self, score: float) -> MaxPostprocessor:
+        if self._rust_engine is not None:
+            self._rust_engine.fit_partial(float(score))
+            if not _kernels.is_verify_mode():
+                return self
+        return cast(MaxPostprocessor, super().fit_partial(score))
+
+    def transform_partial(self, score: float | None = None) -> float:
+        if self._rust_engine is not None:
+            out_rs = float(
+                self._rust_engine.transform_partial(None if score is None else float(score))
+            )
+            if not _kernels.is_verify_mode():
+                return out_rs
+            out_py = float(super().transform_partial(score))
+            assert abs(out_rs - out_py) <= 1e-10
+            return out_rs
+        return float(super().transform_partial(score))
+
+    def fit_transform_partial(self, score: float) -> float:
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return float(self._rust_engine.fit_transform_partial(float(score)))
+        return float(super().fit_transform_partial(score))
 
     def fit(self, scores: NDArray[Any]) -> MaxPostprocessor:
         if (
+            self._rust_engine is not None
+            and not _kernels.is_verify_mode()
+            and isinstance(scores, np.ndarray)
+            and scores.ndim == 1
+            and scores.dtype.kind in "fiu"
+            and not np.isnan(scores).any()
+        ):
+            self._rust_engine.fit_batch(np.asarray(scores, dtype=np.float64))
+            return self
+        if (
             self.window_size is None
+            and (self._rust_engine is None or not _kernels.is_verify_mode())
             and isinstance(scores, np.ndarray)
             and scores.ndim == 1
             and not np.isnan(scores).any()
@@ -155,13 +284,41 @@ class MaxPostprocessor(_MeterPostprocessor):
                 batch_max = float(scores.max())
                 if batch_max > meter.max:
                     meter.max = batch_max
-                self.num_seen_ += len(scores)
+                self._py_num_seen += len(scores)
             return self
         return cast(MaxPostprocessor, super().fit(scores))
 
+    def transform(self, scores: NDArray[Any]) -> NDArray[Any]:
+        if (
+            self._rust_engine is not None
+            and not _kernels.is_verify_mode()
+            and isinstance(scores, np.ndarray)
+            and scores.ndim == 1
+            and scores.dtype.kind in "fiu"
+            and not np.isnan(scores).any()
+        ):
+            return np.asarray(
+                self._rust_engine.transform_batch(np.asarray(scores, dtype=np.float64)),
+                dtype=np.float64,
+            )
+        return super().transform(scores)
+
     def fit_transform(self, scores: NDArray[Any]) -> NDArray[Any]:
         if (
+            self._rust_engine is not None
+            and not _kernels.is_verify_mode()
+            and isinstance(scores, np.ndarray)
+            and scores.ndim == 1
+            and scores.dtype.kind in "fiu"
+            and not np.isnan(scores).any()
+        ):
+            return np.asarray(
+                self._rust_engine.fit_transform_batch(np.asarray(scores, dtype=np.float64)),
+                dtype=np.float64,
+            )
+        if (
             self.window_size is None
+            and (self._rust_engine is None or not _kernels.is_verify_mode())
             and isinstance(scores, np.ndarray)
             and scores.ndim == 1
             and not np.isnan(scores).any()
@@ -172,7 +329,7 @@ class MaxPostprocessor(_MeterPostprocessor):
             meter = cast(MaxMeter, self.meter)
             acc = np.maximum(meter.max, np.maximum.accumulate(arr))
             meter.max = float(acc[-1])
-            self.num_seen_ += len(arr)
+            self._py_num_seen += len(arr)
             res: NDArray[Any] = acc
             return res
         return super().fit_transform(scores)
@@ -229,7 +386,22 @@ class ZScorePostprocessor(BasePostprocessor):
             running = RunningStatistic(statistic_cls=VarianceMeter, window_size=window_size)
             self.meter = running
             self._variance_meter = cast(VarianceMeter, running.statistic)
-        self.num_seen_ = 0
+        self._py_num_seen = 0
+        self._rust_engine = (
+            _kernels.ZScorePostprocessorEngine(window_size=window_size)
+            if _kernels.should_use_rust(None, _kernels.ZScorePostprocessorEngine)
+            else None
+        )
+
+    @property
+    def num_seen_(self) -> int:
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return int(self._rust_engine.num_seen)
+        return int(self._py_num_seen)
+
+    @num_seen_.setter
+    def num_seen_(self, value: int) -> None:
+        self._py_num_seen = value
 
     def fit_partial(self, score: float) -> ZScorePostprocessor:
         """Fits the postprocessor to the (next) timestep's score.
@@ -240,8 +412,13 @@ class ZScorePostprocessor(BasePostprocessor):
         Returns:
             object: self.
         """
+        if self._rust_engine is not None:
+            self._rust_engine.fit_partial(float(score))
+            if not _kernels.is_verify_mode():
+                return self
+
         self.meter.update(score)
-        self.num_seen_ += 1
+        self._py_num_seen += 1
 
         return self
 
@@ -254,6 +431,8 @@ class ZScorePostprocessor(BasePostprocessor):
         Returns:
             float: Normalized score, or 0.0 before the first fit or when variance is zero.
         """
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return float(self._rust_engine.fit_transform_partial(float(score)))
         transformed = self.transform_partial(score)
         self.fit_partial(score)
         return transformed
@@ -267,21 +446,43 @@ class ZScorePostprocessor(BasePostprocessor):
         Returns:
             float: Normalized score, or 0.0 before the first fit or when variance is zero.
         """
-        if self.num_seen_ == 0:
-            return 0.0
-        variance = self._variance_meter.get()
-        # Scores in a zero-variance window equal the mean, so their normalized
-        # deviation is zero. Returning 0.0 also keeps downstream ensemblers usable.
-        if variance == 0:
-            return 0.0
+        if self._rust_engine is not None:
+            out_rs = float(self._rust_engine.transform_partial(float(score)))
+            if not _kernels.is_verify_mode():
+                return out_rs
+        else:
+            out_rs = None
 
-        return float((score - self._variance_meter.mean) / np.sqrt(variance))
+        if self._py_num_seen == 0:
+            out_py = 0.0
+        else:
+            variance = self._variance_meter.get()
+            if variance == 0:
+                out_py = 0.0
+            else:
+                out_py = float((score - self._variance_meter.mean) / np.sqrt(variance))
+        if out_rs is not None:
+            assert abs(out_rs - out_py) <= 1e-10, f"ZScore verify mismatch: {out_rs} vs {out_py}"
+            return out_rs
+        return out_py
 
     def transform(self, scores: NDArray[Any]) -> NDArray[Any]:
         """Normalizes a batch of scores using the current frozen mean and variance."""
+        if (
+            self._rust_engine is not None
+            and not _kernels.is_verify_mode()
+            and isinstance(scores, np.ndarray)
+            and scores.ndim == 1
+            and scores.dtype.kind in "fiu"
+            and not np.isnan(scores).any()
+        ):
+            return np.asarray(
+                self._rust_engine.transform_batch(np.asarray(scores, dtype=np.float64)),
+                dtype=np.float64,
+            )
         if isinstance(scores, np.ndarray) and scores.ndim == 1:
             n = len(scores)
-            if n == 0 or self.num_seen_ == 0:
+            if n == 0 or self._py_num_seen == 0:
                 return np.zeros(n, dtype=np.float64)
             variance = self._variance_meter.get()
             if variance == 0:
@@ -289,6 +490,21 @@ class ZScorePostprocessor(BasePostprocessor):
             mean = self._variance_meter.mean
             return np.asarray((scores - mean) / np.sqrt(variance), dtype=np.float64)
         return super().transform(scores)
+
+    def fit_transform(self, scores: NDArray[Any]) -> NDArray[Any]:
+        if (
+            self._rust_engine is not None
+            and not _kernels.is_verify_mode()
+            and isinstance(scores, np.ndarray)
+            and scores.ndim == 1
+            and scores.dtype.kind in "fiu"
+            and not np.isnan(scores).any()
+        ):
+            return np.asarray(
+                self._rust_engine.fit_transform_batch(np.asarray(scores, dtype=np.float64)),
+                dtype=np.float64,
+            )
+        return super().fit_transform(scores)
 
 
 class NonparametricDynamicThresholdPostprocessor(BasePostprocessor):

@@ -5,6 +5,7 @@ from typing import ClassVar
 import numpy as np
 from numpy.typing import NDArray
 
+from pysad import _kernels
 from pysad.core.base_model import BaseModel
 
 
@@ -58,16 +59,44 @@ class TEDA(BaseModel):
     _has_decision_rule: ClassVar[bool] = True
 
     def __init__(self) -> None:
-        self.count_ = 0
-        self.mean_: NDArray[np.float64] | float = 0.0
-        self.variance_ = 0.0
+        self._py_count = 0
+        self._py_mean: NDArray[np.float64] | float = 0.0
+        self._py_variance = 0.0
+        self._rust_engine = (
+            _kernels.TedaEngine() if _kernels.should_use_rust(None, _kernels.TedaEngine) else None
+        )
+
+    @property
+    def count_(self) -> int:
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return int(self._rust_engine.count)
+        return self._py_count
+
+    @property
+    def variance_(self) -> float:
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return float(self._rust_engine.variance)
+        return self._py_variance
+
+    @property
+    def mean_(self) -> NDArray[np.float64] | float:
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            if self._rust_engine.count == 0:
+                return 0.0
+            return np.asarray(self._rust_engine.mean, dtype=np.float64)
+        return self._py_mean
+
+    def _sync_from_rust(self) -> None:
+        if self._rust_engine is not None:
+            self._py_count = int(self._rust_engine.count)
+            self._py_variance = float(self._rust_engine.variance)
 
     def _updated(self, X: NDArray[np.float64]) -> tuple[int, NDArray[np.float64], float, float]:
         """The count, mean, variance and squared distance to the mean after the model fits ``X``."""
-        k = self.count_ + 1
-        mean = self.mean_ + (X - self.mean_) / k
+        k = self._py_count + 1
+        mean = self._py_mean + (X - self._py_mean) / k
         sq_dist = float(((X - mean) ** 2).sum())
-        variance = (k - 1) / k * self.variance_ + sq_dist / (k - 1) if k > 1 else 0.0
+        variance = (k - 1) / k * self._py_variance + sq_dist / (k - 1) if k > 1 else 0.0
 
         return k, mean, variance, sq_dist
 
@@ -81,7 +110,15 @@ class TEDA(BaseModel):
         Returns:
             object: The model itself.
         """
-        self.count_, self.mean_, self.variance_, _ = self._updated(X)
+        if self._rust_engine is not None:
+            if isinstance(X, np.ndarray) and X.size == 1 and X.dtype.kind in "fiu":
+                self._rust_engine.fit_scalar(float(X.item()))
+            else:
+                self._rust_engine.fit_partial(np.asarray(X, dtype=np.float64).ravel())
+            if not _kernels.is_verify_mode():
+                return self
+
+        self._py_count, self._py_mean, self._py_variance, _ = self._updated(X)
 
         return self
 
@@ -96,9 +133,51 @@ class TEDA(BaseModel):
             A score above :math:`m^2` means that the paper flags the instance with the threshold
             :math:`m`. Higher scores represent more anomalous instances.
         """
-        _, _, variance, sq_dist = self._updated(X)
+        if self._rust_engine is not None:
+            if isinstance(X, np.ndarray) and X.size == 1 and X.dtype.kind in "fiu":
+                s_rs = float(self._rust_engine.score_scalar(float(X.item())))
+            else:
+                s_rs = float(
+                    self._rust_engine.score_partial(np.asarray(X, dtype=np.float64).ravel())
+                )
+            if not _kernels.is_verify_mode():
+                return s_rs
+        else:
+            s_rs = None
 
-        return sq_dist / variance if variance > 0.0 else 0.0
+        _, _, variance, sq_dist = self._updated(X)
+        s_py = sq_dist / variance if variance > 0.0 else 0.0
+        if s_rs is not None:
+            assert abs(s_rs - s_py) <= 1e-10, f"TEDA verify mismatch: {s_rs} vs {s_py}"
+            return s_rs
+        return s_py
 
     def _decide_from_score(self, score: float) -> int:
         return 1 if score > 9.0 else 0
+
+    def fit_score_partial(self, X: NDArray[np.float64], y: int | None = None) -> float:
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            if isinstance(X, np.ndarray) and X.size == 1 and X.dtype.kind in "fiu":
+                return float(self._rust_engine.fit_score_scalar(float(X.item())))
+            return float(
+                self._rust_engine.fit_score_partial(np.asarray(X, dtype=np.float64).ravel())
+            )
+        return super().fit_score_partial(X, y)
+
+    def fit_score(
+        self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None
+    ) -> NDArray[np.float64]:
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y)) is not None
+        ):
+            if arr.dtype == np.float32:
+                out = np.asarray(self._rust_engine.fit_score_batch_f32(arr), dtype=np.float64)
+            else:
+                out = np.asarray(
+                    self._rust_engine.fit_score_batch(np.asarray(arr, dtype=np.float64)),
+                    dtype=np.float64,
+                )
+            self._sync_from_rust()
+            return out
+        return super().fit_score(X, y)

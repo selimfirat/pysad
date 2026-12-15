@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import numbers
-from typing import Any
+from typing import Any, ClassVar
 
 import numpy as np
 from numpy.typing import NDArray
@@ -46,6 +46,8 @@ class HalfSpaceTrees(BaseModel):
         ValueError: If `window_size`, `num_trees` or `max_depth` is not a positive integer, if `random_work_space` is not a bool, or if `feature_mins` and `feature_maxes` are not finite 1-D arrays of the same length with every minimum at most its maximum.
     """
 
+    _rust_validates_1d_f64: ClassVar[bool] = True
+
     def __init__(
         self,
         feature_mins: NDArray[np.float64] | list[float] | tuple[float, ...],
@@ -83,6 +85,8 @@ class HalfSpaceTrees(BaseModel):
         # the masses take the smallest unsigned integers that hold them: a node records at most
         # `window_size` instances per window.
         num_splits = 2**self.max_depth - 1
+        self._num_nodes = 2 * num_splits + 1
+        self._mass_dtype = np.min_scalar_type(self.window_size)
         self.split_atts: NDArray[Any] = np.empty(
             (self.num_trees, num_splits), dtype=np.min_scalar_type(self.num_dimensions - 1)
         )
@@ -90,10 +94,8 @@ class HalfSpaceTrees(BaseModel):
         rng = check_random_state(random_state)
         for tree in range(self.num_trees):
             self.split_atts[tree], self.split_values[tree] = self._build_tree(rng)
-        self.l_mass: NDArray[Any] = np.zeros(
-            (self.num_trees, 2 * num_splits + 1), dtype=np.min_scalar_type(self.window_size)
-        )
-        self.r_mass: NDArray[Any] = np.zeros_like(self.l_mass)
+        self._py_l_mass: NDArray[Any] | None = None
+        self._py_r_mass: NDArray[Any] | None = None
         # r * 2^k of a node at depth k.
         self._depth_weights: NDArray[np.int64] = 2 ** np.arange(self.max_depth + 1, dtype=np.int64)
         # Traversal state shared by every point. Each tree's current node is kept as the
@@ -106,7 +108,7 @@ class HalfSpaceTrees(BaseModel):
             np.arange(self.num_trees, dtype=np.intp) * num_splits - 1
         )
         self._mass_shift: NDArray[np.intp] = (
-            np.arange(self.num_trees, dtype=np.intp) * (2 * num_splits + 1) - 1
+            np.arange(self.num_trees, dtype=np.intp) * self._num_nodes - 1
         )
         self._flat_path: NDArray[np.intp] = np.empty(
             (self.max_depth + 1, self.num_trees), dtype=np.intp
@@ -118,10 +120,84 @@ class HalfSpaceTrees(BaseModel):
         self._goes_right_buf: NDArray[np.bool_] = np.empty(self.num_trees, dtype=np.bool_)
         self._split_atts_u16: NDArray[np.uint16] | None = None
 
-        self.is_first_window = True
-        self.step = 0
+        self._py_is_first_window = True
+        self._py_step = 0
+        self._rust_engine = (
+            _kernels.HalfSpaceTreesEngine(
+                feature_mins=self.feature_mins,
+                feature_maxes=self.feature_maxes,
+                num_trees=self.num_trees,
+                max_depth=self.max_depth,
+                window_size=self.window_size,
+                seed=0,
+                split_atts=self.split_atts.astype(np.uint16, copy=False),
+                split_values=self.split_values,
+            )
+            if (
+                self.num_dimensions <= 65536
+                and _kernels.should_use_rust(None, _kernels.HalfSpaceTreesEngine)
+                and _kernels.half_space_trees_path is _kernels._ORIG_HALF_SPACE_TREES_PATH
+            )
+            else None
+        )
+        if self._rust_engine is None or _kernels._verify_active:
+            self._ensure_py_masses()
         if initial_window_X is not None:
             self.fit(initial_window_X)
+
+    def _ensure_py_masses(self) -> tuple[NDArray[Any], NDArray[Any]]:
+        if self._py_l_mass is None or self._py_r_mass is None:
+            self._py_l_mass = np.zeros((self.num_trees, self._num_nodes), dtype=self._mass_dtype)
+            self._py_r_mass = np.zeros_like(self._py_l_mass)
+        return self._py_l_mass, self._py_r_mass
+
+    @property
+    def step(self) -> int:
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return int(self._rust_engine.step)
+        return self._py_step
+
+    @step.setter
+    def step(self, value: int) -> None:
+        self._py_step = int(value)
+
+    @property
+    def is_first_window(self) -> bool:
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return bool(self._rust_engine.is_first_window)
+        return self._py_is_first_window
+
+    @is_first_window.setter
+    def is_first_window(self, value: bool) -> None:
+        self._py_is_first_window = bool(value)
+
+    @property
+    def l_mass(self) -> NDArray[Any]:
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return np.asarray(self._rust_engine.l_mass(), dtype=self._mass_dtype).reshape(
+                self.num_trees, self._num_nodes
+            )
+        return self._ensure_py_masses()[0]
+
+    @property
+    def r_mass(self) -> NDArray[Any]:
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return np.asarray(self._rust_engine.r_mass(), dtype=self._mass_dtype).reshape(
+                self.num_trees, self._num_nodes
+            )
+        return self._ensure_py_masses()[1]
+
+    def _sync_from_rust(self) -> None:
+        if self._rust_engine is None:
+            return
+        self._py_step = int(self._rust_engine.step)
+        self._py_is_first_window = bool(self._rust_engine.is_first_window)
+        self._py_l_mass = np.asarray(self._rust_engine.l_mass(), dtype=self._mass_dtype).reshape(
+            self.num_trees, self._num_nodes
+        )
+        self._py_r_mass = np.asarray(self._rust_engine.r_mass(), dtype=self._mass_dtype).reshape(
+            self.num_trees, self._num_nodes
+        )
 
     def _work_space(
         self, rng: np.random.RandomState
@@ -217,24 +293,26 @@ class HalfSpaceTrees(BaseModel):
         return path
 
     def _fit_path(self, path: NDArray[np.intp]) -> None:
-        self.step += 1
-        self.l_mass.reshape(-1)[path] += 1
+        l_mass, r_mass = self._ensure_py_masses()
+        self._py_step += 1
+        l_mass.reshape(-1)[path] += 1
 
-        if self.step % self.window_size == 0:
+        if self._py_step % self.window_size == 0:
             # Update model: r <- l and l <- 0 on every node.
-            self.r_mass, self.l_mass = self.l_mass, self.r_mass
-            self.l_mass.fill(0)
-            self.is_first_window = False
+            self._py_r_mass, self._py_l_mass = l_mass, r_mass
+            self._py_l_mass.fill(0)
+            self._py_is_first_window = False
 
     def _score_path(self, path: NDArray[np.intp]) -> float:
         # During the first window there is no reference yet, so score against the mass recorded so far.
-        mass = (self.l_mass if self.is_first_window else self.r_mass).reshape(-1)[path]
+        l_mass, r_mass = self._ensure_py_masses()
+        mass = (l_mass if self._py_is_first_window else r_mass).reshape(-1)[path]
         s = float((mass * self._depth_weights[:, None]).sum())
 
-        if self.is_first_window and self.step > 0:
+        if self._py_is_first_window and self._py_step > 0:
             # Not in the paper: scale the partial profile of the `step` instances recorded so far
             # up to a full window, so first-window scores match the scale of later ones.
-            s *= self.window_size / self.step
+            s *= self.window_size / self._py_step
 
         return 0.0 - s
 
@@ -248,6 +326,9 @@ class HalfSpaceTrees(BaseModel):
         Returns:
             object: The model itself.
         """
+        if self._rust_engine is not None and not _kernels._verify_active:
+            self._rust_engine.fit_partial(_kernels.as_1d_f64(X))
+            return self
         self._fit_path(self._path(X))
 
         return self
@@ -261,6 +342,8 @@ class HalfSpaceTrees(BaseModel):
         Returns:
             float: The anomalousness score of the input instance. During the first window there is no previous window to score against, and Algorithm 3 does not score these instances. pysad scores them against the partial profile of the n instances recorded so far in that window, rescaled by `window_size / n` to the scale of a full window (0.0 when nothing has been recorded yet). This rescaling is pysad's own and is not part of the paper.
         """
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return float(self._rust_engine.score_partial(_kernels.as_1d_f64(X)))
         return self._score_path(self._path(X))
 
     def explain_partial(self, X: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -295,16 +378,15 @@ class HalfSpaceTrees(BaseModel):
         if self.step == 0:  # nothing fitted yet: no mass to attribute
             return np.zeros(self.num_dimensions, dtype=np.float64)
 
+        self._sync_from_rust()
         path = self._path(x)  # mass cell indices, shape (max_depth + 1, num_trees)
         num_trees = self.num_trees
         num_splits = 2**self.max_depth - 1
 
         # Mass of every internal node on every tree's path, shape (max_depth, num_trees).
-        mass = (
-            (self.l_mass if self.is_first_window else self.r_mass)
-            .reshape(-1)[path][: self.max_depth]
-            .astype(np.float64)
-        )
+        mass_buf = self._py_l_mass if self._py_is_first_window else self._py_r_mass
+        assert mass_buf is not None
+        mass = mass_buf.reshape(-1)[path][: self.max_depth].astype(np.float64)
 
         # Each tree blames the feature it splits on at its rarest internal node (fewest reference
         # instances), weighted by two raised to that node's depth. A rare node indicates an
@@ -352,7 +434,11 @@ class HalfSpaceTrees(BaseModel):
         """
         num_splits = 2**self.max_depth - 1
         num_nodes = 2 * num_splits + 1
-        mass = (self.l_mass if self.is_first_window else self.r_mass).reshape(-1).astype(np.float64)
+        mass_buf = self._py_l_mass if self._py_is_first_window else self._py_r_mass
+        if mass_buf is None:
+            l_m, r_m = self._ensure_py_masses()
+            mass_buf = l_m if self._py_is_first_window else r_m
+        mass = mass_buf.reshape(-1).astype(np.float64)
 
         trees_features: list[NDArray[np.intp]] = []
         trees_thresholds: list[NDArray[np.float64]] = []
@@ -452,6 +538,7 @@ class HalfSpaceTrees(BaseModel):
         if self.step == 0:  # nothing fitted yet
             return score, np.zeros(self.num_dimensions, dtype=np.float64)
 
+        self._sync_from_rust()
         # Extract tree structure and compute SHAP values
         (
             trees_features,
@@ -485,8 +572,27 @@ class HalfSpaceTrees(BaseModel):
         Returns:
             float: The anomalousness score of the input instance.
         """
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return float(self._rust_engine.fit_score_partial(_kernels.as_1d_f64(X)))
         path = self._path(X)
         score = self._score_path(path)
         self._fit_path(path)
 
         return score
+
+    def fit_score(
+        self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None
+    ) -> NDArray[np.float64]:
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y)) is not None
+        ):
+            if arr.dtype == np.float32:
+                out = np.asarray(self._rust_engine.fit_score_batch_f32(arr), dtype=np.float64)
+            else:
+                out = np.asarray(
+                    self._rust_engine.fit_score_batch(np.asarray(arr, dtype=np.float64)),
+                    dtype=np.float64,
+                )
+            return out
+        return super().fit_score(X, y)

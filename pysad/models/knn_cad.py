@@ -8,6 +8,7 @@ from typing import Any
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
+from pysad import _kernels
 from pysad.core.base_model import BaseModel
 from pysad.transform.preprocessing import ShingleTransformer
 from pysad.utils.validation import check_univariate
@@ -64,6 +65,11 @@ class KNNCAD(BaseModel):
         self.dim: int = dim
         self.to_init: bool = True
         self.probationaryPeriod: int = probationary_period
+        self._rust_engine: Any = (
+            _kernels.KnnCadEngine(probationary_period=probationary_period)
+            if _kernels.should_use_rust(None, _kernels.KnnCadEngine)
+            else None
+        )
 
     @staticmethod
     def _value(X: Any) -> float:
@@ -178,6 +184,11 @@ class KNNCAD(BaseModel):
             ValueError: If `X` does not hold exactly one value.
         """
         value = self._value(X)
+        if self._rust_engine is not None:
+            self._rust_engine.fit_partial(np.array([value], dtype=np.float64))
+            if not _kernels.is_verify_mode():
+                return self
+
         self._fit(value)
 
         return self
@@ -195,6 +206,13 @@ class KNNCAD(BaseModel):
             ValueError: If `X` does not hold exactly one value.
         """
         value = self._value(X)
+        if self._rust_engine is not None:
+            s_rs = float(self._rust_engine.score_partial(np.array([value], dtype=np.float64)))
+            if not _kernels.is_verify_mode():
+                return s_rs
+            s_py = self._score(value)[0]
+            assert abs(s_rs - s_py) <= 1e-10, f"KNNCAD verify mismatch: {s_rs} vs {s_py}"
+            return s_rs
         return self._score(value)[0]
 
     def fit_score_partial(self, X: NDArray[np.float64], y: int | None = None) -> float:
@@ -211,13 +229,38 @@ class KNNCAD(BaseModel):
             ValueError: If `X` does not hold exactly one value; the model is left unchanged.
         """
         value = self._value(X)
+        if self._rust_engine is not None:
+            s_rs = float(self._rust_engine.fit_score_partial(np.array([value], dtype=np.float64)))
+            if not _kernels.is_verify_mode():
+                return s_rs
+        else:
+            s_rs = None
+
         score, new_score = self._score(value)
         self._fit(value, new_score)
 
         if self.pred > 0:
             self.pred -= 1
-            return 0.5
-        elif score >= 0.9965:
-            self.pred = int(self.probationaryPeriod / 5)
+            s_py = 0.5
+        else:
+            if score >= 0.9965:
+                self.pred = int(self.probationaryPeriod / 5)
+            s_py = score
+        if s_rs is not None:
+            assert abs(s_rs - s_py) <= 1e-10, f"KNNCAD fit_score verify mismatch: {s_rs} vs {s_py}"
+            return s_rs
+        return s_py
 
-        return score
+    def fit_score(
+        self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None
+    ) -> NDArray[np.float64]:
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y, expected_cols=1))
+            is not None
+        ):
+            return np.asarray(
+                self._rust_engine.fit_score_batch(np.asarray(arr, dtype=np.float64)),
+                dtype=np.float64,
+            )
+        return super().fit_score(X, y)

@@ -50,3 +50,10 @@ def test_badges_report_median_throughput_and_separate_detector_counts(tmp_path, 
 
     assert generated["memory.json"]["label"] == "max memory growth"
     assert generated["memory.json"]["message"] == "0.7 KiB"
+
+
+def test_memory_growth_formatting_precision() -> None:
+    assert badges._format_memory_growth(0.046875) == "0.05 KiB"
+    assert badges._format_memory_growth(0.0042) == "0.004 KiB"
+    assert badges._format_memory_growth(0.0) == "0.0 KiB"
+    assert badges._format_memory_growth(0.3) == "0.3 KiB"

@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+from typing import ClassVar
+
 import numpy as np
 import scipy
 from numpy.typing import NDArray
 
+from pysad import _kernels
 from pysad.core.base_model import BaseModel
 from pysad.models._window import _RadiusCalibrator
 
@@ -24,6 +27,8 @@ class CPOD(BaseModel):
         outlier_fraction (float): The fraction of the first instances with no neighbor in the radius, when ``max_radius`` is None (Default=0.05).
     """
 
+    _rust_validates_1d_f64: ClassVar[bool] = True
+
     def __init__(
         self,
         window_size: int = 10000,
@@ -37,7 +42,7 @@ class CPOD(BaseModel):
         self.max_radius = max_radius
         self.calibration_size = calibration_size
         self.outlier_fraction = outlier_fraction
-        self.radius_: float | None = None
+        self._py_radius: float | None = None
         self._ring_thresholds: NDArray[np.float64] | None = None
         self._set_radius(max_radius)
         self._calibrator = _RadiusCalibrator(max_radius, calibration_size, outlier_fraction)
@@ -54,9 +59,34 @@ class CPOD(BaseModel):
         self.linked_: NDArray[np.int64] = np.zeros(0, dtype=np.int64)
         self._num = 0  # the number of instances in the window
         self._next = 0  # the slot of the next instance, which holds the oldest one in a full window
+        self._rust_engine = (
+            _kernels.CpodEngine(
+                window_size=int(window_size),
+                max_radius=None if max_radius is None else float(max_radius),
+                calibration_size=int(calibration_size),
+                outlier_fraction=float(outlier_fraction),
+            )
+            if _kernels.should_use_rust(None, _kernels.CpodEngine)
+            else None
+        )
+
+    @property
+    def radius_(self) -> float | None:
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            r = self._rust_engine.radius
+            return None if r is None else float(r)
+        return self._py_radius
+
+    @radius_.setter
+    def radius_(self, value: float | None) -> None:
+        self._py_radius = value
+
+    def _sync_from_rust(self) -> None:
+        if self._rust_engine is not None:
+            self._py_radius = self._rust_engine.radius
 
     def _set_radius(self, radius: float | None) -> None:
-        self.radius_ = radius
+        self._py_radius = radius
         self._ring_thresholds = (
             None if radius is None else np.array([0.5, 1.0, 1.5, 2.0], dtype=np.float64) * radius
         )
@@ -103,14 +133,14 @@ class CPOD(BaseModel):
         self._next = (i + 1) % self.window_size
 
         if self._calibrator.active:
-            prev_radius = self.radius_
+            prev_radius = self._py_radius
             self._set_radius(self._calibrator.update(X))
-            if self.radius_ is not None:
-                if self.radius_ != prev_radius:
+            if self._py_radius is not None:
+                if self._py_radius != prev_radius:
                     self._build()
                 else:
                     self._add(i, active, dists)
-        elif self.radius_ is not None:
+        elif self._py_radius is not None:
             self._add(i, active, dists)
 
     def fit_partial(self, X: NDArray[np.float64], y: int | None = None) -> CPOD:
@@ -123,6 +153,10 @@ class CPOD(BaseModel):
         Returns:
             object: self.
         """
+        if self._rust_engine is not None:
+            self._rust_engine.fit_partial(_kernels.as_1d_f64(X))
+            if not _kernels._verify_active:
+                return self
         self._fit_with_dists(np.array(X, dtype=np.float64))
         return self
 
@@ -150,7 +184,7 @@ class CPOD(BaseModel):
         pair_rings: NDArray[np.int8],
     ) -> None:
         """Register point ``i`` as core ``c`` during ``_build``."""
-        if self.radius_ is None:
+        if self._py_radius is None:
             raise RuntimeError("Radius is not calibrated.")
         m = self._num
         if c == len(self.linked_):
@@ -160,7 +194,7 @@ class CPOD(BaseModel):
         self.half_[c] = 1
         self.linked_[c] = 1
         if c > 0:
-            near3 = np.flatnonzero(pair_dists[core_pts, i] <= 3.0 * self.radius_)
+            near3 = np.flatnonzero(pair_dists[core_pts, i] <= 3.0 * self._py_radius)
             linked = self._linked_for_cores(near3, i)
             if linked.size:
                 r_linked = pair_rings[i, linked]
@@ -176,7 +210,7 @@ class CPOD(BaseModel):
         self.rings_[:, :m] = 4
         self.half_[:] = 0
         self.linked_[:] = 0
-        if m == 0 or self.radius_ is None:
+        if m == 0 or self._py_radius is None:
             return
 
         pts = self.points_[:m]
@@ -201,7 +235,7 @@ class CPOD(BaseModel):
         dists: NDArray[np.float64] | None = None,
     ) -> None:
         """Algorithm 2 of the paper for the instance in slot i."""
-        if self.radius_ is None:
+        if self._py_radius is None:
             raise RuntimeError("Radius is not calibrated.")
         pt = self.points_[i]
         if active is None or dists is None:
@@ -223,7 +257,7 @@ class CPOD(BaseModel):
 
         # Its rings are within the instances linked to the core points within 3R of it (Theorem 3.7).
         n = self._num
-        sub3 = active[dists <= 3.0 * self.radius_]
+        sub3 = active[dists <= 3.0 * self._py_radius]
         linked = self._linked_for_cores(sub3, n)
 
         self.rings_[c, :n] = 4
@@ -249,27 +283,27 @@ class CPOD(BaseModel):
     ) -> tuple[float, NDArray[np.intp] | None, NDArray[np.float64] | None]:
         expiring = self._num == self.window_size
         num_window = self._num - expiring
-        if num_window == 0 or self.radius_ is None:
+        if num_window == 0 or self._py_radius is None:
             return 1.0, None, None
 
         active = np.flatnonzero(self.linked_)
         dists = self._dists_to_point(self.cores_[active], X)
         nearest = int(dists.argmin())
         min_dist = float(dists[nearest])
-        if min_dist > 2.0 * self.radius_:  # Theorem 3.6: no candidates beyond 2R
+        if min_dist > 2.0 * self._py_radius:  # Theorem 3.6: no candidates beyond 2R
             return 1.0, active, dists
 
         c = int(active[nearest])
         n = self._num
         num_neighbors = 0
-        if min_dist <= 0.5 * self.radius_:  # Theorems 3.3 and 3.4
+        if min_dist <= 0.5 * self._py_radius:  # Theorems 3.3 and 3.4
             num_neighbors = int(self.half_[c]) - int(expiring and self.rings_[c, self._next] == 0)
             row = self.rings_[c, :n]
             candidates = np.flatnonzero((row == 1) | (row == 2))
-        elif min_dist <= self.radius_:  # Theorem 3.5
+        elif min_dist <= self._py_radius:  # Theorem 3.5
             candidates = np.flatnonzero(self.rings_[c, :n] <= 3)
         else:  # Theorem 3.6, within 2R
-            sub2 = active[dists <= 2.0 * self.radius_]
+            sub2 = active[dists <= 2.0 * self._py_radius]
             if sub2.size == 1:
                 candidates = np.flatnonzero(self.rings_[sub2[0], :n] <= 1)
             else:
@@ -279,7 +313,7 @@ class CPOD(BaseModel):
             candidates = candidates[candidates != self._next]
         if candidates.size:
             num_neighbors += int(
-                (self._dists_to_point(self.points_[candidates], X) <= self.radius_).sum()
+                (self._dists_to_point(self.points_[candidates], X) <= self._py_radius).sum()
             )
 
         return float(1.0 - num_neighbors / num_window), active, dists
@@ -295,7 +329,17 @@ class CPOD(BaseModel):
         Returns:
             float: The anomalousness score of the input instance.
         """
-        return self._score_with_dists(np.asarray(X, dtype=np.float64))[0]
+        if self._rust_engine is not None:
+            s_rs = float(self._rust_engine.score_partial(_kernels.as_1d_f64(X)))
+            if not _kernels._verify_active:
+                return s_rs
+        else:
+            s_rs = None
+        s_py = self._score_with_dists(np.asarray(X, dtype=np.float64))[0]
+        if s_rs is not None:
+            assert abs(s_rs - s_py) <= 1e-10, f"CPOD verify mismatch: {s_rs} vs {s_py}"
+            return s_rs
+        return s_py
 
     def fit_score_partial(self, X: NDArray[np.float64], y: int | None = None) -> float:
         """Scores the next instance and adds it to the window, reusing core distances across both steps.
@@ -307,7 +351,27 @@ class CPOD(BaseModel):
         Returns:
             float: The anomalousness score of the input instance.
         """
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return float(self._rust_engine.fit_score_partial(_kernels.as_1d_f64(X)))
         x = np.array(X, dtype=np.float64)
         score, active, dists = self._score_with_dists(x)
+        if self._rust_engine is not None:
+            s_rs = float(self._rust_engine.fit_score_partial(_kernels.as_1d_f64(x)))
+            assert abs(s_rs - score) <= 1e-10, f"CPOD verify mismatch: {s_rs} vs {score}"
         self._fit_with_dists(x, active, dists)
         return score
+
+    def fit_score(
+        self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None
+    ) -> NDArray[np.float64]:
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y)) is not None
+        ):
+            if arr.dtype == np.float32:
+                out = self._rust_engine.fit_score_batch_f32(arr)
+            else:
+                out = self._rust_engine.fit_score_batch(np.asarray(arr, dtype=np.float64))
+            self._sync_from_rust()
+            return np.asarray(out, dtype=np.float64)
+        return super().fit_score(X, y)

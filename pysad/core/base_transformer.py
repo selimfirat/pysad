@@ -75,6 +75,9 @@ class BaseTransformer(ABC):
         Returns:
             object: The fitted transformer.
         """
+        from pysad.core._arrow import maybe_arrow_to_numpy
+
+        X = maybe_arrow_to_numpy(X)
         if isinstance(X, np.ndarray) and X.ndim == 2:
             fit_fn = self.fit_partial
             for i in range(len(X)):
@@ -137,6 +140,9 @@ class BaseTransformer(ABC):
     def _transform_all(
         self, X: NDArray[Any], transform_partial: Callable[[NDArray[Any]], NDArray[Any]]
     ) -> NDArray[Any]:
+        from pysad.core._arrow import maybe_arrow_to_numpy
+
+        X = maybe_arrow_to_numpy(X)
         raw_dims = getattr(self, "output_dims", -1)
         known_dims = (
             raw_dims

@@ -290,6 +290,208 @@ jobs:
           packages-dir: dist/
           skip-existing: true
 
+  publish-crates:
+    name: Publish pysad crate to crates.io
+    needs: build-rust
+    if: always() && needs.build-rust.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    environment:
+      name: crates-io
+      url: https://crates.io/crates/pysad
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
+          persist-credentials: false
+
+      - name: Publish pysad crate to crates.io
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        # Initial crates.io publish uses a registry token until the crate exists for OIDC Trusted Publishing.
+        run: | # zizmor: ignore[use-trusted-publishing]
+          CRATE_VERSION=$(sed -n 's/^version = "\([^"]*\)"/\1/p' rust/Cargo.toml | head -n1)
+          if curl -fsSL -A "pysad-release-ci" "https://crates.io/api/v1/crates/pysad/${CRATE_VERSION}" > /dev/null 2>&1; then
+            echo "pysad ${CRATE_VERSION} already exists on crates.io; skipping."
+            exit 0
+          fi
+          cargo publish --manifest-path rust/Cargo.toml -p pysad --locked
+
+  publish-c-sdk:
+    name: Attach C/C++20 SDK archives to GitHub release
+    needs: [tag-release, build-rust]
+    if: always() && (github.event_name == 'release' || needs.tag-release.result == 'success') && needs.build-rust.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - name: Download C/C++20 SDK artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: pysad-c-sdk-*
+          merge-multiple: true
+          path: c-sdk-dist/
+
+      - name: Generate SHA256SUMS and upload to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name || needs.tag-release.outputs.version }}
+        run: |
+          (cd c-sdk-dist && sha256sum pysad-c-sdk-* > SHA256SUMS.txt)
+          ls -la c-sdk-dist/
+          gh release upload "$TAG" c-sdk-dist/* --clobber --repo "$GITHUB_REPOSITORY"
+
+  publish-homebrew:
+    name: Update Homebrew tap formula
+    needs: [tag-release, publish-c-sdk]
+    if: always() && (github.event_name == 'release' || needs.tag-release.result == 'success') && needs.publish-c-sdk.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    environment:
+      name: homebrew
+      url: https://github.com/selimfirat/homebrew-tap
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
+          persist-credentials: false
+
+      - name: Download C/C++20 SDK artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: pysad-c-sdk-*
+          merge-multiple: true
+          path: c-sdk-dist/
+
+      - name: Render and publish Formula/pysad.rb to selimfirat/homebrew-tap
+        env:
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          TAG: ${{ github.event.release.tag_name || needs.tag-release.outputs.version }}
+        run: |
+          if [ -z "$TAP_TOKEN" ]; then
+            echo "HOMEBREW_TAP_TOKEN is not set in the homebrew environment; skipping tap update."
+            exit 0
+          fi
+          python3 - <<'PY'
+          import base64
+          import hashlib
+          import json
+          import os
+          import urllib.error
+          import urllib.request
+          from pathlib import Path
+
+          tag = os.environ["TAG"]
+          version = tag.removeprefix("v")
+          token = os.environ["TAP_TOKEN"]
+
+          def sha256_file(path: Path) -> str:
+              return hashlib.sha256(path.read_bytes()).hexdigest()
+
+          template = Path("rust/crates/pysad-c/packaging/homebrew/pysad.rb.template").read_text(
+              encoding="utf-8"
+          )
+          rendered = (
+              template.replace("@TAG@", tag)
+              .replace("@VERSION@", version)
+              .replace("@SHA256_MACOS_ARM64@", sha256_file(Path("c-sdk-dist/pysad-c-sdk-macos-arm64.tar.gz")))
+              .replace("@SHA256_LINUX_X86_64@", sha256_file(Path("c-sdk-dist/pysad-c-sdk-linux-x86_64.tar.gz")))
+              .replace("@SHA256_LINUX_AARCH64@", sha256_file(Path("c-sdk-dist/pysad-c-sdk-linux-aarch64.tar.gz")))
+          )
+
+          url = "https://api.github.com/repos/selimfirat/homebrew-tap/contents/Formula/pysad.rb"
+          headers = {
+              "Accept": "application/vnd.github+json",
+              "Authorization": f"Bearer {token}",
+              "X-GitHub-Api-Version": "2022-11-28",
+              "User-Agent": "pysad-release-ci",
+          }
+
+          existing_sha = None
+          try:
+              with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=20) as resp:
+                  existing_sha = json.loads(resp.read().decode("utf-8")).get("sha")
+          except urllib.error.HTTPError as err:
+              if err.code != 404:
+                  raise
+
+          payload = {
+              "message": f"chore: update pysad to {tag}",
+              "content": base64.b64encode(rendered.encode("utf-8")).decode("ascii"),
+          }
+          if existing_sha:
+              payload["sha"] = existing_sha
+
+          req = urllib.request.Request(
+              url,
+              data=json.dumps(payload).encode("utf-8"),
+              headers={**headers, "Content-Type": "application/json"},
+              method="PUT",
+          )
+          with urllib.request.urlopen(req, timeout=20) as resp:
+              print("Updated selimfirat/homebrew-tap Formula/pysad.rb:", resp.status)
+          PY
+
+  publish-npm:
+    name: Publish pysad WASM package to npm
+    needs: build-rust
+    if: always() && needs.build-rust.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    environment:
+      name: npm
+      url: https://www.npmjs.com/package/pysad
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          registry-url: "https://registry.npmjs.org"
+          package-manager-cache: false
+
+      - name: Download npm package artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pysad-wasm-npm
+          path: dist-npm/
+
+      - name: Publish pysad to npm
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        # Initial npm publish uses an environment token until the package exists for npm OIDC Trusted Publishing.
+        run: | # zizmor: ignore[use-trusted-publishing]
+          PKG_VERSION=$(node -p "require('./dist-npm/package.json').version")
+          if npm view "pysad@${PKG_VERSION}" version > /dev/null 2>&1; then
+            echo "pysad@${PKG_VERSION} already exists on npm; skipping."
+            exit 0
+          fi
+          (cd dist-npm && npm publish --access public)
+
   publish-mcp-registry:
     name: Publish to MCP Registry
     needs: [tag-release, publish]

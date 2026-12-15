@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import heapq
-from typing import Any
+from typing import Any, ClassVar
 
 import numpy as np
 from numpy.typing import NDArray
@@ -288,6 +288,8 @@ class RobustRandomCutForest(BaseModel):
         random_state (int, np.random.RandomState or None): Seed or random number generator for the cuts and the samples of the trees, which all share it. None draws from NumPy's global random state, which `pysad.utils.fix_seed` seeds (Default=None).
     """
 
+    _rust_validates_1d_f64: ClassVar[bool] = True
+
     def __init__(
         self,
         num_trees: int = 100,
@@ -322,6 +324,25 @@ class RobustRandomCutForest(BaseModel):
         # The last shingle_size - 1 fitted instances, which start the shingle of the next instance.
         self.shingler: ShingleTransformer = ShingleTransformer(shingle_size)
         self.index: int = 0
+        self._rust_engine = (
+            _kernels.RrcfEngine(
+                num_trees=int(num_trees),
+                shingle_size=int(shingle_size),
+                tree_size=int(tree_size),
+                time_decay=float(time_decay),
+                seed=0,
+            )
+            if (
+                _kernels.should_use_rust(None, _kernels.RrcfEngine)
+                and _kernels.rrcf_route_to_leaf is _kernels._ORIG_RRCF_ROUTE_TO_LEAF
+                and _kernels.rrcf_codisp_sum is _kernels._ORIG_RRCF_CODISP_SUM
+            )
+            else None
+        )
+        self._rng_synced = False
+        if self._rust_engine is not None and random_state is not None:
+            self._rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(random_state))
+            self._rng_synced = True
 
     def __getstate__(self) -> dict[str, Any]:
         # NumPy's global random state is not pickled, so that the restored model keeps drawing from it.
@@ -400,6 +421,13 @@ class RobustRandomCutForest(BaseModel):
         Returns:
             object: The model itself.
         """
+        if self._rust_engine is not None and not _kernels._verify_active:
+            if not self._rng_synced:
+                self._rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(None))
+                self._rng_synced = True
+            self._rust_engine.fit_partial(_kernels.as_1d_f64(X))
+            self.index = int(self._rust_engine.index)
+            return self
         point = self._shingle(X)
         self.shingler.fit_partial(X)
         if point is None:
@@ -641,6 +669,8 @@ class RobustRandomCutForest(BaseModel):
         Returns:
             float: The anomalousness score of the input instance.
         """
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return float(self._rust_engine.score_partial(_kernels.as_1d_f64(X)))
         rng_state = self.rng.get_state()
         try:
             point = self._shingle(X)
@@ -820,6 +850,12 @@ class RobustRandomCutForest(BaseModel):
         if x.dtype.kind in "fc" and bool(np.isnan(x).any()):
             raise ValueError(f"{type(self).__name__} does not accept NaN values.")
 
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            s_rs, phi_rs = self._rust_engine.score_explain_partial(
+                x.astype(np.float64, copy=False).ravel()
+            )
+            return float(s_rs), np.asarray(phi_rs, dtype=np.float64)
+
         score = self.score_partial(X)
 
         point = self._shingle(x)
@@ -863,6 +899,34 @@ class RobustRandomCutForest(BaseModel):
         )
 
         return score, shap_values
+
+    def fit_score_partial(self, X: NDArray[np.float64], y: int | None = None) -> float:
+        if self._rust_engine is not None and not _kernels._verify_active:
+            if not self._rng_synced:
+                self._rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(None))
+                self._rng_synced = True
+            s = float(self._rust_engine.fit_score_partial(_kernels.as_1d_f64(X)))
+            self.index = int(self._rust_engine.index)
+            return s
+        return super().fit_score_partial(X, y)
+
+    def fit_score(
+        self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None
+    ) -> NDArray[np.float64]:
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y)) is not None
+        ):
+            if not self._rng_synced:
+                self._rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(None))
+                self._rng_synced = True
+            out = np.asarray(
+                self._rust_engine.fit_score_batch(np.asarray(arr, dtype=np.float64)),
+                dtype=np.float64,
+            )
+            self.index = int(self._rust_engine.index)
+            return out
+        return super().fit_score(X, y)
 
 
 # Tree cut and collusive displacement logic is adapted from rrcf 0.4.4, distributed under:

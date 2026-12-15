@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+from typing import ClassVar
+
 import numpy as np
 from numpy.typing import NDArray
 from sklearn.utils import check_random_state
 
+from pysad import _kernels
 from pysad.core.base_model import BaseModel
 
 
@@ -25,6 +28,8 @@ class EXPoSE(BaseModel):
         random_state (int, np.random.RandomState or None): Seed or random number generator for the random frequencies. None draws from NumPy's global random state, which `pysad.utils.fix_seed` seeds (Default=None).
     """
 
+    _rust_validates_1d_f64: ClassVar[bool] = True
+
     def __init__(
         self,
         num_random_features: int = 2000,
@@ -39,6 +44,20 @@ class EXPoSE(BaseModel):
         self.decay = decay
         self.random_state = random_state
         self.to_init = True
+        self._rust_engine = (
+            _kernels.ExposeEngine(
+                num_random_features=int(self.num_random_features),
+                gamma=float(self.gamma),
+                decay=None if self.decay is None else float(self.decay),
+                seed=0,
+            )
+            if _kernels.should_use_rust(None, _kernels.ExposeEngine)
+            else None
+        )
+        self._rng_synced = False
+        if self._rust_engine is not None and random_state is not None:
+            self._rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(random_state))
+            self._rng_synced = True
 
     def _init_model(self, num_features: int) -> None:
         rng = check_random_state(self.random_state)
@@ -50,6 +69,13 @@ class EXPoSE(BaseModel):
         )
         self.num_seen_ = 0
         self.to_init = False
+        if self._rust_engine is not None and _kernels._verify_active:
+            self._rust_engine = _kernels.ExposeEngine(
+                num_random_features=int(self.num_random_features),
+                gamma=float(self.gamma),
+                decay=None if self.decay is None else float(self.decay),
+                frequencies=self.frequencies_,
+            )
 
     def _unscaled_features(self, X: NDArray[np.float64]) -> NDArray[np.complex128]:
         """``exp(iZx)``, the feature map without its factor ``1 / sqrt(num_random_features)``."""
@@ -66,6 +92,14 @@ class EXPoSE(BaseModel):
         Returns:
             object: self.
         """
+        if self._rust_engine is not None and not _kernels._verify_active:
+            if not self._rng_synced:
+                self._rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(None))
+                self._rng_synced = True
+            self._rust_engine.fit_partial(_kernels.as_1d_f64(X))
+            self.to_init = False
+            return self
+
         if self.to_init:
             self._init_model(X.shape[0])
 
@@ -75,6 +109,8 @@ class EXPoSE(BaseModel):
         features *= rate / np.sqrt(self.num_random_features)
         self.embedding_ *= 1.0 - rate
         self.embedding_ += features
+        if self._rust_engine is not None:
+            self._rust_engine.fit_partial(_kernels.as_1d_f64(X))
 
         return self
 
@@ -87,11 +123,40 @@ class EXPoSE(BaseModel):
         Returns:
             float: The anomalousness score of the input instance.
         """
-        if self.to_init:
-            return 0.0
+        if self._rust_engine is not None:
+            s_rs = float(self._rust_engine.score_partial(_kernels.as_1d_f64(X)))
+            if not _kernels._verify_active:
+                return s_rs
+        else:
+            s_rs = None
 
-        # np.vdot conjugates its first argument, as the inner product of the paper does.
-        similarity = np.vdot(self._unscaled_features(X), self.embedding_).real / np.sqrt(
-            self.num_random_features
-        )
-        return float(-similarity / np.vdot(self.embedding_, self.embedding_).real)
+        if self.to_init:
+            s_py = 0.0
+        else:
+            similarity = np.vdot(self._unscaled_features(X), self.embedding_).real / np.sqrt(
+                self.num_random_features
+            )
+            s_py = float(-similarity / np.vdot(self.embedding_, self.embedding_).real)
+        if s_rs is not None:
+            assert abs(s_rs - s_py) <= 1e-10, f"EXPoSE verify mismatch: {s_rs} vs {s_py}"
+            return s_rs
+        return s_py
+
+    def fit_score(
+        self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None
+    ) -> NDArray[np.float64]:
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y)) is not None
+        ):
+            if not self._rng_synced:
+                self._rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(None))
+                self._rng_synced = True
+            self.to_init = False
+            if arr.dtype == np.float32:
+                return np.asarray(self._rust_engine.fit_score_batch_f32(arr), dtype=np.float64)
+            return np.asarray(
+                self._rust_engine.fit_score_batch(np.asarray(arr, dtype=np.float64)),
+                dtype=np.float64,
+            )
+        return super().fit_score(X, y)

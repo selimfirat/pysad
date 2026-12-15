@@ -2,12 +2,13 @@ from __future__ import annotations
 
 from collections import Counter
 from itertools import repeat
-from typing import cast
+from typing import ClassVar, cast
 
 import numpy as np
 from numpy.typing import NDArray
 from sklearn.utils import check_random_state
 
+from pysad import _kernels
 from pysad.core.base_model import BaseModel
 from pysad.explainability import treeshap_ensemble
 from pysad.transform.projection.streamhash_projector import StreamhashProjector
@@ -26,6 +27,8 @@ class xStream(BaseModel):
         window_size (int): The size (and the sliding length) of the reference window. For a short stream of a few thousand instances or fewer, use 25 (Default=256).
         random_state (int, np.random.RandomState or None): Seed or random number generator for the split features and shifts of the chains. None draws from NumPy's global random state, which `pysad.utils.fix_seed` seeds (Default=None).
     """
+
+    _rust_validates_1d_f64: ClassVar[bool] = True
 
     def __init__(
         self,
@@ -50,6 +53,19 @@ class xStream(BaseModel):
 
         self.step = 0
         self.first_window: list[NDArray[np.float64]] | None = []
+        self._rust_engine = (
+            _kernels.XStreamEngine(
+                num_components=int(num_components),
+                n_chains=int(n_chains),
+                depth=int(depth),
+                window_size=int(window_size),
+                seed=0,
+                fs=self.hs_chains.fs.astype(np.uintp, copy=False),
+                rand_arr=self.hs_chains.rand_arr.astype(np.float64, copy=False),
+            )
+            if _kernels.should_use_rust(None, _kernels.XStreamEngine)
+            else None
+        )
 
     def _fit_projected(self, X: NDArray[np.float64], keys: list[bytes]) -> None:
         self.step += 1
@@ -77,6 +93,10 @@ class xStream(BaseModel):
         Returns:
             object: The model itself.
         """
+        if self._rust_engine is not None and not _kernels._verify_active:
+            self._rust_engine.fit_partial(_kernels.as_1d_f64(X))
+            self.step += 1
+            return self
         X = self.streamhash.fit_transform_partial(X).reshape(1, -1)
         self._fit_projected(X, self.hs_chains._bin_keys(X))
 
@@ -91,6 +111,8 @@ class xStream(BaseModel):
         Returns:
             float: The anomalousness score of the input instance.
         """
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return float(self._rust_engine.score_partial(_kernels.as_1d_f64(X)))
         X = self.streamhash.fit_transform_partial(X).reshape(1, -1)
         score = self.hs_chains.score(X).flatten()
 
@@ -106,6 +128,10 @@ class xStream(BaseModel):
         Returns:
             float: The anomalousness score of the input instance.
         """
+        if self._rust_engine is not None and not _kernels._verify_active:
+            s = float(self._rust_engine.fit_score_partial(_kernels.as_1d_f64(X)))
+            self.step += 1
+            return s
         X = self.streamhash.fit_transform_partial(X).reshape(1, -1)
         keys = self.hs_chains._bin_keys(X)
         score = self.hs_chains._score_keys(keys).flatten()
@@ -216,6 +242,10 @@ class xStream(BaseModel):
         if x.dtype.kind in "fc" and bool(np.isnan(x).any()):
             raise ValueError(f"{type(self).__name__} does not accept NaN values.")
 
+        if self._rust_engine is not None and not _kernels._verify_active:
+            s_rs, phi_rs = self._rust_engine.score_explain_partial(_kernels.as_1d_f64(x))
+            return float(s_rs), np.asarray(phi_rs, dtype=np.float64)
+
         score = self.score_partial(X)
 
         if self.step == 0:
@@ -261,6 +291,21 @@ class xStream(BaseModel):
         # But we want to return them in the original feature space.
         # For now, return projected space SHAP values.
         return score, shap_values
+
+    def fit_score(
+        self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None
+    ) -> NDArray[np.float64]:
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y)) is not None
+        ):
+            out = np.asarray(
+                self._rust_engine.fit_score_batch(np.asarray(arr, dtype=np.float64)),
+                dtype=np.float64,
+            )
+            self.step = int(self._rust_engine.step)
+            return out
+        return super().fit_score(X, y)
 
     def _set_bin_widths(self, window: NDArray[np.float64]) -> None:
         # Sets the bin widths to half the range of the first window and counts the first window again with them.

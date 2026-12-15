@@ -7,6 +7,7 @@ from numpy.lib.stride_tricks import sliding_window_view
 from numpy.typing import NDArray
 from sklearn.utils import check_random_state
 
+from pysad import _kernels
 from pysad.core.base_model import BaseModel
 from pysad.utils.validation import _finite_float, _int_at_least, check_univariate
 
@@ -206,6 +207,23 @@ class SAND(BaseModel):
         self.window_sq_ = np.empty((0, 1, self.centroid_length - self.subsequence_length + 1))
         self.mean_ = 0.0
         self.std_ = 0.0
+        self._rust_engine = (
+            _kernels.SandEngine(
+                subsequence_length=self.subsequence_length,
+                centroid_length=self.centroid_length,
+                num_clusters=self.num_clusters,
+                batch_size=self.batch_size,
+                alpha=float(self.alpha),
+                min_weight=None if self.min_weight is None else float(self.min_weight),
+                seed=0,
+            )
+            if _kernels.should_use_rust(None, _kernels.SandEngine)
+            else None
+        )
+        self._rng_synced = False
+        if self._rust_engine is not None and random_state is not None:
+            self._rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(random_state))
+            self._rng_synced = True
 
     def fit_partial(self, X: NDArray[Any], y: int | None = None) -> SAND:
         """Updates the model with the next value, and Θ when the value completes a batch.
@@ -217,7 +235,16 @@ class SAND(BaseModel):
         Returns:
             object: The model itself.
         """
-        self.buffer_[self.subsequence_length - 1 + self.count_] = check_univariate(X, "SAND")
+        val = check_univariate(X, "SAND")
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            if not self._rng_synced:
+                self._rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(None))
+                self._rng_synced = True
+            self._rust_engine.fit_partial(np.array([val], dtype=np.float64))
+            self.count_ = (self.count_ + 1) % self.batch_size
+            self.time_ += 1
+            return self
+        self.buffer_[self.subsequence_length - 1 + self.count_] = val
         self.count_ += 1
         self.time_ += 1
         if self.count_ == self.batch_size:
@@ -240,12 +267,44 @@ class SAND(BaseModel):
                 more anomalous instances.
         """
         value = check_univariate(X, "SAND")
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return float(self._rust_engine.score_partial(np.array([value], dtype=np.float64)))
         if self.centroids_ is None:
             return 0.0
 
         previous = self.buffer_[self.count_ : self.count_ + self.subsequence_length - 1]
         d = float(self._distances(np.append(previous, value)[None])[0])
         return (d - self.mean_) / self.std_ if self.std_ > 0.0 else d - self.mean_
+
+    def fit_score_partial(self, X: NDArray[Any], y: int | None = None) -> float:
+        val = check_univariate(X, "SAND")
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            if not self._rng_synced:
+                self._rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(None))
+                self._rng_synced = True
+            s = float(self._rust_engine.fit_score_partial(np.array([val], dtype=np.float64)))
+            self.count_ = (self.count_ + 1) % self.batch_size
+            self.time_ += 1
+            return s
+        return super().fit_score_partial(X, y)
+
+    def fit_score(self, X: NDArray[Any], y: NDArray[Any] | None = None) -> NDArray[Any]:
+        x_in = X[:, None] if isinstance(X, np.ndarray) and X.ndim == 1 else X
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, x_in, y, expected_cols=1))
+            is not None
+        ):
+            if not self._rng_synced:
+                self._rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(None))
+                self._rng_synced = True
+            arr64 = np.asarray(arr, dtype=np.float64)
+            out = np.asarray(self._rust_engine.fit_score_batch(arr64), dtype=np.float64)
+            n_new = arr64.shape[0]
+            self.time_ += n_new
+            self.count_ = (self.count_ + n_new) % self.batch_size
+            return out
+        return super().fit_score(X, y)
 
     def _distances(self, subsequences: NDArray[Any]) -> NDArray[np.float64]:
         """Returns the distance ``d`` (Eq. 5) of each subsequence to Θ.

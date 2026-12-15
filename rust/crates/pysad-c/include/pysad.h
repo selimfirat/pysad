@@ -166,6 +166,16 @@ PySadDetector* pysad_detector_new_kitnet(size_t max_size_ae, size_t fm_grace_per
 PySadDetector* pysad_detector_new_absad(size_t window_size, size_t num_neighbors, size_t num_references, double theta, double confidence);
 PySadDetector* pysad_detector_new_dilof(size_t num_neighbors, size_t window_size, double threshold);
 PySadDetector* pysad_detector_new_milof(size_t num_neighbors, size_t window_size, size_t num_summaries, uint32_t seed);
+PySadDetector* pysad_detector_new_thresh_leap(size_t window_size, double max_radius, size_t num_neighbors, size_t calibration_size, double outlier_fraction);
+PySadDetector* pysad_detector_new_nets(size_t window_size, double max_radius, size_t calibration_size, double outlier_fraction);
+PySadDetector* pysad_detector_new_mcod(size_t window_size, double max_radius, size_t num_neighbors, size_t calibration_size, double outlier_fraction);
+PySadDetector* pysad_detector_new_cpod(size_t window_size, double max_radius, size_t calibration_size, double outlier_fraction);
+PySadDetector* pysad_detector_new_kelos(size_t window_size, double radius, size_t num_neighbors);
+PySadDetector* pysad_detector_new_stare(size_t window_size, size_t slide_size, size_t num_neighbors, double cell_size, double skip_threshold);
+PySadDetector* pysad_detector_new_anyout(size_t depth, bool use_density, size_t max_height, double decay, size_t snapshot_interval);
+PySadDetector* pysad_detector_new_approx_storm(size_t window_size, double max_radius, size_t num_neighbors, double sample_fraction, size_t calibration_size, double outlier_fraction, uint32_t seed);
+PySadDetector* pysad_detector_new_d3(size_t window_size, double sample_fraction, double max_radius, uint32_t seed);
+PySadDetector* pysad_detector_new_online_kmeans(size_t num_clusters, size_t max_centers, uint32_t seed);
 
 PySadPipelineBuilder* pysad_pipeline_builder_new(void);
 void pysad_pipeline_builder_free(PySadPipelineBuilder* ptr);

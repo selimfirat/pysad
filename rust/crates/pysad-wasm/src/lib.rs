@@ -61,16 +61,19 @@ macro_rules! wasm_detector {
         impl $name {
             #[wasm_bindgen(js_name = fitPartial)]
             pub fn fit_partial(&mut self, x: &[f64]) -> Result<(), JsError> {
+                pysad::models::ensure_no_nan(x, stringify!($name)).map_err(to_js_err)?;
                 self.inner.fit_partial(x).map_err(to_js_err)
             }
 
             #[wasm_bindgen(js_name = scorePartial)]
             pub fn score_partial(&self, x: &[f64]) -> Result<f64, JsError> {
+                pysad::models::ensure_no_nan(x, stringify!($name)).map_err(to_js_err)?;
                 self.inner.score_partial(x).map_err(to_js_err)
             }
 
             #[wasm_bindgen(js_name = fitScorePartial)]
             pub fn fit_score_partial(&mut self, x: &[f64]) -> Result<f64, JsError> {
+                pysad::models::ensure_no_nan(x, stringify!($name)).map_err(to_js_err)?;
                 self.inner.fit_score_partial(x).map_err(to_js_err)
             }
 
@@ -82,6 +85,7 @@ macro_rules! wasm_detector {
                 num_features: usize,
             ) -> Result<(), JsError> {
                 check_batch_shape(x.len(), num_instances, num_features).map_err(to_js_err)?;
+                pysad::models::ensure_no_nan(x, stringify!($name)).map_err(to_js_err)?;
                 self.inner
                     .fit_batch(x, num_instances, num_features)
                     .map_err(to_js_err)
@@ -95,6 +99,7 @@ macro_rules! wasm_detector {
                 num_features: usize,
             ) -> Result<Vec<f64>, JsError> {
                 check_batch_shape(x.len(), num_instances, num_features).map_err(to_js_err)?;
+                pysad::models::ensure_no_nan(x, stringify!($name)).map_err(to_js_err)?;
                 let mut out = vec![0.0f64; num_instances];
                 self.inner
                     .score_batch(x, num_instances, num_features, &mut out)
@@ -110,6 +115,7 @@ macro_rules! wasm_detector {
                 num_features: usize,
             ) -> Result<Vec<f64>, JsError> {
                 check_batch_shape(x.len(), num_instances, num_features).map_err(to_js_err)?;
+                pysad::models::ensure_no_nan(x, stringify!($name)).map_err(to_js_err)?;
                 let mut out = vec![0.0f64; num_instances];
                 self.inner
                     .fit_score_batch(x, num_instances, num_features, &mut out)

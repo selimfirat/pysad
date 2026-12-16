@@ -788,6 +788,23 @@ class OnlineIsolationForest(BaseModel):
             trees_left_fractions=trees_fracs,
         )
 
+    def score_explain_partial(self, X: NDArray[Any]) -> tuple[float, NDArray[np.float64]]:
+        """Returns the anomaly score and per-feature TreeSHAP attributions for the next instance.
+
+        Args:
+            X (np.float64 array of shape (num_features,)): The instance to score and explain.
+
+        Returns:
+            tuple: ``(score, shap_values)`` where ``score`` matches ``score_partial`` and
+            ``shap_values`` matches ``explain_partial``.
+
+        Raises:
+            ValueError: If `X` holds NaN.
+        """
+        return self._score_and_explain_partial(
+            np.asarray(X, dtype=np.float64), self.explain_partial
+        )
+
     def fit_score_partial(self, X: NDArray[Any], y: int | None = None) -> float:
         if self._rust_engine is not None and not _kernels._verify_active:
             if not self._rng_synced:

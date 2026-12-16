@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections import deque
+from typing import ClassVar
 
 import numpy as np
 from numpy.typing import NDArray
@@ -61,6 +62,11 @@ class HoltWinters(BaseModel):
     Raises:
         ValueError: If ``alpha``, ``beta`` or ``gamma`` is not in ``(0, 1)``, ``delta`` is not greater than 0, ``period``, ``window_size`` or ``threshold`` is less than 1, or ``threshold`` is greater than ``window_size``.
     """
+
+    _has_decision_rule: ClassVar[bool] = True
+
+    def _decide_from_score(self, score: float) -> int:
+        return 1 if score > 0.0 else 0
 
     def __init__(
         self,

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import ClassVar
+
 import numpy as np
 from numpy.typing import NDArray
 from sklearn.utils import check_random_state
@@ -50,6 +52,13 @@ class MemStream(BaseModel):
         num_epochs (int): Full-batch denoising training passes on the initial block (Default=5000).
         random_state (int, np.random.RandomState or None): Seed or generator for weights and corruption noise. None uses NumPy's global generator (Default=None).
     """
+
+    _has_decision_rule: ClassVar[bool] = True
+
+    def _decide_from_score(self, score: float) -> int:
+        if self.num_seen_ < self.window_size:
+            return 0
+        return 1 if score >= self.beta else 0
 
     def __init__(
         self,

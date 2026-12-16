@@ -8,6 +8,7 @@ from sklearn.utils import check_random_state
 
 from pysad import _kernels
 from pysad.core.base_model import BaseModel
+from pysad.explainability.treeshap import treeshap_ensemble
 from pysad.utils.validation import _int_at_least
 
 
@@ -351,3 +352,116 @@ class RSForest(BaseModel):
                 self._sync_light()
                 return out
         return super().fit_score(X, y)
+
+    def _packed_tree_for_shap(
+        self, tree: int
+    ) -> tuple[
+        NDArray[np.intp],
+        NDArray[np.float64],
+        NDArray[np.intp],
+        NDArray[np.intp],
+        NDArray[np.float64],
+        NDArray[np.float64],
+    ]:
+        split_feats = self.split_features_[tree]
+        split_pts = self.split_points_[tree]
+        counts = self.reference_profile_[tree]
+        weights = self.node_weights_[tree]
+
+        features: list[int] = []
+        thresholds: list[float] = []
+        left: list[int] = []
+        right: list[int] = []
+        values: list[float] = []
+        left_fractions: list[float] = []
+
+        def _visit(node: int, depth: int) -> int:
+            slot = len(features)
+            features.append(-1)
+            thresholds.append(0.0)
+            left.append(-1)
+            right.append(-1)
+            values.append(0.0)
+            left_fractions.append(0.5)
+
+            cnt = int(counts[node])
+            if cnt <= self.node_size_limit or depth == self.max_depth:
+                values[slot] = -float(cnt * weights[node])
+                return slot
+
+            lc = 2 * node + 1
+            rc = 2 * node + 2
+            features[slot] = int(split_feats[node])
+            thresholds[slot] = float(split_pts[node])
+            l_cnt = int(counts[lc])
+            r_cnt = int(counts[rc])
+            tot = l_cnt + r_cnt
+            left_fractions[slot] = float(l_cnt / tot) if tot > 0 else 0.5
+            left[slot] = _visit(lc, depth + 1)
+            right[slot] = _visit(rc, depth + 1)
+            return slot
+
+        _visit(0, 0)
+        return (
+            np.asarray(features, dtype=np.intp),
+            np.asarray(thresholds, dtype=np.float64),
+            np.asarray(left, dtype=np.intp),
+            np.asarray(right, dtype=np.intp),
+            np.asarray(values, dtype=np.float64),
+            np.asarray(left_fractions, dtype=np.float64),
+        )
+
+    def score_explain_partial(self, X: NDArray[Any]) -> tuple[float, NDArray[np.float64]]:
+        """Returns the anomaly score and per-feature TreeSHAP attributions for ``X``.
+
+        Positive SHAP values indicate features that increase the negative density anomaly score
+        (making the instance more anomalous). Returns ``(0.0, zeros)`` before the first window
+        completes.
+
+        Args:
+            X (np.float64 array of shape (num_features,)): The instance to score and explain.
+
+        Returns:
+            tuple: ``(score, shap_values)`` without modifying model state.
+
+        Raises:
+            ValueError: If ``X`` holds NaN.
+        """
+        x = np.asarray(X, dtype=np.float64).ravel()
+        if bool(np.isnan(x).any()):
+            raise ValueError(f"{type(self).__name__} does not accept NaN values.")
+        if self._rust_engine is not None and not _kernels._verify_active:
+            self._sync_from_rust()
+        if self.num_initial_ < self.window_size:
+            return 0.0, np.zeros(x.shape[0], dtype=np.float64)
+
+        score = self.score_partial(x)
+        extracted = [self._packed_tree_for_shap(t) for t in range(self.num_trees)]
+        trees_features, trees_thresholds, trees_left, trees_right, trees_values, trees_fracs = zip(
+            *extracted, strict=True
+        )
+        shap_values = treeshap_ensemble(
+            x,
+            trees_features,
+            trees_thresholds,
+            trees_left,
+            trees_right,
+            trees_values,
+            x.shape[0],
+            trees_left_fractions=trees_fracs,
+        )
+        return score, shap_values
+
+    def explain_partial(self, X: NDArray[Any]) -> NDArray[np.float64]:
+        """Returns per-feature TreeSHAP attributions for ``X`` without modifying model state.
+
+        Args:
+            X (np.float64 array of shape (num_features,)): The instance to explain.
+
+        Returns:
+            np.float64 array of shape (num_features,): Per-feature SHAP values.
+
+        Raises:
+            ValueError: If ``X`` holds NaN.
+        """
+        return self.score_explain_partial(X)[1]

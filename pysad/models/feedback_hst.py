@@ -838,6 +838,22 @@ class FeedbackHST(BaseModel):
         """Return per-feature attribution (delegates to base HST)."""
         return self._hst.explain_partial(X)
 
+    def score_explain_partial(self, X: NDArray[Any]) -> tuple[float, NDArray[np.float64]]:
+        """Return the anomaly score and per-feature attribution for the next instance.
+
+        Args:
+            X (np.float64 array of shape (num_features,)): The instance to score and explain.
+
+        Returns:
+            tuple: ``(score, shap_values)`` without modifying model state.
+
+        Raises:
+            ValueError: If `X` holds NaN.
+        """
+        return self._score_and_explain_partial(
+            np.asarray(X, dtype=np.float64), self.explain_partial
+        )
+
     def get_feedback_used(self) -> int:
         """Return the number of feedback labels used so far."""
         return self._feedback_used

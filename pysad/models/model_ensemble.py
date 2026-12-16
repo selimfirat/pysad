@@ -9,7 +9,7 @@ from numpy.typing import NDArray
 
 from pysad import _kernels
 from pysad.core._arrow import maybe_arrow_to_numpy
-from pysad.core.base_model import BaseModel
+from pysad.core.base_model import BaseModel, _has_nan
 from pysad.core.base_score_ensembler import BaseScoreEnsembler
 from pysad.models.stream_pipeline import _FUSABLE_DET_ENGINES, StreamPipeline
 from pysad.transform.ensemble import (
@@ -291,6 +291,93 @@ class ModelEnsemble(BaseModel):
             return np.asarray(out, dtype=np.float64)
         matrix = np.column_stack([model.fit_score(X, y) for model in self.models])
         return np.asarray(self.ensembler.fit_transform(matrix), dtype=np.float64)
+
+    def score_explain_partial(self, X: NDArray[Any]) -> tuple[float, NDArray[np.float64]]:
+        """Returns the combined score and averaged feature attributions across all models.
+
+        Only linear score aggregation (:class:`~pysad.transform.ensemble.AverageScoreEnsembler`)
+        is supported because Shapley attributions are additive across linear combinations.
+
+        Args:
+            X (np.float64 array of shape (num_features,)): The instance to score and explain.
+
+        Returns:
+            tuple: ``(score, attributions)`` without modifying any constituent model.
+
+        Raises:
+            TypeError: If ``self.ensembler`` is not ``AverageScoreEnsembler`` or any member model
+                does not support ``explain_partial`` or ``score_explain_partial``.
+            ValueError: If ``X`` holds NaN or member attributions have incompatible shapes.
+        """
+        if _has_nan(X):
+            raise ValueError(f"{type(self).__name__} does not accept NaN values.")
+        if not isinstance(self.ensembler, AverageScoreEnsembler):
+            raise TypeError(
+                "explain_partial requires a linear ensembler (AverageScoreEnsembler), "
+                f"got {type(self.ensembler).__name__}."
+            )
+        scores: list[float] = []
+        attrs: list[NDArray[np.float64]] = []
+        for model in self.models:
+            score_explain_fn = getattr(model, "score_explain_partial", None)
+            if score_explain_fn is not None:
+                s, a = score_explain_fn(X)
+            else:
+                explain_fn = getattr(model, "explain_partial", None)
+                if explain_fn is None:
+                    raise TypeError(f"{type(model).__name__} does not support explain_partial.")
+                s = model.score_partial(X)
+                a = explain_fn(X)
+            arr = np.asarray(a, dtype=np.float64)
+            if attrs and arr.shape != attrs[0].shape:
+                raise ValueError(
+                    f"Member attribution shapes do not match: {attrs[0].shape} vs {arr.shape}."
+                )
+            scores.append(float(s))
+            attrs.append(arr)
+
+        combined = float(self.ensembler.transform_partial(np.asarray(scores, dtype=np.float64)))
+        mean_attr = np.mean(attrs, axis=0)
+        return combined, np.asarray(mean_attr, dtype=np.float64)
+
+    def explain_partial(self, X: NDArray[Any]) -> NDArray[np.float64]:
+        """Returns averaged per-feature attributions across constituent models.
+
+        Args:
+            X (np.float64 array of shape (num_features,)): The instance to explain.
+
+        Returns:
+            np.float64 array: Mean feature attributions across constituent models.
+
+        Raises:
+            TypeError: If ``self.ensembler`` is not ``AverageScoreEnsembler`` or any member model
+                does not support ``explain_partial`` or ``score_explain_partial``.
+            ValueError: If ``X`` holds NaN or member attributions have incompatible shapes.
+        """
+        if _has_nan(X):
+            raise ValueError(f"{type(self).__name__} does not accept NaN values.")
+        if not isinstance(self.ensembler, AverageScoreEnsembler):
+            raise TypeError(
+                "explain_partial requires a linear ensembler (AverageScoreEnsembler), "
+                f"got {type(self.ensembler).__name__}."
+            )
+        attrs: list[NDArray[np.float64]] = []
+        for model in self.models:
+            explain_fn = getattr(model, "explain_partial", None)
+            if explain_fn is not None:
+                a = explain_fn(X)
+            else:
+                score_explain_fn = getattr(model, "score_explain_partial", None)
+                if score_explain_fn is None:
+                    raise TypeError(f"{type(model).__name__} does not support explain_partial.")
+                a = score_explain_fn(X)[1]
+            arr = np.asarray(a, dtype=np.float64)
+            if attrs and arr.shape != attrs[0].shape:
+                raise ValueError(
+                    f"Member attribution shapes do not match: {attrs[0].shape} vs {arr.shape}."
+                )
+            attrs.append(arr)
+        return np.asarray(np.mean(attrs, axis=0), dtype=np.float64)
 
 
 BaseModel._ensemble_cls = ModelEnsemble

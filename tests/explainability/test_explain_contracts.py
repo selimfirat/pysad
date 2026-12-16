@@ -16,8 +16,11 @@ def _explainable_models() -> list[str]:
     return [
         name
         for name in pysad.models.__all__
-        if hasattr(getattr(pysad.models, name), "explain_partial")
-        or hasattr(getattr(pysad.models, name), "score_explain_partial")
+        if getattr(getattr(pysad.models, name), "_is_detector", False)
+        and (
+            hasattr(getattr(pysad.models, name), "explain_partial")
+            or hasattr(getattr(pysad.models, name), "score_explain_partial")
+        )
     ]
 
 
@@ -53,6 +56,20 @@ def _make_model(name: str, seed: int = 0):
         params = {**params, "shingle_size": 1}
     elif name == "OnlineIsolationForest":
         params = {"num_trees": 8, "max_leaf_samples": 4, "window_size": 32, "random_state": seed}
+    elif name == "IForestASD":
+        params = {"window_size": 10, "random_state": seed}
+    elif name == "PCBIsolationForest":
+        params = {"num_trees": 8, "window_size": 20, "stat_size": 5, "random_state": seed}
+    elif name == "RSForest":
+        params = {
+            "window_size": 10,
+            "num_trees": 5,
+            "max_depth": 5,
+            "node_size_limit": 2,
+            "random_state": seed,
+        }
+    elif name == "StreamingRHF":
+        params = {"window_size": 10, "num_trees": 8, "height": 4, "random_state": seed}
     return cls(**params)
 
 
@@ -102,7 +119,7 @@ def test_explain_contract_after_fit(name: str) -> None:
 
     if hasattr(model, "explain_partial"):
         exp_attr = np.asarray(model.explain_partial(x_anom), dtype=np.float64)
-        assert exp_attr.shape == (NUM_FEATURES,)
+        assert exp_attr.shape == attr1.shape
         assert np.all(np.isfinite(exp_attr))
 
     _, attr_norm = _explain(model, x_norm)
@@ -147,3 +164,104 @@ def test_loda_explanation_does_not_depend_on_units(scale: float) -> None:
 
     # A power of two scales exactly, so every bin stays the same and every density scales by 1 / scale.
     np.testing.assert_allclose(t_stats, expected, rtol=1e-9)
+
+
+@pytest.mark.parametrize(
+    "factory",
+    [
+        lambda: pysad.models.RSForest(
+            window_size=30, num_trees=15, max_depth=6, node_size_limit=2, random_state=0
+        ),
+        lambda: pysad.models.IForestASD(window_size=30, random_state=0),
+        lambda: pysad.models.PCBIsolationForest(
+            num_trees=20, window_size=30, stat_size=10, random_state=0
+        ),
+        lambda: pysad.models.StreamingRHF(window_size=30, num_trees=20, height=4, random_state=0),
+    ],
+    ids=["RSForest", "IForestASD", "PCBIsolationForest", "StreamingRHF"],
+)
+def test_tree_detectors_identify_anomalous_feature(factory) -> None:
+    rng = np.random.default_rng(0)
+    X = rng.normal(0.0, 0.2, size=(60, 5))
+    model = factory()
+    model.fit(X)
+    x_anom = np.zeros(5, dtype=np.float64)
+    x_anom[2] = 8.0
+    score, attr = model.score_explain_partial(x_anom)
+    assert score == pytest.approx(model.score_partial(x_anom))
+    assert int(np.argmax(attr)) == 2
+
+
+def test_composite_models_explain_forwarding_and_errors() -> None:
+    from pysad.transform.ensemble import MaximumScoreEnsembler
+    from pysad.transform.postprocessing import ZScorePostprocessor
+    from pysad.transform.preprocessing import InstanceStandardScaler
+
+    rng = np.random.default_rng(5)
+    X = rng.normal(0.0, 0.4, size=(40, 4))
+    x_probe = np.array([3.0, 0.0, 0.0, 0.0], dtype=np.float64)
+
+    pipe = (
+        InstanceStandardScaler()
+        | pysad.models.LODA(num_bins=8, num_random_cuts=20, random_state=0)
+        | ZScorePostprocessor(window_size=15)
+    )
+    pipe.fit(X)
+    s_before = pipe.score_partial(x_probe)
+    s_exp, attr_exp = pipe.score_explain_partial(x_probe)
+    assert s_exp == pytest.approx(s_before)
+    assert pipe.score_partial(x_probe) == pytest.approx(s_before)
+    np.testing.assert_allclose(pipe.explain_partial(x_probe), attr_exp)
+
+    ens = pysad.models.LODA(
+        num_bins=8, num_random_cuts=20, random_state=0
+    ) & pysad.models.HalfSpaceTrees(
+        feature_mins=np.full(4, -3.0),
+        feature_maxes=np.full(4, 3.0),
+        window_size=10,
+        num_trees=5,
+        max_depth=4,
+        random_state=0,
+    )
+    ens.fit(X)
+    es, ea = ens.score_explain_partial(x_probe)
+    assert es == pytest.approx(ens.score_partial(x_probe))
+    expected_score_avg = 0.5 * (
+        ens.models[0].score_explain_partial(x_probe)[1]
+        + ens.models[1].score_explain_partial(x_probe)[1]
+    )
+    np.testing.assert_allclose(ea, expected_score_avg)
+    expected_explain_avg = 0.5 * (
+        ens.models[0].explain_partial(x_probe) + ens.models[1].explain_partial(x_probe)
+    )
+    np.testing.assert_allclose(ens.explain_partial(x_probe), expected_explain_avg)
+
+    drift = pysad.models.DriftAdaptiveDetector(
+        lambda: pysad.models.LODA(num_bins=8, num_random_cuts=20, random_state=0),
+        threshold=50.0,
+    )
+    drift.fit(X)
+    ds, da = drift.score_explain_partial(x_probe)
+    assert ds == pytest.approx(drift.score_partial(x_probe))
+    np.testing.assert_allclose(da, drift.model_.explain_partial(x_probe))
+
+    bad_pipe = pysad.models.PEWMA() | ZScorePostprocessor(window_size=10)
+    with pytest.raises(TypeError, match="does not support explain_partial"):
+        bad_pipe.explain_partial(np.array([1.0]))
+
+    bad_drift = pysad.models.DriftAdaptiveDetector(pysad.models.PEWMA)
+    with pytest.raises(TypeError, match="does not support explain_partial"):
+        bad_drift.explain_partial(np.array([1.0]))
+
+    bad_ens_nonlin = pysad.models.ModelEnsemble(
+        [pysad.models.LODA(random_state=0), pysad.models.LODA(random_state=1)],
+        ensembler=MaximumScoreEnsembler(),
+    )
+    with pytest.raises(TypeError, match="AverageScoreEnsembler"):
+        bad_ens_nonlin.explain_partial(x_probe)
+
+    bad_ens_member = pysad.models.ModelEnsemble(
+        [pysad.models.LODA(random_state=0), pysad.models.TEDA()]
+    )
+    with pytest.raises(TypeError, match="does not support explain_partial"):
+        bad_ens_member.explain_partial(x_probe)

@@ -46,6 +46,15 @@ class LocalPolynomialDetector(BaseModel):
 
     Raises:
         ValueError: If ``window_size`` is less than 3, or ``degree`` is less than 1.
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.models import LocalPolynomialDetector
+        >>> series = np.linspace(0.0, 1.0, 25).reshape(-1, 1)
+        >>> model = LocalPolynomialDetector(window_size=15, degree=1)
+        >>> _ = model.fit_score(series)
+        >>> model.score_partial(np.array([10.0])) > model.score_partial(np.array([1.0]))
+        True
     """
 
     __bibtex__ = r"""

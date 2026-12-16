@@ -46,6 +46,15 @@ class SpectralResidual(BaseModel):
 
     Raises:
         ValueError: If a parameter is less than 1, or ``window_size`` is not greater than ``num_gradient_points`` and ``num_average_points``.
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.models import SpectralResidual
+        >>> rng = np.random.default_rng(0)
+        >>> model = SpectralResidual(window_size=32, num_average_points=8, num_gradient_points=4)
+        >>> _ = model.fit_score(rng.normal(0.0, 0.1, size=(32, 1)))
+        >>> model.score_partial(np.array([5.0])) > model.score_partial(np.array([0.0]))
+        True
     """
 
     def __init__(

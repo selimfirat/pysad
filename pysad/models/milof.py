@@ -29,6 +29,15 @@ class MiLOF(IncrementalLOF):
         window_size (int): The number of recent raw points kept, b in the paper. Must be even and at least `2 * num_neighbors + 2` (Default=1000).
         num_summaries (int): The number of cluster centers summarizing older points, c in the paper. Must be between 1 and `window_size // 2` (Default=10).
         random_state (int, np.random.RandomState or None): The seed or random number generator for the c-means clustering. None draws from NumPy's global random state (Default=None).
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.models import MiLOF
+        >>> rng = np.random.default_rng(0)
+        >>> model = MiLOF(num_neighbors=4, window_size=20, num_summaries=4, random_state=0)
+        >>> _ = model.fit_score(rng.normal(0.0, 0.2, size=(24, 3)))
+        >>> model.score_partial(np.array([10.0, 10.0, 10.0])) > model.score_partial(np.zeros(3))
+        True
     """
 
     _rust_validates_1d_f64: ClassVar[bool] = True

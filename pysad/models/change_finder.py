@@ -73,6 +73,15 @@ class ChangeFinder(BaseModel):
     Raises:
         ValueError: If ``discount`` is not in ``(0, 1)``, or ``order`` or ``window_size``
             is less than 1.
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.models import ChangeFinder
+        >>> rng = np.random.default_rng(0)
+        >>> model = ChangeFinder(order=1, discount=0.1, window_size=4)
+        >>> _ = model.fit_score(rng.normal(0.0, 0.1, size=(20, 1)))
+        >>> model.score_partial(np.array([5.0])) > model.score_partial(np.array([0.0]))
+        True
     """
 
     def __init__(

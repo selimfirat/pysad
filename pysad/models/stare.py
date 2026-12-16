@@ -102,6 +102,15 @@ class STARE(BaseModel):
         num_neighbors (int): The number of nearest kernel centers, theta_K in the paper (Default=10).
         cell_size (float): The diagonal length of a grid cell, theta_R in the paper (Default=0.1).
         skip_threshold (float): The error allowance threshold gamma, above which the local density of a kernel center is updated (Default=0.1).
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.models import STARE
+        >>> rng = np.random.default_rng(0)
+        >>> model = STARE(window_size=20, slide_size=5, num_neighbors=2, cell_size=0.5)
+        >>> _ = model.fit_score(rng.normal(0.0, 0.1, size=(20, 3)))
+        >>> model.score_partial(np.array([10.0, 10.0, 10.0])) > model.score_partial(np.zeros(3))
+        True
     """
 
     _rust_validates_1d_f64: ClassVar[bool] = True

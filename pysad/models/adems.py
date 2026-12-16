@@ -38,6 +38,14 @@ class ADeMS(BaseModel):
         sketch_size (int or None): The number of columns of the sketch, l in the paper. None uses ceil(sqrt(num_features)) (Default=None).
         threshold (float or None): The score above which ``fit_partial`` does not fit an instance, zeta in the paper. None fits every instance (Default=None).
         initial_X (np.float64 array of shape (num_instances, num_features) or None): Normal instances that build the first sketch without the threshold (Default=None).
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.models import ADeMS
+        >>> base = np.tile([1.0, 0.0, 0.0, 0.0], (16, 1))
+        >>> model = ADeMS(num_components=1, sketch_size=2, initial_X=base)
+        >>> model.score_partial(np.array([0.0, 0.0, 0.0, 1.0])) > model.score_partial(base[0])
+        True
     """
 
     def __init__(

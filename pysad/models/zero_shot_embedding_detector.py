@@ -36,6 +36,14 @@ class ZeroShotEmbeddingDetector(BaseModel):
         normalize (bool): Whether to L2-normalize input embeddings and anchors before
             computing cosine similarity. If True, assumes anchors are not pre-normalized.
             Default=True.
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.models import ZeroShotEmbeddingDetector
+        >>> anchors = np.array([[1.0, 0.0], [0.0, 1.0]])
+        >>> model = ZeroShotEmbeddingDetector(semantic_anchors=anchors)
+        >>> model.score_partial(np.array([-1.0, -1.0])) > model.score_partial(np.array([1.0, 0.0]))
+        True
     """
 
     __bibtex__ = """

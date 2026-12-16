@@ -30,6 +30,16 @@ class CostSensitiveStreamModel(BaseModel):
     Args:
         cost_ratio (float): The cost of a missed anomaly divided by the cost of a false alarm. This is the weight ``rho`` for the positive class in the paper. It must be positive (Default=1000.0).
         learning_rate (float): The online gradient descent step size, ``eta`` in the paper. It must be positive (Default=0.01).
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.models import CostSensitiveStreamModel
+        >>> model = CostSensitiveStreamModel(cost_ratio=10.0, learning_rate=0.1)
+        >>> for _ in range(5):
+        ...     _ = model.fit_partial(np.array([-1.0, 0.0]), y=0)
+        ...     _ = model.fit_partial(np.array([1.0, 0.0]), y=1)
+        >>> model.score_partial(np.array([1.0, 0.0])) > model.score_partial(np.array([-1.0, 0.0]))
+        True
     """
 
     def __init__(self, cost_ratio: float = 1000.0, learning_rate: float = 0.01) -> None:

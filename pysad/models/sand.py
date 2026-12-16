@@ -153,6 +153,15 @@ class SAND(BaseModel):
         alpha (float): The rate in ``[0, 1]`` at which the weights, ``mu`` and ``sigma`` follow each new batch (Default=0.5).
         min_weight (float or None): The weight in ``[0, 1)`` below which a cluster leaves Θ after a batch. None keeps every cluster, as in the paper (Default=None).
         random_state (int, np.random.RandomState or None): Seed or random number generator for the initial labels of k-Shape. None draws from NumPy's global random state, which `pysad.utils.fix_seed` seeds (Default=None).
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.models import SAND
+        >>> pattern = np.tile([0.0, 1.0, 0.0, -1.0], 4).reshape(-1, 1)
+        >>> model = SAND(subsequence_length=4, centroid_length=8, num_clusters=2, batch_size=12, random_state=0)
+        >>> _ = model.fit_score(pattern)
+        >>> model.score_partial(np.array([5.0])) > model.score_partial(np.array([0.0]))
+        True
     """
 
     def __init__(

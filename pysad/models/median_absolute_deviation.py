@@ -26,6 +26,15 @@ class MedianAbsoluteDeviation(BaseModel):
 
     Raises:
         ValueError: If ``window_size`` is less than 1.
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.models import MedianAbsoluteDeviation
+        >>> rng = np.random.default_rng(0)
+        >>> model = MedianAbsoluteDeviation(window_size=32)
+        >>> _ = model.fit_score(rng.normal(0.0, 0.2, size=(32, 1)))
+        >>> model.score_partial(np.array([5.0])) > model.score_partial(np.array([0.0]))
+        True
     """
 
     def __init__(self, window_size: int = 500, absolute: bool = True, b: float = 1.4826) -> None:

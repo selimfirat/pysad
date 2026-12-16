@@ -34,6 +34,17 @@ class MIDAS(BaseModel):
         num_buckets (int): The number of buckets in each row (Default=2719, as in the paper).
         tick_size (int): The number of edges in each time tick (Default=1).
         random_state (int, np.random.RandomState or None): Seed or random number generator for the hash functions. None draws from NumPy's global random state, which `pysad.utils.fix_seed` seeds (Default=None).
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.models import MIDAS
+        >>> model = MIDAS(num_hash_fns=2, num_buckets=128, tick_size=2, random_state=0)
+        >>> for _ in range(5):
+        ...     _ = model.fit_partial(np.array([0.0, 1.0]))
+        ...     _ = model.fit_partial(np.array([1.0, 2.0]))
+        >>> _ = model.fit_partial(np.array([3.0, 4.0]))
+        >>> model.score_partial(np.array([3.0, 4.0])) > model.score_partial(np.array([0.0, 1.0]))
+        True
     """
 
     _input_kind: ClassVar[Literal["multivariate", "univariate", "timestamped", "edge"]] = "edge"

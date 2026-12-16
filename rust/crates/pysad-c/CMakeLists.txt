@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(pysad VERSION 0.2.0 LANGUAGES C CXX)
+project(pysad VERSION 0.2.1 LANGUAGES C CXX)
 
 option(PYSAD_ACCELERATE "Link macOS Accelerate BLAS on Apple platforms" OFF)
 set(PYSAD_PREBUILT_LIB "" CACHE FILEPATH "Optional path to a prebuilt pysad static archive")

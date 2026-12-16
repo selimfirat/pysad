@@ -159,9 +159,22 @@ jobs:
           ref: ${{ github.event.pull_request.merged && github.event.pull_request.merge_commit_sha || '' }}
           persist-credentials: false
       - name: Check Rust advisories and licenses (cargo-deny)
-        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
-        with:
-          manifest-path: rust/Cargo.toml
+        env:
+          CARGO_DENY_VERSION: 0.22.2
+          CARGO_DENY_SHA256: 9f831cfb5d03a5093c0810091a7bd3b5e4724a1288cbe5718d8ce8cef2590adf
+        run: |
+          set -euo pipefail
+          tmpdir=$(mktemp -d)
+          trap 'rm -rf "$tmpdir"' EXIT
+          archive="cargo-deny-${CARGO_DENY_VERSION}-x86_64-unknown-linux-musl.tar.gz"
+          curl -fsSL "https://github.com/EmbarkStudios/cargo-deny/releases/download/${CARGO_DENY_VERSION}/${archive}" -o "${tmpdir}/${archive}"
+          printf '%s  %s\n' "${CARGO_DENY_SHA256}" "${tmpdir}/${archive}" | sha256sum -c -
+          tar -xzf "${tmpdir}/${archive}" -C "${tmpdir}"
+          "${tmpdir}/cargo-deny-${CARGO_DENY_VERSION}-x86_64-unknown-linux-musl/cargo-deny" \
+            --log-level warn \
+            --manifest-path rust/Cargo.toml \
+            --all-features \
+            check
       - name: Audit Cargo.lock (RustSec)
         uses: rustsec/audit-check@69366f33c96575abad1ee0dba8212993eecbe998 # v2.0.0
         with:

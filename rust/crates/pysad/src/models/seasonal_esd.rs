@@ -138,6 +138,7 @@ fn betainc(a: f64, b: f64, x: f64) -> f64 {
 
 /// Acklam's minimax rational approximation to standard normal inverse CDF.
 #[inline]
+#[allow(clippy::excessive_precision)]
 fn norm_ppf(p: f64) -> f64 {
     const A: [f64; 6] = [
         -3.969_683_028_665_376e1,
@@ -241,7 +242,6 @@ pub(crate) fn student_t_ppf_upper_tail(q: f64, df: usize) -> f64 {
 
 #[derive(Debug, Clone, Default)]
 struct CycleGeom {
-    period: usize,
     num_cycles: usize,
     k: Vec<usize>,         // (period,)
     base4: Vec<f64>,       // (period * 4 * num_cycles)
@@ -283,16 +283,15 @@ fn build_cycle_geom(n: usize, period: usize) -> CycleGeom {
     let mut base4 = vec![0.0f64; total];
     let mut base_norm = vec![0.0f64; total];
 
-    for j in 0..period {
-        let kj = k[j] as f64;
+    for (j, &kj_u) in k.iter().enumerate() {
+        let kj = kj_u as f64;
         let xs = [0.0f64, 1.0, kj, kj + 1.0];
-        let half_rem = ((seasonal_length - k[j]) / 2) as f64;
-        for f in 0..4 {
-            let xsf = xs[f];
+        let half_rem = ((seasonal_length - kj_u) / 2) as f64;
+        for (f, &xsf) in xs.iter().enumerate() {
             let h = (xsf - 1.0).max(kj - xsf) + half_rem;
             let row_off = (j * 4 + f) * num_cycles;
             let mut sum_w = 0.0f64;
-            for c in 0..k[j] {
+            for c in 0..kj_u {
                 let j_pos = (c + 1) as f64;
                 let w = tricube_scalar((j_pos - xsf).abs(), h);
                 base4[row_off + c] = w;
@@ -312,7 +311,6 @@ fn build_cycle_geom(n: usize, period: usize) -> CycleGeom {
     }
 
     CycleGeom {
-        period,
         num_cycles,
         k,
         base4,
@@ -469,17 +467,17 @@ fn apply_smooth(
     }
 
     let mut seg = 0usize;
-    for pos in 0..n {
+    for (pos, dst) in out.iter_mut().enumerate() {
         while seg + 1 < m_fit && geom.fit[seg + 1] < pos {
             seg += 1;
         }
         let x0 = geom.fit[seg];
         if pos == x0 || seg + 1 >= m_fit {
-            out[pos] = ys_buf[seg];
+            *dst = ys_buf[seg];
         } else {
             let x1 = geom.fit[seg + 1];
             let frac = ((pos - x0) as f64) / ((x1 - x0) as f64);
-            out[pos] = ys_buf[seg] + frac * (ys_buf[seg + 1] - ys_buf[seg]);
+            *dst = ys_buf[seg] + frac * (ys_buf[seg + 1] - ys_buf[seg]);
         }
     }
 }
@@ -681,7 +679,7 @@ impl SeasonalEsdEngine {
                 for j in 0..period {
                     let kj = self.cycle_geom.k[j];
                     if !rw_active {
-                        for f in 0..4 {
+                        for (f, fit_slot) in fits.iter_mut().enumerate() {
                             let row_off = (j * 4 + f) * num_cycles;
                             let mut acc = 0.0f64;
                             for c in 0..kj {
@@ -689,10 +687,10 @@ impl SeasonalEsdEngine {
                                 acc += self.cycle_geom.base_norm[row_off + c]
                                     * (values[idx] - trend[idx]);
                             }
-                            fits[f] = acc;
+                            *fit_slot = acc;
                         }
                     } else {
-                        for f in 0..4 {
+                        for (f, fit_slot) in fits.iter_mut().enumerate() {
                             let row_off = (j * 4 + f) * num_cycles;
                             let mut numer = 0.0f64;
                             let mut total = 0.0f64;
@@ -702,7 +700,7 @@ impl SeasonalEsdEngine {
                                 numer += w * (values[idx] - trend[idx]);
                                 total += w;
                             }
-                            fits[f] = if total <= 0.0 {
+                            *fit_slot = if total <= 0.0 {
                                 f64::NAN
                             } else {
                                 numer / total
@@ -870,7 +868,7 @@ impl SeasonalEsdEngine {
         let mut target_stat: Option<f64> = None;
 
         for &crit in &self.critical_values {
-            if hi - lo + 1 <= 1 {
+            if hi <= lo {
                 return 0.0;
             }
             let (center, scale) = if self.use_median {

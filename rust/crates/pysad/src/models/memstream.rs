@@ -133,9 +133,7 @@ impl MemStreamEngine {
         let inv_n = 1.0 / (n as f64);
         let inv_var = if n > 1 { 1.0 / ((n - 1) as f64) } else { 1.0 };
 
-        for v in &mut self.mean {
-            *v = 0.0;
-        }
+        self.mean.fill(0.0);
         for row in self.data.chunks_exact(d).take(n) {
             for (m, &val) in self.mean.iter_mut().zip(row.iter()) {
                 *m += val;
@@ -146,15 +144,11 @@ impl MemStreamEngine {
         }
 
         if n <= 1 {
-            for s in &mut self.std_dev {
-                *s = 1.0;
-            }
+            self.std_dev.fill(1.0);
             return;
         }
 
-        for s in &mut self.std_dev {
-            *s = 0.0;
-        }
+        self.std_dev.fill(0.0);
         for row in self.data.chunks_exact(d).take(n) {
             for (j, (&val, &m)) in row.iter().zip(self.mean.iter()).enumerate() {
                 let diff = val - m;
@@ -318,12 +312,12 @@ impl MemStreamEngine {
             // delta = scale * (output - target) * (output > 0.0)
             grad_bd.fill(0.0);
             for i in 0..n {
-                for j in 0..d {
+                for (j, gbd) in grad_bd.iter_mut().enumerate() {
                     let idx = i * d + j;
                     let o = output[idx];
                     let dv = if o > 0.0 { scale * (o - target[idx]) } else { 0.0 };
                     delta[idx] = dv;
-                    grad_bd[j] += dv;
+                    *gbd += dv;
                 }
             }
 
@@ -346,7 +340,7 @@ impl MemStreamEngine {
             }
             grad_be.fill(0.0);
             for i in 0..n {
-                for j in 0..h {
+                for (j, gbe) in grad_be.iter_mut().enumerate() {
                     let idx = i * h + j;
                     let hv = if hidden[idx] > 0.0 {
                         hidden_delta[idx]
@@ -354,7 +348,7 @@ impl MemStreamEngine {
                         0.0
                     };
                     hidden_delta[idx] = hv;
-                    grad_be[j] += hv;
+                    *gbe += hv;
                 }
             }
 

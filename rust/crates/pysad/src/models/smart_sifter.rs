@@ -112,6 +112,14 @@ fn score_from_params(
     -logsumexp(log_joint_out)
 }
 
+struct InitGaussianParams {
+    weights: Vec<f64>,
+    means: Vec<f64>,
+    covariances: Vec<f64>,
+    chol: Vec<f64>,
+    log_norms: Vec<f64>,
+}
+
 impl SmartSifterEngine {
     pub fn new(
         num_components: usize,
@@ -154,7 +162,7 @@ impl SmartSifterEngine {
         k: usize,
         d: usize,
         rng: &mut Mt19937,
-    ) -> KernelResult<(Vec<f64>, Vec<f64>, Vec<f64>, Vec<f64>, Vec<f64>)> {
+    ) -> KernelResult<InitGaussianParams> {
         let weights = vec![1.0 / (k as f64); k];
         let means: Vec<f64> = (0..(k * d)).map(|_| rng.next_f64()).collect();
         let mut covariances = vec![0.0f64; k * d * d];
@@ -169,7 +177,13 @@ impl SmartSifterEngine {
             }
             log_norms[c] = cholesky_factorize_one(cov, d, &mut chol[c * dd..(c + 1) * dd])?;
         }
-        Ok((weights, means, covariances, chol, log_norms))
+        Ok(InitGaussianParams {
+            weights,
+            means,
+            covariances,
+            chol,
+            log_norms,
+        })
     }
 
     fn ensure_initialized(&mut self, d: usize) -> KernelResult<()> {
@@ -187,14 +201,13 @@ impl SmartSifterEngine {
                 "Input instance must have at least 1 feature.".into(),
             ));
         }
-        let (weights, means, covariances, chol, log_norms) =
-            Self::init_params(self.num_components, d, &mut self.rng)?;
+        let init = Self::init_params(self.num_components, d, &mut self.rng)?;
         self.num_features = d;
-        self.weights = weights;
-        self.means = means;
-        self.covariances = covariances;
-        self.chol = chol;
-        self.log_norms = log_norms;
+        self.weights = init.weights;
+        self.means = init.means;
+        self.covariances = init.covariances;
+        self.chol = init.chol;
+        self.log_norms = init.log_norms;
         self.initialized = true;
         Ok(())
     }
@@ -315,15 +328,15 @@ impl StreamingDetector for SmartSifterEngine {
             }
             // Match Python's init without mutating &self so score_partial remains side-effect free.
             let mut rng = self.rng.clone();
-            let (weights, means, _, chol, log_norms) = Self::init_params(k, d, &mut rng)?;
+            let init = Self::init_params(k, d, &mut rng)?;
             return Ok(score_from_params(
                 x,
                 k,
                 d,
-                &weights,
-                &means,
-                &chol,
-                &log_norms,
+                &init.weights,
+                &init.means,
+                &init.chol,
+                &init.log_norms,
                 &mut lj,
                 &mut z_buf,
             ));

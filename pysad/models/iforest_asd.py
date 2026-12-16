@@ -54,11 +54,13 @@ class _IsolationForest(IsolationForest):
         max_nodes = max(est.tree_.node_count for est in self.estimators_)
         self._max_depth = max(est.tree_.max_depth for est in self.estimators_)
 
-        feat = np.zeros((n_trees, max_nodes), dtype=np.intp)
-        left = np.zeros((n_trees, max_nodes), dtype=np.intp)
-        right = np.zeros((n_trees, max_nodes), dtype=np.intp)
-        thresh = np.zeros((n_trees, max_nodes), dtype=np.float64)
-        leaf_depth = np.zeros((n_trees, max_nodes), dtype=np.float64)
+        # Pad to the static 2*w-1 node upper bound so window refits keep fixed allocation sizes.
+        cap_nodes = max(2 * int(self.max_samples_) - 1, max_nodes)
+        feat = np.zeros((n_trees, cap_nodes), dtype=np.int32)
+        left = np.zeros((n_trees, cap_nodes), dtype=np.int32)
+        right = np.zeros((n_trees, cap_nodes), dtype=np.int32)
+        thresh = np.zeros((n_trees, cap_nodes), dtype=np.float64)
+        leaf_depth = np.zeros((n_trees, cap_nodes), dtype=np.float64)
 
         for i, (est, est_feats) in enumerate(
             zip(self.estimators_, self.estimators_features_, strict=True)
@@ -70,7 +72,7 @@ class _IsolationForest(IsolationForest):
             is_leaf = cl < 0
             f = tr.feature
             feat[i, :nc] = np.where(is_leaf, 0, est_feats[np.maximum(f, 0)])
-            idx = np.arange(nc, dtype=np.intp)
+            idx = np.arange(nc, dtype=np.int32)
             left[i, :nc] = np.where(is_leaf, idx, cl)
             right[i, :nc] = np.where(is_leaf, idx, cr)
             thresh[i, :nc] = tr.threshold

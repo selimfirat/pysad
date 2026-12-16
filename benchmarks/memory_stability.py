@@ -174,6 +174,7 @@ def main(argv: list[str] | None = None) -> int:
                 handle,
                 fieldnames=["detector", "points", "seconds", "peak_kb", "growth_kb"],
                 extrasaction="ignore",
+                lineterminator="\n",
             )
             writer.writeheader()
             writer.writerows(rows)

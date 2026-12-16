@@ -187,6 +187,8 @@ class Inqmad(BaseModel):
         self._input_shape = input_shape
         self.rng = check_random_state(random_state)
         mt_state = _kernels.mt_state_from_random_state(self.rng)
+        # For dim_x > 256 in auto mode, NumPy/SciPy BLAS (dsymv/dsyr/sgemm) outperforms the
+        # single-threaded Rust matrix kernel; "rust" and "verify" always use InqmadEngine.
         self._rust_engine = (
             _kernels.InqmadEngine(
                 input_shape=input_shape,
@@ -203,6 +205,7 @@ class Inqmad(BaseModel):
                 mt_gauss=mt_state[3],
             )
             if _kernels.should_use_rust(None, _kernels.InqmadEngine)
+            and (dim_x <= 256 or _kernels.get_backend() in ("rust", "verify"))
             else None
         )
         sampler = RBFSampler(gamma=self.gamma, n_components=dim_x, random_state=self.rng)

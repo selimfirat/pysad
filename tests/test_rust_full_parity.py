@@ -2071,3 +2071,11 @@ def test_wave_b_snapshot_roundtrip_and_corruption() -> None:
         bad[-1] ^= 0xFF
         with pytest.raises(ValueError):
             cls.from_bytes(bytes(bad))
+
+
+def test_inqmad_auto_backend_threshold() -> None:
+    with use_backend("auto"):
+        assert Inqmad(input_shape=3, dim_x=256)._rust_engine is not None
+        assert Inqmad(input_shape=3, dim_x=512)._rust_engine is None
+    with use_backend("rust"):
+        assert Inqmad(input_shape=3, dim_x=512)._rust_engine is not None

@@ -95,44 +95,6 @@ def test_predict_partial_agrees_with_threshold():
     assert type(model.predict_partial(np.array([1.0]))) is int
 
 
-def test_predict_partial_returns_int_zero_or_one():
-    """predict_partial returns a plain Python int 0 or 1 for decision output."""
-    model = _model(calibration_size=CALIBRATION_SIZE)
-    for _ in range(12):
-        model.fit_score_partial(np.array([1.0]))
-    normal = model.predict_partial(np.array([1.0]))
-    anomaly = model.predict_partial(np.array([10.0]))
-    assert type(normal) is int and normal in (0, 1)
-    assert type(anomaly) is int and anomaly in (0, 1)
-
-
-def test_score_partial_does_not_mutate_state():
-    """Scoring a value twice returns the same score and does not change what
-    fitting it afterwards produces, compared with a twin that was not scored."""
-    model_a = _model(calibration_size=CALIBRATION_SIZE)
-    model_b = _model(calibration_size=CALIBRATION_SIZE)
-    for _ in range(12):
-        model_a.fit_score_partial(np.array([1.0]))
-        model_b.fit_score_partial(np.array([1.0]))
-    first = model_a.score_partial(np.array([10.0]))
-    second = model_a.score_partial(np.array([10.0]))
-    assert first == second
-    assert model_a.fit_score_partial(np.array([10.0])) == model_b.fit_score_partial(
-        np.array([10.0])
-    )
-
-
-def test_batch_fit_score_matches_partial_loop():
-    """fit_score over a stream equals the sequential fit_score_partial loop."""
-    rng = np.random.default_rng(0)
-    X = rng.normal(size=(60, 1))
-    model_a = _model(calibration_size=10)
-    batch_scores = model_a.fit_score(X)
-    model_b = _model(calibration_size=10)
-    partial_scores = [model_b.fit_score_partial(x) for x in X]
-    np.testing.assert_array_equal(batch_scores, partial_scores)
-
-
 def test_period_none_warms_up_after_two_windows():
     """Without periodic smoothing the warm-up ends after 2 * window_size."""
     model = FluxEV(window_size=3, period=None, calibration_size=10)

@@ -54,3 +54,23 @@ def test_root_mcp_registry_metadata():
     servers = manifest["mcpServers"]
     assert servers["pysad"]["command"] == "pysad-mcp"
     assert servers["pysad"]["args"] == []
+
+
+@pytest.mark.parametrize(("argv", "expect_skills"), [([], False), (["--skills"], True)])
+def test_agent_main_prints_expected_path(monkeypatch, capsys, argv, expect_skills):
+    """The agent CLI entrypoint prints either the bundle root or skills directory."""
+    import runpy
+
+    import pysad.agent
+    from pysad.agent.__main__ import main
+
+    bundle_dir = Path(pysad.agent.__file__).resolve().parent
+    expected = bundle_dir / "skills" if expect_skills else bundle_dir
+
+    monkeypatch.setattr(sys, "argv", ["pysad.agent", *argv])
+    main()
+    assert capsys.readouterr().out.strip() == str(expected)
+
+    if not expect_skills:
+        runpy.run_module("pysad.agent", run_name="__main__")
+        assert capsys.readouterr().out.strip() == str(expected)

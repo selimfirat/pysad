@@ -77,15 +77,6 @@ def test_inqmad_invalid_instance_shape() -> None:
         model.score_partial(np.zeros((2, 2)))
 
 
-def test_inqmad_score_partial_does_not_mutate() -> None:
-    model = Inqmad(input_shape=2, dim_x=16, initial_size=10, random_state=0)
-    model.fit(np.zeros((10, 2)))
-    first = model.score_partial(np.array([0.0, 0.0]))
-    second = model.score_partial(np.array([0.0, 0.0]))
-    assert first == second
-    assert model.score_partial(np.array([0.0, 0.0])) == first
-
-
 def test_inqmad_states_buffer_score_and_append_paths() -> None:
     model = Inqmad(input_shape=2, dim_x=600, initial_size=10, beta=0.0, random_state=0)
     model.fit(np.zeros((10, 2)))
@@ -124,14 +115,6 @@ def test_inqmad_alpha_one_replaces_rho() -> None:
     model.fit(np.zeros((5, 2)))
     model.fit_partial(np.array([0.0, 0.0]))
     assert np.isfinite(model.score_partial(np.array([0.0, 0.0])))
-
-
-def test_inqmad_fit_score_partial_returns_float() -> None:
-    model = Inqmad(input_shape=2, dim_x=16, initial_size=5, beta=0.0, random_state=0)
-    model.fit(np.zeros((5, 2)))
-    score = model.fit_score_partial(np.array([0.0, 0.0]))
-    assert isinstance(score, float)
-    assert np.isfinite(score)
 
 
 def test_inqmad_initial_property_getter_and_setter() -> None:

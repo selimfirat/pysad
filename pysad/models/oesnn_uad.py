@@ -57,6 +57,15 @@ class OeSNNUAD(BaseModel):
 
     Raises:
         ValueError: If ``mod`` is not in (0, 1), ``c`` is not in (0, 1], ``xi`` is not in [0, 1], or an int parameter is below its minimum.
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.models import OeSNNUAD
+        >>> rng = np.random.default_rng(0)
+        >>> model = OeSNNUAD(window_size=20, num_input_neurons=5, num_output_neurons=10, random_state=0)
+        >>> _ = model.fit_score(rng.normal(0.0, 0.2, size=(25, 1)))
+        >>> model.score_partial(np.array([10.0])) > model.score_partial(np.array([0.0]))
+        True
     """
 
     _has_decision_rule: ClassVar[bool] = True

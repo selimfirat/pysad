@@ -29,6 +29,15 @@ class DAMP(BaseModel):
         window_length (int): The subsequence length ``m``. Must be at least 2.
         history_size (int): The number of values before the newest subsequence that the backward search can read, the lag X of X-Lag-Amnesic DAMP. Must be at least ``window_length - 1`` (Default=10000).
         probationary_period (int): The number of first values that get the score 0, the split point of the paper. Must be at least ``2 * window_length - 2``, the number of values before the first subsequence with an earlier neighbor (Default=None, which uses ``4 * window_length``, the shortest training data that the reference code recommends).
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.models import DAMP
+        >>> pattern = np.tile([0.0, 1.0, 0.0, -1.0], 10).reshape(-1, 1)
+        >>> model = DAMP(window_length=6, history_size=40, probationary_period=24)
+        >>> _ = model.fit_score(pattern)
+        >>> model.score_partial(np.array([5.0])) > model.score_partial(np.array([0.0]))
+        True
     """
 
     def __init__(

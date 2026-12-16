@@ -47,6 +47,15 @@ class PEWMA(BaseModel):
 
     Raises:
         ValueError: If ``alpha`` or ``beta`` is not in [0, 1], or ``training_period`` is less than 1.
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.models import PEWMA
+        >>> rng = np.random.default_rng(0)
+        >>> model = PEWMA(alpha=0.95, training_period=10)
+        >>> _ = model.fit_score(rng.normal(0.0, 0.2, size=(20, 1)))
+        >>> model.score_partial(np.array([5.0])) > model.score_partial(np.array([0.0]))
+        True
     """
 
     __bibtex__: ClassVar[str | None] = """

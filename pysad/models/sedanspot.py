@@ -51,6 +51,14 @@ class SedanSpot(BaseModel):
         random_state (int, np.random.RandomState or None): Seed or random number generator for
             reservoir sampling. None draws from NumPy's global random state, which
             `pysad.utils.fix_seed` seeds (Default=None).
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.models import SedanSpot
+        >>> model = SedanSpot(sample_size=20, random_state=0)
+        >>> _ = model.fit_score(np.tile([[0.0, 1.0], [1.0, 2.0], [2.0, 0.0]], (4, 1)))
+        >>> model.score_partial(np.array([10.0, 11.0])) > model.score_partial(np.array([0.0, 1.0]))
+        True
     """
 
     __bibtex__ = r"""

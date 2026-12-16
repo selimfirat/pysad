@@ -27,6 +27,15 @@ class MatrixProfile(BaseModel):
     Args:
         window_length (int): The subsequence length ``m``. Must be at least 2.
         history_size (int): The number of most recent values that the model keeps. Must be at least ``window_length + ceil(window_length / 2)`` (Default=1000).
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.models import MatrixProfile
+        >>> pattern = np.tile([0.0, 1.0, 0.0, -1.0], 6).reshape(-1, 1)
+        >>> model = MatrixProfile(window_length=4, history_size=24)
+        >>> _ = model.fit_score(pattern)
+        >>> model.score_partial(np.array([5.0])) > model.score_partial(np.array([0.0]))
+        True
     """
 
     def __init__(self, window_length: int, history_size: int = 1000) -> None:

@@ -52,6 +52,14 @@ class FRAHST(BaseModel):
         energy_low (float): Lower captured-energy fraction that triggers rank growth (Default=0.96).
         energy_high (float): Upper captured-energy fraction that triggers rank reduction (Default=0.98).
         random_state (int, np.random.RandomState or None): Seed or generator for the initial basis. None uses NumPy's global generator (Default=None).
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.models import FRAHST
+        >>> model = FRAHST(random_state=0)
+        >>> _ = model.fit_score(np.tile([1.0, 0.0, 0.0], (10, 1)))
+        >>> model.score_partial(np.array([0.0, 5.0, 0.0])) >= model.score_partial(np.array([1.0, 0.0, 0.0]))
+        True
     """
 
     _output_kind: ClassVar[Literal["score", "probability", "decision"]] = "decision"

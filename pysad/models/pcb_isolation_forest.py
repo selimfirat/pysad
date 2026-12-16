@@ -76,6 +76,15 @@ class PCBIsolationForest(BaseModel):
     Attributes:
         performance_counters_ (np.int64 array of shape (num_trees,)): Tree
             agreement counts since initialization or the latest drift.
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.models import PCBIsolationForest
+        >>> rng = np.random.default_rng(0)
+        >>> model = PCBIsolationForest(num_trees=20, window_size=24, stat_size=6, random_state=0)
+        >>> _ = model.fit_score(rng.normal(0.0, 0.2, size=(30, 3)))
+        >>> model.score_partial(np.array([10.0, 10.0, 10.0])) > model.score_partial(np.zeros(3))
+        True
     """
 
     def __init__(

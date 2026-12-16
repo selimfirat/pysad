@@ -61,6 +61,15 @@ class HoltWinters(BaseModel):
 
     Raises:
         ValueError: If ``alpha``, ``beta`` or ``gamma`` is not in ``(0, 1)``, ``delta`` is not greater than 0, ``period``, ``window_size`` or ``threshold`` is less than 1, or ``threshold`` is greater than ``window_size``.
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.models import HoltWinters
+        >>> series = np.tile(np.sin(np.linspace(0, 2 * np.pi, 8, endpoint=False)), 4).reshape(-1, 1)
+        >>> model = HoltWinters(period=8, window_size=2, threshold=1)
+        >>> _ = model.fit_score(series)
+        >>> model.score_partial(np.array([10.0])) > model.score_partial(np.array([0.0]))
+        True
     """
 
     _has_decision_rule: ClassVar[bool] = True

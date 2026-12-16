@@ -67,6 +67,15 @@ class IncrementalLOF(BaseModel):
         num_neighbors (int): The number of nearest neighbors, k in the paper (Default=10).
         window_size (int): The number of most recent instances that the model keeps. Must be at
             least `num_neighbors + 2` (Default=1000).
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.models import IncrementalLOF
+        >>> rng = np.random.default_rng(0)
+        >>> model = IncrementalLOF(num_neighbors=4, window_size=20)
+        >>> _ = model.fit_score(rng.normal(0.0, 0.2, size=(20, 3)))
+        >>> model.score_partial(np.array([10.0, 10.0, 10.0])) > model.score_partial(np.zeros(3))
+        True
     """
 
     _rust_validates_1d_f64: ClassVar[bool] = True

@@ -59,6 +59,8 @@ pub enum ModelTag {
     ApproxStorm = 49,
     D3 = 50,
     OnlineKMeans = 51,
+    StreamingRhf = 52,
+    RsForest = 53,
     FusedPipeline = 100,
 }
 

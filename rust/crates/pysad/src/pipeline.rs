@@ -37,12 +37,14 @@ use crate::models::online_kmeans::OnlineKMeansEngine;
 use crate::models::online_ocsvm::OnlineOcsvmEngine;
 use crate::models::pewma::PewmaEngine;
 use crate::models::rrcf::RrcfEngine;
+use crate::models::rs_forest::RsForestEngine;
 use crate::models::rs_hash::RsHashEngine;
 use crate::models::sad::SadEngine;
 use crate::models::sand::SandEngine;
 use crate::models::sdostream::SdoStreamEngine;
 use crate::models::stare::StareEngine;
 use crate::models::stream_km_plusplus::StreamKmPlusPlusEngine;
+use crate::models::streaming_rhf::StreamingRhfEngine;
 use crate::models::teda::TedaEngine;
 use crate::models::thresh_leap::ThreshLeapEngine;
 use crate::models::xstream::XStreamEngine;
@@ -65,10 +67,10 @@ use crate::models::{
     mcod::PyMcodEngine, midas::PyMidasEngine, milof::PyMilofEngine, mstream::PyMStreamEngine,
     nets::PyNetsEngine, online_isolation_forest::PyOnlineIsolationForestEngine,
     online_kmeans::PyOnlineKMeansEngine, online_ocsvm::PyOnlineOcsvmEngine, pewma::PyPewmaEngine,
-    rrcf::PyRrcfEngine, rs_hash::PyRsHashEngine, sad::PySadEngine, sand::PySandEngine,
-    sdostream::PySdoStreamEngine, stare::PyStareEngine,
-    stream_km_plusplus::PyStreamKmPlusPlusEngine, teda::PyTedaEngine,
-    thresh_leap::PyThreshLeapEngine, xstream::PyXStreamEngine,
+    rrcf::PyRrcfEngine, rs_forest::PyRsForestEngine, rs_hash::PyRsHashEngine, sad::PySadEngine,
+    sand::PySandEngine, sdostream::PySdoStreamEngine, stare::PyStareEngine,
+    stream_km_plusplus::PyStreamKmPlusPlusEngine, streaming_rhf::PyStreamingRhfEngine,
+    teda::PyTedaEngine, thresh_leap::PyThreshLeapEngine, xstream::PyXStreamEngine,
 };
 #[cfg(feature = "python")]
 use crate::transforms::{
@@ -197,6 +199,8 @@ pub enum DetectorSlot {
     ApproxStorm(ApproxStormEngine),
     D3(D3Engine),
     OnlineKMeans(OnlineKMeansEngine),
+    StreamingRhf(StreamingRhfEngine),
+    RsForest(RsForestEngine),
 }
 
 macro_rules! dispatch_detector {
@@ -240,6 +244,8 @@ macro_rules! dispatch_detector {
             DetectorSlot::ApproxStorm($e) => $body,
             DetectorSlot::D3($e) => $body,
             DetectorSlot::OnlineKMeans($e) => $body,
+            DetectorSlot::StreamingRhf($e) => $body,
+            DetectorSlot::RsForest($e) => $body,
         }
     };
 }
@@ -414,6 +420,8 @@ fn take_detector(obj: &Bound<'_, PyAny>) -> PyResult<DetectorSlot> {
     try_take!(PyApproxStormEngine, ApproxStorm);
     try_take!(PyD3Engine, D3);
     try_take!(PyOnlineKMeansEngine, OnlineKMeans);
+    try_take!(PyStreamingRhfEngine, StreamingRhf);
+    try_take!(PyRsForestEngine, RsForest);
     Err(KernelError::InvalidArgument("Unsupported detector engine".into()).into())
 }
 
@@ -463,6 +471,8 @@ fn put_detector(obj: &Bound<'_, PyAny>, slot: DetectorSlot) -> PyResult<()> {
         DetectorSlot::ApproxStorm(e) => try_put!(PyApproxStormEngine, e),
         DetectorSlot::D3(e) => try_put!(PyD3Engine, e),
         DetectorSlot::OnlineKMeans(e) => try_put!(PyOnlineKMeansEngine, e),
+        DetectorSlot::StreamingRhf(e) => try_put!(PyStreamingRhfEngine, e),
+        DetectorSlot::RsForest(e) => try_put!(PyRsForestEngine, e),
     }
     Ok(())
 }

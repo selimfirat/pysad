@@ -1,11 +1,12 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, ClassVar
 
 import numpy as np
 from numpy.typing import NDArray
 from sklearn.utils import check_random_state
 
+from pysad import _kernels
 from pysad.core.base_model import BaseModel
 from pysad.utils.validation import _int_at_least
 
@@ -43,6 +44,8 @@ class RSForest(BaseModel):
         random_state (int, np.random.RandomState or None): Seed or random number generator for the split features and points. None draws from NumPy's global random state, which `pysad.utils.fix_seed` seeds (Default=None).
     """
 
+    _rust_validates_1d_f64: ClassVar[bool] = True
+
     def __init__(
         self,
         window_size: int = 512,
@@ -68,6 +71,49 @@ class RSForest(BaseModel):
         self.initial_window_: NDArray[Any] | None = None
         self.num_initial_ = 0
         self.num_recorded_ = 0
+        self._rust_engine = (
+            _kernels.RsForestEngine(
+                window_size=self.window_size,
+                num_trees=self.num_trees,
+                max_depth=self.max_depth,
+                node_size_limit=self.node_size_limit,
+                seed=0,
+            )
+            if _kernels.should_use_rust(None, _kernels.RsForestEngine)
+            else None
+        )
+        self._rng_synced = False
+        if self._rust_engine is not None and random_state is not None:
+            self._rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(random_state))
+            self._rng_synced = True
+
+    def _sync_light(self) -> None:
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            self.num_initial_ = int(self._rust_engine.num_initial)
+            self.num_recorded_ = int(self._rust_engine.num_recorded)
+
+    def _sync_from_rust(self) -> None:
+        if self._rust_engine is not None:
+            self.num_initial_ = int(self._rust_engine.num_initial)
+            self.num_recorded_ = int(self._rust_engine.num_recorded)
+            if self._rust_engine.built:
+                num_splits = 2**self.max_depth - 1
+                num_nodes = 2 * num_splits + 1
+                self.split_features_ = np.asarray(
+                    self._rust_engine.split_features, dtype=np.intp
+                ).reshape(self.num_trees, num_splits)
+                self.split_points_ = np.asarray(
+                    self._rust_engine.split_points, dtype=np.float64
+                ).reshape(self.num_trees, num_splits)
+                self.node_weights_ = np.asarray(
+                    self._rust_engine.node_weights, dtype=np.float64
+                ).reshape(self.num_trees, num_nodes)
+                self.reference_profile_ = np.asarray(
+                    self._rust_engine.reference_profile, dtype=np.int64
+                ).reshape(self.num_trees, num_nodes)
+                self.latest_profile_ = np.asarray(
+                    self._rust_engine.latest_profile, dtype=np.int64
+                ).reshape(self.num_trees, num_nodes)
 
     def _build(self, X: NDArray[Any]) -> None:
         """Builds the trees from the first window `X` of shape (window_size, num_features) and fills the reference profile with it."""
@@ -177,6 +223,19 @@ class RSForest(BaseModel):
         Returns:
             object: The model itself.
         """
+        if self._rust_engine is not None:
+            _kernels.sync_rust_rng(self, self._rust_engine)
+            arr = _kernels.as_1d_f64(X)
+            y_arg = None if y is None else int(y)
+            self._rust_engine.fit_partial(arr, y_arg)
+            if _kernels._verify_active:
+                self._fit_partial_py(arr, y)
+            else:
+                self._sync_light()
+            return self
+        return self._fit_partial_py(X, y)
+
+    def _fit_partial_py(self, X: NDArray[Any], y: int | None = None) -> RSForest:
         x = np.asarray(X, dtype=np.float64)
         if self.num_initial_ < self.window_size:
             self._fit_initial(x, y)
@@ -194,6 +253,16 @@ class RSForest(BaseModel):
         Returns:
             float: The negative density of the instance, so higher scores are more anomalous. It is 0.0 until the first window is full.
         """
+        if self._rust_engine is not None:
+            arr = _kernels.as_1d_f64(X)
+            s_rs = float(self._rust_engine.score_partial(arr))
+            if _kernels._verify_active:
+                s_py = self._score_partial_py(arr)
+                assert abs(s_rs - s_py) <= 1e-9, f"RSForest score mismatch: rust={s_rs} py={s_py}"
+            return s_rs
+        return self._score_partial_py(X)
+
+    def _score_partial_py(self, X: NDArray[Any]) -> float:
         if self.num_initial_ < self.window_size:
             return 0.0
 
@@ -209,13 +278,76 @@ class RSForest(BaseModel):
         Returns:
             float: The negative density of the instance. It is 0.0 until the first window is full.
         """
+        if self._rust_engine is not None and not _kernels._verify_active:
+            _kernels.sync_rust_rng(self, self._rust_engine)
+            y_arg = None if y is None else int(y)
+            s_rs = float(self._rust_engine.fit_score_partial(_kernels.as_1d_f64(X), y_arg))
+            self._sync_light()
+            return s_rs
         x = np.asarray(X, dtype=np.float64)
         if self.num_initial_ < self.window_size:
-            self._fit_initial(x, y)
-            return 0.0
-
-        path = self._path(x)
-        score = self._score_path(path)
-        self._fit_path(path, y)
-
+            self._fit_partial_py(x, y)
+            score = 0.0
+        else:
+            path = self._path(x)
+            score = self._score_path(path)
+            self._fit_path(path, y)
+        if self._rust_engine is not None and _kernels._verify_active:
+            _kernels.sync_rust_rng(self, self._rust_engine)
+            y_arg = None if y is None else int(y)
+            s_rs = float(self._rust_engine.fit_score_partial(_kernels.as_1d_f64(X), y_arg))
+            assert abs(s_rs - score) <= 1e-9, f"RSForest fit_score mismatch: rust={s_rs} py={score}"
         return score
+
+    @staticmethod
+    def _coerce_batch_y(y: NDArray[Any] | None) -> tuple[bool, NDArray[np.int64] | None]:
+        if y is None:
+            return True, None
+        y_arr = np.asarray(y)
+        if y_arr.ndim == 1 and (y_arr.dtype.kind in "iub"):
+            return True, np.ascontiguousarray(y_arr, dtype=np.int64)
+        return False, None
+
+    def fit(self, X: NDArray[Any], y: NDArray[Any] | None = None) -> RSForest:
+        """Fits the model to all instances in ``X`` in order."""
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y)) is not None
+        ):
+            ok_y, y_arr = self._coerce_batch_y(y)
+            if ok_y:
+                _kernels.sync_rust_rng(self, self._rust_engine)
+                self._rust_engine.fit_batch(np.asarray(arr, dtype=np.float64), y_arr)
+                self._sync_light()
+                return self
+        super().fit(X, y)
+        return self
+
+    def score(self, X: NDArray[Any]) -> NDArray[Any]:
+        """Scores all instances in ``X`` without recording them."""
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X)) is not None
+        ):
+            return np.asarray(
+                self._rust_engine.score_batch(np.asarray(arr, dtype=np.float64)),
+                dtype=np.float64,
+            )
+        return super().score(X)
+
+    def fit_score(self, X: NDArray[Any], y: NDArray[Any] | None = None) -> NDArray[Any]:
+        """Scores and fits all instances in ``X`` in prequential order."""
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y)) is not None
+        ):
+            ok_y, y_arr = self._coerce_batch_y(y)
+            if ok_y:
+                _kernels.sync_rust_rng(self, self._rust_engine)
+                out = np.asarray(
+                    self._rust_engine.fit_score_batch(np.asarray(arr, dtype=np.float64), y_arr),
+                    dtype=np.float64,
+                )
+                self._sync_light()
+                return out
+        return super().fit_score(X, y)

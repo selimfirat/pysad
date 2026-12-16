@@ -13,9 +13,10 @@ use pysad::models::{
     loop_detector::LoopEngine, mad::MadEngine, mcod::McodEngine, midas::MidasEngine,
     milof::MilofEngine, mstream::MStreamEngine, nets::NetsEngine,
     online_isolation_forest::OnlineIsolationForestEngine, online_kmeans::OnlineKMeansEngine,
-    online_ocsvm::OnlineOcsvmEngine, pewma::PewmaEngine, rrcf::RrcfEngine, rs_hash::RsHashEngine,
-    sad::SadEngine, sand::SandEngine, sdostream::SdoStreamEngine, stare::StareEngine,
-    stream_km_plusplus::StreamKmPlusPlusEngine, teda::TedaEngine, thresh_leap::ThreshLeapEngine,
+    online_ocsvm::OnlineOcsvmEngine, pewma::PewmaEngine, rrcf::RrcfEngine,
+    rs_forest::RsForestEngine, rs_hash::RsHashEngine, sad::SadEngine, sand::SandEngine,
+    sdostream::SdoStreamEngine, stare::StareEngine, stream_km_plusplus::StreamKmPlusPlusEngine,
+    streaming_rhf::StreamingRhfEngine, teda::TedaEngine, thresh_leap::ThreshLeapEngine,
     xstream::XStreamEngine, StreamingDetector,
 };
 use pysad::statistics::{
@@ -872,6 +873,41 @@ impl OnlineKMeans {
     }
 }
 
+wasm_detector!(StreamingRhf, StreamingRhfEngine);
+#[wasm_bindgen]
+impl StreamingRhf {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        window_size: usize,
+        num_trees: usize,
+        height: usize,
+        seed: u32,
+    ) -> Result<StreamingRhf, JsError> {
+        Ok(Self {
+            inner: StreamingRhfEngine::new(window_size, num_trees, height, seed)
+                .map_err(to_js_err)?,
+        })
+    }
+}
+
+wasm_detector!(RsForest, RsForestEngine);
+#[wasm_bindgen]
+impl RsForest {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        window_size: usize,
+        num_trees: usize,
+        max_depth: usize,
+        node_size_limit: usize,
+        seed: u32,
+    ) -> Result<RsForest, JsError> {
+        Ok(Self {
+            inner: RsForestEngine::new(window_size, num_trees, max_depth, node_size_limit, seed)
+                .map_err(to_js_err)?,
+        })
+    }
+}
+
 // =========================================================================
 // 4 Concept Drift Detectors
 // =========================================================================
@@ -1698,6 +1734,16 @@ mod tests {
             OnlineKMeansEngine::new(2, 8, 42).unwrap(),
             OnlineKMeansEngine::to_bytes,
             OnlineKMeansEngine::from_bytes,
+        );
+        check_engine(
+            StreamingRhfEngine::new(8, 4, 3, 42).unwrap(),
+            StreamingRhfEngine::to_bytes,
+            StreamingRhfEngine::from_bytes,
+        );
+        check_engine(
+            RsForestEngine::new(8, 4, 3, 2, 42).unwrap(),
+            RsForestEngine::to_bytes,
+            RsForestEngine::from_bytes,
         );
     }
 }

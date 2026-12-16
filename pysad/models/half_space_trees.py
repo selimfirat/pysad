@@ -262,7 +262,10 @@ class HalfSpaceTrees(BaseModel):
         rust_path = _kernels.half_space_trees_path
         if (
             rust_path is not None
-            and _kernels.get_backend() != "python"
+            and (
+                _kernels.get_backend() != "python"
+                or rust_path is not _kernels._ORIG_HALF_SPACE_TREES_PATH
+            )
             and self.num_dimensions <= 65536
         ):
             x = np.asarray(X, dtype=np.float64)

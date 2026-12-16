@@ -748,20 +748,23 @@ mod tests {
 
     #[test]
     fn streaming_rhf_warmup_reset_and_snapshot() {
-        let mut eng = StreamingRhfEngine::new(10, 8, 4, 42).unwrap();
+        let mut eng = StreamingRhfEngine::new(20, 8, 3, 42).unwrap();
         assert_eq!(eng.score_partial(&[0.0, 0.0, 0.0]).unwrap(), 0.0);
 
-        for i in 0..35 {
-            let v = (i as f64) * 0.05;
-            let s = eng
-                .fit_score_partial(&[v, (i as f64).sin(), (i as f64).cos()])
-                .unwrap();
+        for i in 0..45 {
+            let f = i as f64;
+            let s = if i % 2 == 0 {
+                eng.fit_score_partial(&[0.0, 0.0, 0.0]).unwrap()
+            } else {
+                eng.fit_score_partial(&[0.1 * f.sin(), 0.1 * f.cos(), 0.05 * (2.0 * f).sin()])
+                    .unwrap()
+            };
             assert!(s.is_finite());
         }
         assert!(eng.forest_built);
-        let s_norm = eng.score_partial(&[0.5, 0.0, 1.0]).unwrap();
+        let s_norm = eng.score_partial(&[0.0, 0.0, 0.0]).unwrap();
         let s_anom = eng.score_partial(&[100.0, -50.0, 80.0]).unwrap();
-        assert!(s_anom >= s_norm);
+        assert!(s_anom > s_norm);
 
         let snap = eng.to_bytes();
         let restored = StreamingRhfEngine::from_bytes(&snap).unwrap();

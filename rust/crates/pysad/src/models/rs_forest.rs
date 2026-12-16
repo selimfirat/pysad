@@ -635,14 +635,15 @@ mod tests {
         assert_eq!(eng.score_partial(&[0.0, 0.0]).unwrap(), 0.0);
 
         for i in 0..20 {
-            let v = (i as f64) * 0.1;
-            let s = eng.fit_score_partial(&[v, v * 0.5]).unwrap();
+            let a = ((i % 5) as f64 - 2.0) * 0.05;
+            let b = ((i % 4) as f64 - 1.5) * 0.05;
+            let s = eng.fit_score_partial(&[a, b]).unwrap();
             assert!(s.is_finite());
         }
         assert!(eng.built);
-        let s_in = eng.score_partial(&[0.4, 0.2]).unwrap();
+        let s_in = eng.score_partial(&[0.0, 0.0]).unwrap();
         let s_out = eng.score_partial(&[50.0, -50.0]).unwrap();
-        assert!(s_out >= s_in);
+        assert!(s_out > s_in);
 
         let snap = eng.to_bytes();
         let restored = RsForestEngine::from_bytes(&snap).unwrap();

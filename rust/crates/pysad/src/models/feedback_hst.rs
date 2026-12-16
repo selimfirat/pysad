@@ -1049,16 +1049,19 @@ impl PyFeedbackHstEngine {
         mt_has_gauss: i32,
         mt_gauss: f64,
     ) -> PyResult<Self> {
-        let (Some(fmin), Some(fmax)) = (feature_mins, feature_maxes) else {
-            if feature_mins.is_none() && feature_maxes.is_none() {
+        let (fmin, fmax) = match (feature_mins, feature_maxes) {
+            (Some(a), Some(b)) => (a, b),
+            (None, None) => {
                 return Ok(Self {
                     inner: FeedbackHstEngine::default(),
                 });
             }
-            return Err(KernelError::InvalidArgument(
-                "feature_mins and feature_maxes must both be provided".into(),
-            )
-            .into());
+            _ => {
+                return Err(KernelError::InvalidArgument(
+                    "feature_mins and feature_maxes must both be provided".into(),
+                )
+                .into());
+            }
         };
         let splits = match (split_atts, split_values) {
             (Some(sa), Some(sv)) => Some((

@@ -900,6 +900,20 @@ class RobustRandomCutForest(BaseModel):
 
         return score, shap_values
 
+    def explain_partial(self, X: NDArray[np.float64]) -> NDArray[np.float64]:
+        """Returns per-feature SHAP values for the anomaly score of the next instance.
+
+        Args:
+            X (np.float64 array of shape (num_features,)): The instance to explain.
+
+        Returns:
+            np.float64 array of shape (shingle_size * num_features,): Per-feature SHAP values.
+
+        Raises:
+            ValueError: If `X` holds NaN.
+        """
+        return self.score_explain_partial(X)[1]
+
     def fit_score_partial(self, X: NDArray[np.float64], y: int | None = None) -> float:
         if self._rust_engine is not None and not _kernels._verify_active:
             if not self._rng_synced:

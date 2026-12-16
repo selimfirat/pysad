@@ -10,8 +10,13 @@ from pysad.models import (
     TEDA,
     DriftAdaptiveDetector,
     FluxEV,
+    HoltWinters,
+    IForestASD,
+    MemStream,
     OeSNNUAD,
     RelativeEntropy,
+    SeasonalESD,
+    SeasonalHybridESD,
     StreamPipeline,
 )
 from pysad.transform.postprocessing import (
@@ -289,3 +294,58 @@ def test_relative_entropy_predict_decision_and_no_state_mutation():
     assert pred_frozen == int(score_before > 0.0)
     assert m_pred.score_partial(probe) == score_before
     assert m_pred.fit_score_partial(probe) == m_score.fit_score_partial(probe)
+
+
+def test_newly_enabled_paper_decision_rules():
+    rng = np.random.default_rng(19)
+
+    # HoltWinters: failure when violations in window >= threshold (score > 0.0).
+    t = np.arange(30)
+    X_hw = np.sin(2.0 * np.pi * t / 4.0).reshape(-1, 1)
+    X_hw[24:] += 10.0
+    hw_s = HoltWinters(period=4, window_size=3, threshold=2)
+    hw_p = HoltWinters(period=4, window_size=3, threshold=2)
+    assert hw_s.output_kind == "score"
+    np.testing.assert_array_equal(
+        hw_p.fit_predict(X_hw), (hw_s.fit_score(X_hw) > 0.0).astype(np.int64)
+    )
+    assert type(hw_p.predict_partial(X_hw[25])) is int
+    assert hw_p.predict_partial(X_hw[25]) == int(hw_s.score_partial(X_hw[25]) > 0.0)
+
+    # SeasonalESD and SeasonalHybridESD: positive ESD statistic flags an anomaly.
+    X_sesd = np.sin(2.0 * np.pi * np.arange(24) / 4.0).reshape(-1, 1) + 0.05 * rng.normal(
+        size=(24, 1)
+    )
+    X_sesd[20] += 8.0
+    for cls in (SeasonalESD, SeasonalHybridESD):
+        m_s = cls(period=4, window_size=13, max_anomalies=0.2)
+        m_p = cls(period=4, window_size=13, max_anomalies=0.2)
+        assert m_s.output_kind == "score"
+        assert m_p.predict_partial(X_sesd[0]) == 0
+        np.testing.assert_array_equal(
+            m_p.fit_predict(X_sesd), (m_s.fit_score(X_sesd) > 0.0).astype(np.int64)
+        )
+
+    # MemStream: Algorithm 1 threshold beta after initial window_size instances.
+    X_mem = rng.normal(0.0, 0.2, size=(30, 3))
+    X_mem[25:] += 6.0
+    mem_s = MemStream(window_size=10, beta=0.5, num_epochs=50, random_state=0)
+    mem_p = MemStream(window_size=10, beta=0.5, num_epochs=50, random_state=0)
+    assert mem_s.output_kind == "score"
+    s_mem = mem_s.fit_score(X_mem)
+    p_mem = mem_p.fit_predict(X_mem)
+    expected_mem = np.where(np.arange(len(X_mem)) < 10, 0, (s_mem >= 0.5).astype(np.int64))
+    np.testing.assert_array_equal(p_mem, expected_mem)
+
+    # IForestASD: positive decision_function (> 0.0) flags anomalies after initial window.
+    if_s = IForestASD(window_size=12, random_state=0)
+    if_p = IForestASD(window_size=12, random_state=0)
+    assert if_s.output_kind == "score"
+    assert if_p.predict_partial(X_mem[0]) == 0
+    np.testing.assert_array_equal(
+        if_p.fit_predict(X_mem), (if_s.fit_score(X_mem) > 0.0).astype(np.int64)
+    )
+    probe = X_mem[-1]
+    before = if_p.score_partial(probe)
+    assert if_p.predict_partial(probe) == int(before > 0.0)
+    assert if_p.score_partial(probe) == pytest.approx(before)

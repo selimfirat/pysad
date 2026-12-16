@@ -10,7 +10,7 @@ from numpy.typing import NDArray
 
 from pysad import _kernels
 from pysad.core._arrow import maybe_arrow_to_numpy
-from pysad.core.base_model import BaseModel
+from pysad.core.base_model import BaseModel, _has_nan
 from pysad.models.stream_pipeline import _FUSABLE_DET_ENGINES
 from pysad.statistics import PageHinkleyMeter
 
@@ -210,3 +210,52 @@ class DriftAdaptiveDetector(BaseModel):
         decision = self.model_._decide_from_score(score)
         self._update_after_score(score, X, y)
         return decision
+
+    def score_explain_partial(self, X: NDArray[Any]) -> tuple[float, NDArray[np.float64]]:
+        """Returns the score and feature attributions from ``model_`` without learning.
+
+        Args:
+            X (np.float64 array of shape (num_features,)): The instance to score and explain.
+
+        Returns:
+            tuple: ``(score, attributions)`` from ``self.model_``.
+
+        Raises:
+            TypeError: If ``self.model_`` does not support ``explain_partial`` or
+                ``score_explain_partial``.
+            ValueError: If ``X`` holds NaN.
+        """
+        if _has_nan(X):
+            raise ValueError(f"{type(self).__name__} does not accept NaN values.")
+        score_explain_fn = getattr(self.model_, "score_explain_partial", None)
+        if score_explain_fn is not None:
+            score, attr = score_explain_fn(X)
+            return float(score), np.asarray(attr, dtype=np.float64)
+        explain_fn = getattr(self.model_, "explain_partial", None)
+        if explain_fn is not None:
+            return float(self.model_.score_partial(X)), np.asarray(explain_fn(X), dtype=np.float64)
+        raise TypeError(f"{type(self.model_).__name__} does not support explain_partial.")
+
+    def explain_partial(self, X: NDArray[Any]) -> NDArray[np.float64]:
+        """Returns per-feature attributions from ``model_`` without learning.
+
+        Args:
+            X (np.float64 array of shape (num_features,)): The instance to explain.
+
+        Returns:
+            np.float64 array: Feature attributions from ``self.model_``.
+
+        Raises:
+            TypeError: If ``self.model_`` does not support ``explain_partial`` or
+                ``score_explain_partial``.
+            ValueError: If ``X`` holds NaN.
+        """
+        if _has_nan(X):
+            raise ValueError(f"{type(self).__name__} does not accept NaN values.")
+        explain_fn = getattr(self.model_, "explain_partial", None)
+        if explain_fn is not None:
+            return np.asarray(explain_fn(X), dtype=np.float64)
+        score_explain_fn = getattr(self.model_, "score_explain_partial", None)
+        if score_explain_fn is not None:
+            return np.asarray(score_explain_fn(X)[1], dtype=np.float64)
+        raise TypeError(f"{type(self.model_).__name__} does not support explain_partial.")

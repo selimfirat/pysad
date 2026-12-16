@@ -8,7 +8,7 @@ from numpy.typing import NDArray
 
 from pysad import _kernels
 from pysad.core._arrow import maybe_arrow_to_numpy
-from pysad.core.base_model import BaseModel
+from pysad.core.base_model import BaseModel, _has_nan
 from pysad.core.base_postprocessor import BasePostprocessor, _PostprocessorChain
 from pysad.core.base_transformer import BaseTransformer, _TransformerChain
 
@@ -331,6 +331,82 @@ class StreamPipeline(BaseModel):
         return np.array(
             [decide(last.fit_transform_partial(float(s))) for s in scores], dtype=np.int64
         )
+
+    def score_explain_partial(self, X: Any) -> tuple[float, NDArray[np.float64]]:
+        """Returns the pipeline anomaly score and detector feature attributions without fitting.
+
+        Attributions are computed in the feature space seen by ``self.model`` (after any
+        preprocessors) without modifying any stage.
+
+        Args:
+            X: Input instance passed through preprocessors and the detector.
+
+        Returns:
+            tuple: ``(score, attributions)`` where ``score`` is postprocessed and ``attributions``
+            come from ``self.model``.
+
+        Raises:
+            TypeError: If ``self.model`` does not support ``explain_partial`` or
+                ``score_explain_partial``.
+            ValueError: If ``X`` holds NaN.
+        """
+        if _has_nan(X):
+            raise ValueError(f"{type(self).__name__} does not accept NaN values.")
+        score_explain_fn = getattr(self.model, "score_explain_partial", None)
+        explain_fn = getattr(self.model, "explain_partial", None)
+        if score_explain_fn is None and explain_fn is None:
+            raise TypeError(f"{type(self.model).__name__} does not support explain_partial.")
+
+        x_cur = X
+        for preprocessor in self.preprocessors:
+            x_cur = preprocessor.transform_partial(x_cur)
+        if _has_nan(x_cur):
+            raise ValueError(f"{type(self).__name__} does not accept NaN values.")
+
+        if score_explain_fn is not None:
+            score, attr = score_explain_fn(x_cur)
+        elif explain_fn is not None:
+            score = self.model.score_partial(x_cur)
+            attr = explain_fn(x_cur)
+        else:
+            raise TypeError(f"{type(self.model).__name__} does not support explain_partial.")
+
+        for postprocessor in self.postprocessors:
+            score = postprocessor.transform_partial(score)
+        return float(score), np.asarray(attr, dtype=np.float64)
+
+    def explain_partial(self, X: Any) -> NDArray[np.float64]:
+        """Returns per-feature attributions from ``self.model`` after preprocessing.
+
+        Args:
+            X: Input instance passed through preprocessors without fitting.
+
+        Returns:
+            np.float64 array: Feature attributions from ``self.model``.
+
+        Raises:
+            TypeError: If ``self.model`` does not support ``explain_partial`` or
+                ``score_explain_partial``.
+            ValueError: If ``X`` holds NaN.
+        """
+        if _has_nan(X):
+            raise ValueError(f"{type(self).__name__} does not accept NaN values.")
+        explain_fn = getattr(self.model, "explain_partial", None)
+        score_explain_fn = getattr(self.model, "score_explain_partial", None)
+        if explain_fn is None and score_explain_fn is None:
+            raise TypeError(f"{type(self.model).__name__} does not support explain_partial.")
+
+        x_cur = X
+        for preprocessor in self.preprocessors:
+            x_cur = preprocessor.transform_partial(x_cur)
+        if _has_nan(x_cur):
+            raise ValueError(f"{type(self).__name__} does not accept NaN values.")
+
+        if explain_fn is not None:
+            return np.asarray(explain_fn(x_cur), dtype=np.float64)
+        if score_explain_fn is not None:
+            return np.asarray(score_explain_fn(x_cur)[1], dtype=np.float64)
+        raise TypeError(f"{type(self.model).__name__} does not support explain_partial.")
 
 
 BaseModel._pipeline_cls = StreamPipeline

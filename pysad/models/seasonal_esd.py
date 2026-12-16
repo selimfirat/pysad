@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from functools import lru_cache
+from typing import ClassVar
 
 import numpy as np
 from numpy.typing import NDArray
@@ -107,6 +108,10 @@ class SeasonalESD(BaseModel):
     """
 
     _use_median = False
+    _has_decision_rule: ClassVar[bool] = True
+
+    def _decide_from_score(self, score: float) -> int:
+        return 1 if score > 0.0 else 0
 
     @staticmethod
     def _resolve_period_params(

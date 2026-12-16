@@ -292,6 +292,20 @@ class xStream(BaseModel):
         # For now, return projected space SHAP values.
         return score, shap_values
 
+    def explain_partial(self, X: NDArray[np.float64]) -> NDArray[np.float64]:
+        """Returns per-feature SHAP values in the projected feature space for the next instance.
+
+        Args:
+            X (np.float64 array of shape (num_features,)): The instance to explain.
+
+        Returns:
+            np.float64 array of shape (num_components,): Per-component SHAP values.
+
+        Raises:
+            ValueError: If `X` holds NaN.
+        """
+        return self.score_explain_partial(X)[1]
+
     def fit_score(
         self, X: NDArray[np.float64], y: NDArray[np.int64] | None = None
     ) -> NDArray[np.float64]:

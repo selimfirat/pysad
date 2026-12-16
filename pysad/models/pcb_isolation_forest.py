@@ -9,6 +9,7 @@ from sklearn.ensemble import IsolationForest
 from sklearn.utils import check_random_state
 
 from pysad.core.base_model import BaseModel
+from pysad.explainability.treeshap import treeshap_ensemble
 
 
 class PCBIsolationForest(BaseModel):
@@ -109,6 +110,8 @@ class PCBIsolationForest(BaseModel):
         self._right_ = np.zeros(shape, dtype=np.intp)
         self._splits_ = np.zeros(shape)
         self._paths_ = np.zeros(shape)
+        self._n_samples_ = np.zeros(shape, dtype=np.intp)
+        self._sizes_ = np.zeros(num_trees, dtype=np.intp)
         self._indices = np.arange(num_trees)
         counts = np.arange(window_size + 1, dtype=float)
         self._correction = np.zeros(window_size + 1)
@@ -145,6 +148,8 @@ class PCBIsolationForest(BaseModel):
             self._paths_[i, :size] = (
                 tree.compute_node_depths() - 1 + self._correction[tree.n_node_samples]
             )
+            self._n_samples_[i, :size] = tree.n_node_samples
+            self._sizes_[i] = size
 
     def _drift(self) -> bool:
         if self.window_ is None:
@@ -221,3 +226,83 @@ class PCBIsolationForest(BaseModel):
         if self._count < self.window_size:
             return 0.0
         return float(self._scores(X).mean())
+
+    def score_explain_partial(self, X: NDArray[Any]) -> tuple[float, NDArray[np.float64]]:
+        """Return the anomaly score and per-feature TreeSHAP attributions for ``X``.
+
+        Attributions explain the negated normalized isolation path length across the forest so
+        positive values indicate features that increase anomalousness. Scikit-learn trees route
+        ``x[f] <= threshold`` left whereas TreeSHAP uses ``<``, so exact threshold ties follow
+        ``<`` routing. Returns ``(0.0, zeros)`` before the first window fills.
+
+        Args:
+            X (np.float64 array of shape (num_features,)): Instance to score and explain.
+
+        Returns:
+            tuple: ``(score, shap_values)`` without changing the forest.
+
+        Raises:
+            ValueError: If ``X`` holds NaN.
+        """
+        x = np.asarray(X, dtype=np.float64).ravel()
+        if bool(np.isnan(x).any()):
+            raise ValueError(f"{type(self).__name__} does not accept NaN values.")
+        if self._count < self.window_size:
+            return 0.0, np.zeros(x.shape[0], dtype=np.float64)
+
+        score = self.score_partial(x)
+        x_eval = np.asarray(x, dtype=np.float32).astype(np.float64)
+        denom = float(self._correction[self.window_size])
+        trees_features: list[NDArray[np.intp]] = []
+        trees_thresholds: list[NDArray[np.float64]] = []
+        trees_left: list[NDArray[np.intp]] = []
+        trees_right: list[NDArray[np.intp]] = []
+        trees_values: list[NDArray[np.float64]] = []
+        trees_fracs: list[NDArray[np.float64]] = []
+
+        for i in range(self.num_trees):
+            sz = int(self._sizes_[i])
+            left = self._left_[i, :sz]
+            right = self._right_[i, :sz]
+            is_leaf = left < 0
+            n_samp = self._n_samples_[i, :sz]
+            left_fracs = np.full(sz, 0.5, dtype=np.float64)
+            internal = ~is_leaf
+            if bool(internal.any()):
+                lc = left[internal]
+                rc = right[internal]
+                tot = n_samp[lc] + n_samp[rc]
+                left_fracs[internal] = np.where(tot > 0, n_samp[lc] / np.maximum(tot, 1), 0.5)
+
+            trees_features.append(np.where(is_leaf, -1, self._features_[i, :sz]))
+            trees_thresholds.append(self._splits_[i, :sz].astype(np.float64))
+            trees_left.append(left.astype(np.intp))
+            trees_right.append(right.astype(np.intp))
+            trees_values.append(np.where(is_leaf, -self._paths_[i, :sz] / denom, 0.0))
+            trees_fracs.append(left_fracs)
+
+        shap_values = treeshap_ensemble(
+            x_eval,
+            trees_features,
+            trees_thresholds,
+            trees_left,
+            trees_right,
+            trees_values,
+            x.shape[0],
+            trees_left_fractions=trees_fracs,
+        )
+        return score, shap_values
+
+    def explain_partial(self, X: NDArray[Any]) -> NDArray[np.float64]:
+        """Return per-feature TreeSHAP attributions for ``X`` without changing the forest.
+
+        Args:
+            X (np.float64 array of shape (num_features,)): Instance to explain.
+
+        Returns:
+            np.float64 array of shape (num_features,): Per-feature SHAP values.
+
+        Raises:
+            ValueError: If ``X`` holds NaN.
+        """
+        return self.score_explain_partial(X)[1]

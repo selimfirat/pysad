@@ -178,6 +178,15 @@ class IForestASD(ReferenceWindowModel):
         drift_threshold (float or None): Algorithm 2's anomaly-rate threshold :math:`u`, in ``[0, 1]``. The forest is rebuilt only when the fraction of instances labeled as anomalies in a full window is greater than or equal to this value. In their empirical evaluation on real-world benchmark datasets, the authors set :math:`u` to match each dataset's expected anomaly (contamination) rate. ``None`` retrains on every window (Default=None).
         random_state (int or np.random.RandomState or None): The random state of the isolation forests. It is resolved once and shared by every forest refit, so seeded runs are deterministic and do not advance NumPy's global random state (Default=None).
         **kwargs: Keyword arguments passed to scikit-learn's ``IsolationForest``, for example ``n_estimators``. ``contamination`` defaults to 0.1.
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.models import IForestASD
+        >>> rng = np.random.default_rng(0)
+        >>> model = IForestASD(window_size=32, n_estimators=10, random_state=0)
+        >>> _ = model.fit_score(rng.normal(size=(32, 3)))
+        >>> model.score_partial(np.array([10.0, 10.0, 10.0])) > model.score_partial(np.zeros(3))
+        True
     """
 
     _is_detector: ClassVar[bool] = True

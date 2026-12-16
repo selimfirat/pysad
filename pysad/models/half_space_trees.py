@@ -44,6 +44,15 @@ class HalfSpaceTrees(BaseModel):
 
     Raises:
         ValueError: If `window_size`, `num_trees` or `max_depth` is not a positive integer, if `random_work_space` is not a bool, or if `feature_mins` and `feature_maxes` are not finite 1-D arrays of the same length with every minimum at most its maximum.
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.models import HalfSpaceTrees
+        >>> rng = np.random.default_rng(0)
+        >>> model = HalfSpaceTrees(feature_mins=[0.0, 0.0], feature_maxes=[1.0, 1.0], window_size=25, num_trees=10, max_depth=5, random_state=0)
+        >>> _ = model.fit_score(rng.uniform(0.0, 0.2, size=(50, 2)))
+        >>> model.score_partial(np.array([0.9, 0.9])) > model.score_partial(np.array([0.1, 0.1]))
+        True
     """
 
     _rust_validates_1d_f64: ClassVar[bool] = True

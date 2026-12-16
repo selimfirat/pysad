@@ -72,6 +72,15 @@ class HTM(BaseModel):
 
     Raises:
         ValueError: If ``min_val`` is greater than ``max_val``.
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.models import HTM
+        >>> model = HTM(min_val=0.0, max_val=1.0, probationary_period=10, likelihood=False, num_columns=64, num_cells_per_column=4, random_state=0)
+        >>> stream = np.column_stack([3600.0 * np.arange(15), np.full(15, 0.2)])
+        >>> _ = model.fit_score(stream)
+        >>> model.score_partial(np.array([54000.0, 0.9])) >= model.score_partial(np.array([54000.0, 0.2]))
+        True
     """
 
     _input_kind: ClassVar[Literal["multivariate", "univariate", "timestamped", "edge"]] = (

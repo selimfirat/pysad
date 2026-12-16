@@ -30,6 +30,15 @@ class KELOS(BaseModel):
         window_size (int): The number of instances in the window (Default=1000).
         radius (float): The radius threshold theta of the micro-clusters (Default=0.5).
         num_neighbors (int): The number of nearest abstract kernel centers k of each density estimate (Default=100).
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.models import KELOS
+        >>> rng = np.random.default_rng(0)
+        >>> model = KELOS(window_size=40, radius=1.0, num_neighbors=5)
+        >>> _ = model.fit_score(rng.normal(0.0, 0.2, size=(40, 3)))
+        >>> model.score_partial(np.array([10.0, 10.0, 10.0])) > model.score_partial(np.zeros(3))
+        True
     """
 
     _rust_validates_1d_f64: ClassVar[bool] = True

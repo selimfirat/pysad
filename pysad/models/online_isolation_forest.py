@@ -406,6 +406,15 @@ class OnlineIsolationForest(BaseModel):
             the reference's ``metric`` parameter (Default='axisparallel').
         random_state (int, np.random.RandomState, or None): Seed or random number
             generator. None draws from NumPy's global random state (Default=None).
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.models import OnlineIsolationForest
+        >>> rng = np.random.default_rng(0)
+        >>> model = OnlineIsolationForest(num_trees=10, max_leaf_samples=4, window_size=32, random_state=0)
+        >>> _ = model.fit_score(rng.normal(0.0, 0.2, size=(40, 3)))
+        >>> model.score_partial(np.array([10.0, 10.0, 10.0])) > model.score_partial(np.zeros(3))
+        True
     """
 
     _rust_validates_1d_f64: ClassVar[bool] = True

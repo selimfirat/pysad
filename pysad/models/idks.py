@@ -56,6 +56,15 @@ class IDKS(BaseModel):
         random_state (int, np.random.RandomState or None): Seed or random number generator for the
             samples. None draws from NumPy's global random state, which `pysad.utils.fix_seed` seeds
             (Default=None).
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.models import IDKS
+        >>> rng = np.random.default_rng(0)
+        >>> model = IDKS(input_shape=3, window_size=30, num_partitions=10, num_samples=4, random_state=0)
+        >>> _ = model.fit_score(rng.normal(0.0, 0.2, size=(35, 3)))
+        >>> model.score_partial(np.array([10.0, 10.0, 10.0])) > model.score_partial(np.zeros(3))
+        True
     """
 
     def __init__(

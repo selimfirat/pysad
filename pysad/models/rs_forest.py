@@ -43,6 +43,15 @@ class RSForest(BaseModel):
         max_depth (int): The depth of each RS-Tree, ``H`` in the paper (Default=15, as in the paper).
         node_size_limit (int): The node size limit ``zeta``. The density of a tree comes from the first node on the path of an instance whose profile is at most this limit, or from the leaf (Default=10).
         random_state (int, np.random.RandomState or None): Seed or random number generator for the split features and points. None draws from NumPy's global random state, which `pysad.utils.fix_seed` seeds (Default=None).
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.models import RSForest
+        >>> rng = np.random.default_rng(0)
+        >>> model = RSForest(window_size=25, num_trees=10, max_depth=6, random_state=0)
+        >>> _ = model.fit_score(rng.normal(0.0, 0.2, size=(30, 3)))
+        >>> model.score_partial(np.array([10.0, 10.0, 10.0])) > model.score_partial(np.zeros(3))
+        True
     """
 
     _rust_validates_1d_f64: ClassVar[bool] = True

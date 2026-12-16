@@ -21,6 +21,15 @@ class KNNCAD(BaseModel):
 
     Args:
         probationary_period (int): Number of instances in probationary period. Until probationary_period instances are received, the model outputs anomaly score of `0.0`. Must be a whole number of at least `48` (window length `19` plus `k = 27` plus `2`): the training set holds `probationary_period - 19` windows, and the calibration scores need at least `k + 2` of them. It may be an int (a NumPy integer is accepted, but not a bool) or an integral-valued float, such as the `750.0` that NAB's probation period helper returns, which is converted to an int. Raises `TypeError` for a bool or a non-real type, and `ValueError` for NaN, infinity, a value with a fractional part, or a value below the minimum.
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.models import KNNCAD
+        >>> rng = np.random.default_rng(0)
+        >>> model = KNNCAD(probationary_period=50)
+        >>> _ = model.fit_score(rng.normal(0.0, 0.2, size=(60, 1)))
+        >>> model.score_partial(np.array([10.0])) > model.score_partial(np.array([0.0]))
+        True
     """
 
     sigma: NDArray[np.float64]

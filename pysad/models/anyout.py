@@ -82,6 +82,15 @@ class AnyOut(BaseModel):
         max_height (int): The maximum number of tree levels, the default of MOA's ClusTree (Default=8).
         decay (float): The decay rate lambda per instance. An instance weighs half after 1 / `decay` more instances. 0 turns off the decay and the discarding of entries (Default=0.001).
         snapshot_interval (int): The snapshot interval t_snap of Eq. 11.1, in instances. A node about to split discards an entry that weighs less than 2^(-`decay` `snapshot_interval`) (Default=1000).
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.models import AnyOut
+        >>> rng = np.random.default_rng(0)
+        >>> model = AnyOut(max_height=4)
+        >>> _ = model.fit_score(rng.normal(0.0, 0.2, size=(40, 3)))
+        >>> model.score_partial(np.array([10.0, 10.0, 10.0])) > model.score_partial(np.zeros(3))
+        True
     """
 
     origin_: NDArray[np.float64]

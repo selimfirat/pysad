@@ -105,6 +105,14 @@ class SeasonalESD(BaseModel):
 
     Raises:
         ValueError: If validation fails for the provided parameters.
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.models import SeasonalESD
+        >>> model = SeasonalESD(period=6, window_size=25)
+        >>> _ = model.fit_score(np.sin(2 * np.pi * np.arange(30) / 6).reshape(-1, 1))
+        >>> model.score_partial(np.array([10.0])) > 0.0
+        True
     """
 
     _use_median = False
@@ -490,6 +498,14 @@ class SeasonalHybridESD(SeasonalESD):
 
     Raises:
         ValueError: If validation fails for the provided parameters.
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.models import SeasonalHybridESD
+        >>> model = SeasonalHybridESD(period=6, window_size=25)
+        >>> _ = model.fit_score(np.sin(2 * np.pi * np.arange(30) / 6).reshape(-1, 1))
+        >>> model.score_partial(np.array([10.0])) > 0.0
+        True
     """
 
     _use_median = True

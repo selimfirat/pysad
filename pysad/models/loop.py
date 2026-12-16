@@ -18,6 +18,14 @@ class LocalOutlierProbability(BaseModel):
         initial_X (np.float64 array of shape (num_instances, num_features)): Initial training data to calibrate the model. It must have more than ``num_neighbors`` instances.
         num_neighbors (int): The total number of neighbors to consider w.r.t. each sample (Default=10).
         extent (int): The statistical extent lambda, the number of standard deviations from the mean that the probabilistic distance covers, usually 1, 2 or 3 (Default=3).
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.models import LocalOutlierProbability
+        >>> rng = np.random.default_rng(0)
+        >>> model = LocalOutlierProbability(rng.normal(size=(30, 3)), num_neighbors=5)
+        >>> model.score_partial(np.array([10.0, 10.0, 10.0])) > model.score_partial(np.zeros(3))
+        True
     """
 
     def __init__(

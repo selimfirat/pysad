@@ -8,10 +8,10 @@ use crate::models::StreamingDetector;
 use numpy::{PyArray1, PyArray2, PyArrayMethods, PyReadonlyArray1, PyReadonlyArray2};
 #[cfg(feature = "python")]
 use pyo3::prelude::*;
-#[cfg(feature "python")]
+#[cfg(feature = "python")]
 use pyo3::types::{PyBytes, PyType};
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct InqmadEngine {
     pub input_shape: usize,
     pub dim_x: usize,
@@ -145,7 +145,7 @@ impl InqmadEngine {
             )));
         }
         if x.iter().any(|v| v.is_nan()) {
-            return Err(KernelError::NanInput("Inqmad does not accept NaN values.".into()));
+            return Err(KernelError::NanInput("Inqmad"));
         }
         Ok(())
     }
@@ -187,7 +187,7 @@ impl InqmadEngine {
 
     fn state_into(&self, x: &[f64], scaled: &mut [f64], psi: &mut [f64]) -> KernelResult<()> {
         let (Some(fmin), Some(frng)) = (&self.feature_min, &self.feature_range) else {
-            return Err(KernelError::StateError(
+            return Err(KernelError::NotFitted(
                 "Inqmad feature scaling bounds are not initialized.".into(),
             ));
         };
@@ -236,7 +236,7 @@ impl InqmadEngine {
         }
 
         let Some(rho) = &self.rho else {
-            return Err(KernelError::StateError(
+            return Err(KernelError::NotFitted(
                 "Inqmad density matrix is not initialized.".into(),
             ));
         };
@@ -458,13 +458,13 @@ impl InqmadEngine {
 
     fn finalize_warmup(&mut self) -> KernelResult<()> {
         let Some(buf) = self.initial_buf.take() else {
-            return Err(KernelError::StateError("Inqmad warmup buffer missing.".into()));
+            return Err(KernelError::NotFitted("Inqmad warmup buffer missing.".into()));
         };
         let Some(wmin) = self.warmup_min.take() else {
-            return Err(KernelError::StateError("Inqmad warmup min missing.".into()));
+            return Err(KernelError::NotFitted("Inqmad warmup min missing.".into()));
         };
         let Some(wmax) = self.warmup_max.take() else {
-            return Err(KernelError::StateError("Inqmad warmup max missing.".into()));
+            return Err(KernelError::NotFitted("Inqmad warmup max missing.".into()));
         };
         let n = self.initial_len;
         let d = self.input_shape;
@@ -732,7 +732,7 @@ impl InqmadEngine {
             let buf = self
                 .initial_buf
                 .as_mut()
-                .ok_or_else(|| KernelError::StateError("Inqmad warmup buffer missing.".into()))?;
+                .ok_or_else(|| KernelError::NotFitted("Inqmad warmup buffer missing.".into()))?;
             buf.extend_from_slice(x);
             if self.initial_len == 0 {
                 self.warmup_min = Some(x.to_vec());
@@ -806,7 +806,7 @@ impl InqmadEngine {
             self.materialize_rho();
         }
         let Some(rho) = &mut self.rho else {
-            return Err(KernelError::StateError(
+            return Err(KernelError::NotFitted(
                 "Inqmad density matrix is not initialized.".into(),
             ));
         };
@@ -988,7 +988,7 @@ impl StreamingDetector for InqmadEngine {
 #[cfg(feature = "python")]
 #[pyclass(name = "InqmadEngine")]
 pub struct PyInqmadEngine {
-    pub(crate) inner: Option<InqmadEngine>,
+    pub(crate) inner: InqmadEngine,
 }
 
 #[cfg(feature = "python")]
@@ -1016,7 +1016,7 @@ impl PyInqmadEngine {
             None => Mt19937::from_seed(seed),
         };
         Ok(Self {
-            inner: Some(InqmadEngine::new_with_rng(
+            inner: InqmadEngine::new_with_rng(
                 input_shape,
                 dim_x,
                 sigma,
@@ -1025,123 +1025,88 @@ impl PyInqmadEngine {
                 beta,
                 learning_rate,
                 rng,
-            )?),
+            )?,
         })
     }
 
     #[getter]
-    fn tau(&self) -> PyResult<Option<f64>> {
-        let eng = self
-            .inner
-            .as_ref()
-            .ok_or_else(|| KernelError::StateError("InqmadEngine moved".into()))?;
-        Ok(eng.tau)
+    fn tau(&self) -> Option<f64> {
+        self.inner.tau
     }
 
     fn get_initial<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyArray2<f64>>>> {
-        let eng = self
-            .inner
-            .as_ref()
-            .ok_or_else(|| KernelError::StateError("InqmadEngine moved".into()))?;
-        match eng.initial_slice() {
+        match self.inner.initial_slice() {
             None => Ok(None),
             Some(sl) => {
-                let arr = PyArray1::from_slice(py, sl).reshape([eng.initial_len, eng.input_shape])?;
+                let arr = PyArray1::from_slice(py, sl)
+                    .reshape([self.inner.initial_len, self.inner.input_shape])?;
                 Ok(Some(arr))
             }
         }
     }
 
     fn set_initial(&mut self, data: Option<PyReadonlyArray2<'_, f64>>) -> PyResult<()> {
-        let eng = self
-            .inner
-            .as_mut()
-            .ok_or_else(|| KernelError::StateError("InqmadEngine moved".into()))?;
         match data {
-            None => eng.set_initial(None)?,
+            None => self.inner.set_initial(None)?,
             Some(arr) => {
                 let view = arr.as_array();
                 let (rows, cols) = view.dim();
-                if cols != eng.input_shape {
+                if cols != self.inner.input_shape {
                     return Err(KernelError::ShapeMismatch(format!(
                         "Expected {} columns, got {cols}",
-                        eng.input_shape
+                        self.inner.input_shape
                     ))
                     .into());
                 }
                 let slice: Vec<f64> = view.iter().copied().collect();
-                eng.set_initial(Some((&slice, rows)))?;
+                self.inner.set_initial(Some((&slice, rows)))?;
             }
         }
         Ok(())
     }
 
     fn get_rho<'py>(&mut self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyArray2<f64>>>> {
-        let eng = self
-            .inner
-            .as_mut()
-            .ok_or_else(|| KernelError::StateError("InqmadEngine moved".into()))?;
-        let dim_x = eng.dim_x;
-        match eng.materialize_rho() {
+        let dim_x = self.inner.dim_x;
+        match self.inner.materialize_rho() {
             None => Ok(None),
             Some(sl) => Ok(Some(PyArray1::from_slice(py, sl).reshape([dim_x, dim_x])?)),
         }
     }
 
     fn set_rho(&mut self, value: Option<PyReadonlyArray2<'_, f64>>) -> PyResult<()> {
-        let eng = self
-            .inner
-            .as_mut()
-            .ok_or_else(|| KernelError::StateError("InqmadEngine moved".into()))?;
         match value {
-            None => eng.set_rho(None)?,
+            None => self.inner.set_rho(None)?,
             Some(arr) => {
                 let view = arr.as_array();
                 let (r, c) = view.dim();
-                if r != eng.dim_x || c != eng.dim_x {
+                if r != self.inner.dim_x || c != self.inner.dim_x {
                     return Err(KernelError::ShapeMismatch(format!(
                         "Expected rho of shape ({}, {}), got ({r}, {c})",
-                        eng.dim_x, eng.dim_x
+                        self.inner.dim_x, self.inner.dim_x
                     ))
                     .into());
                 }
                 let slice: Vec<f64> = view.iter().copied().collect();
-                eng.set_rho(Some(&slice))?;
+                self.inner.set_rho(Some(&slice))?;
             }
         }
         Ok(())
     }
 
     fn fit_partial(&mut self, x: PyReadonlyArray1<'_, f64>) -> PyResult<()> {
-        let eng = self
-            .inner
-            .as_mut()
-            .ok_or_else(|| KernelError::StateError("InqmadEngine moved".into()))?;
-        Ok(eng.fit_partial(x.as_slice()?)?)
+        Ok(self.inner.fit_partial(x.as_slice()?)?)
     }
 
     fn score_partial(&self, x: PyReadonlyArray1<'_, f64>) -> PyResult<f64> {
-        let eng = self
-            .inner
-            .as_ref()
-            .ok_or_else(|| KernelError::StateError("InqmadEngine moved".into()))?;
-        Ok(eng.score_partial(x.as_slice()?)?)
+        Ok(self.inner.score_partial(x.as_slice()?)?)
     }
 
     fn fit_score_partial(&mut self, x: PyReadonlyArray1<'_, f64>) -> PyResult<f64> {
-        let eng = self
-            .inner
-            .as_mut()
-            .ok_or_else(|| KernelError::StateError("InqmadEngine moved".into()))?;
-        Ok(eng.fit_score_partial(x.as_slice()?)?)
+        Ok(self.inner.fit_score_partial(x.as_slice()?)?)
     }
 
     fn fit_batch(&mut self, py: Python<'_>, x: PyReadonlyArray2<'_, f64>) -> PyResult<()> {
-        let eng = self
-            .inner
-            .as_mut()
-            .ok_or_else(|| KernelError::StateError("InqmadEngine moved".into()))?;
-        crate::models::py_fit_batch_2d(eng, py, x)
+        crate::models::py_fit_batch_2d(&mut self.inner, py, x)
     }
 
     fn score_batch<'py>(
@@ -1149,11 +1114,7 @@ impl PyInqmadEngine {
         py: Python<'py>,
         x: PyReadonlyArray2<'_, f64>,
     ) -> PyResult<Bound<'py, PyArray1<f64>>> {
-        let eng = self
-            .inner
-            .as_ref()
-            .ok_or_else(|| KernelError::StateError("InqmadEngine moved".into()))?;
-        crate::models::py_score_batch_2d(eng, py, x)
+        crate::models::py_score_batch_2d(&self.inner, py, x)
     }
 
     fn fit_score_batch<'py>(
@@ -1161,11 +1122,7 @@ impl PyInqmadEngine {
         py: Python<'py>,
         x: PyReadonlyArray2<'_, f64>,
     ) -> PyResult<Bound<'py, PyArray1<f64>>> {
-        let eng = self
-            .inner
-            .as_mut()
-            .ok_or_else(|| KernelError::StateError("InqmadEngine moved".into()))?;
-        crate::models::py_fit_score_batch_2d(eng, py, x)
+        crate::models::py_fit_score_batch_2d(&mut self.inner, py, x)
     }
 
     fn score_batch_f32<'py>(
@@ -1173,11 +1130,7 @@ impl PyInqmadEngine {
         py: Python<'py>,
         x: PyReadonlyArray2<'_, f32>,
     ) -> PyResult<Bound<'py, PyArray1<f64>>> {
-        let eng = self
-            .inner
-            .as_ref()
-            .ok_or_else(|| KernelError::StateError("InqmadEngine moved".into()))?;
-        crate::models::py_score_batch_2d_f32(eng, py, x)
+        crate::models::py_score_batch_2d_f32(&self.inner, py, x)
     }
 
     fn fit_score_batch_f32<'py>(
@@ -1185,34 +1138,26 @@ impl PyInqmadEngine {
         py: Python<'py>,
         x: PyReadonlyArray2<'_, f32>,
     ) -> PyResult<Bound<'py, PyArray1<f64>>> {
-        let eng = self
-            .inner
-            .as_mut()
-            .ok_or_else(|| KernelError::StateError("InqmadEngine moved".into()))?;
-        crate::models::py_fit_score_batch_2d_f32(eng, py, x)
+        crate::models::py_fit_score_batch_2d_f32(&mut self.inner, py, x)
     }
 
-    fn to_bytes<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyBytes>> {
-        let eng = self
-            .inner
-            .as_ref()
-            .ok_or_else(|| KernelError::StateError("InqmadEngine moved".into()))?;
-        Ok(PyBytes::new(py, &eng.to_bytes()))
+    fn to_bytes<'py>(&self, py: Python<'py>) -> Bound<'py, PyBytes> {
+        PyBytes::new(py, &self.inner.to_bytes())
     }
 
     #[classmethod]
     fn from_bytes(_cls: &Bound<'_, PyType>, data: &[u8]) -> PyResult<Self> {
         Ok(Self {
-            inner: Some(InqmadEngine::from_bytes(data)?),
+            inner: InqmadEngine::from_bytes(data)?,
         })
     }
 
-    fn __getstate__<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyBytes>> {
+    fn __getstate__<'py>(&self, py: Python<'py>) -> Bound<'py, PyBytes> {
         self.to_bytes(py)
     }
 
     fn __setstate__(&mut self, state: &[u8]) -> PyResult<()> {
-        self.inner = Some(InqmadEngine::from_bytes(state)?);
+        self.inner = InqmadEngine::from_bytes(state)?;
         Ok(())
     }
 }

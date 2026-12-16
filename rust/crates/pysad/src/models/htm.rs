@@ -1238,6 +1238,73 @@ pub struct HtmEngine {
     value_max: Option<f64>,
 }
 
+impl Default for HtmEngine {
+    fn default() -> Self {
+        Self {
+            min_val: 0.0,
+            max_val: 1.0,
+            probationary_period: 1,
+            likelihood: true,
+            num_columns: 2,
+            num_cells_per_column: 1,
+            rng: Mt19937::default(),
+            encoder: ScalarEncoder {
+                resolution: 1.0,
+                offset: None,
+                buckets: Vec::new(),
+                min_index: 0,
+                max_index: 0,
+            },
+            spatial_pooler: SpatialPooler {
+                num_columns: 0,
+                num_active: 0,
+                potential: Vec::new(),
+                permanences: Vec::new(),
+                connected_t: Vec::new(),
+                overlap_duty_cycles: Vec::new(),
+                active_duty_cycles: Vec::new(),
+                min_overlap_duty_cycles: Vec::new(),
+                num_learned: 0,
+                overlaps_buf: Vec::new(),
+            },
+            temporal_memory: TemporalMemory {
+                num_columns: 0,
+                num_cells_per_column: 0,
+                segment_cells: Vec::new(),
+                seg_counts: Vec::new(),
+                last_learned: Vec::new(),
+                presynaptic: Vec::new(),
+                permanences: Vec::new(),
+                free_segments: Vec::new(),
+                num_segments: Vec::new(),
+                outgoing: Vec::new(),
+                prev_active: Vec::new(),
+                iteration: 0,
+                active_cells: Vec::new(),
+                dirty_segments: Vec::new(),
+                active_segments: Vec::new(),
+                matching_segments: Vec::new(),
+                num_active_connected: Vec::new(),
+                num_active_potential: Vec::new(),
+                predicted_columns: Vec::new(),
+                pot_scratch: Vec::new(),
+                conn_scratch: Vec::new(),
+            },
+            calibrator: AnomalyLikelihoodCalibrator {
+                learning_period: 0,
+                num_estimation_samples: 0,
+                scores: Vec::new(),
+                short_window: VecDeque::new(),
+                num_scores: 0,
+                mean: 0.0,
+                std_dev: 0.0,
+            },
+            value_min: None,
+            value_max: None,
+        }
+    }
+}
+
 impl HtmEngine {
     pub fn new(
         min_val: f64,
@@ -1323,8 +1390,11 @@ impl HtmEngine {
                 x.len()
             )));
         }
+        if x[0].is_nan() || x[1].is_nan() {
+            return Err(KernelError::NanInput("HTM"));
+        }
         if !x[0].is_finite() || !x[1].is_finite() {
-            return Err(KernelError::NanInput("HTM does not accept NaN or Inf values.".into()));
+            return Err(KernelError::NonFiniteInput);
         }
         Ok((x[0], x[1]))
     }
@@ -1476,7 +1546,7 @@ impl StreamingDetector for HtmEngine {
 #[cfg(feature = "python")]
 #[pyclass(name = "HtmEngine")]
 pub struct PyHtmEngine {
-    pub(crate) inner: Option<HtmEngine>,
+    pub(crate) inner: HtmEngine,
 }
 
 #[cfg(feature = "python")]
@@ -1503,7 +1573,7 @@ impl PyHtmEngine {
             None => Mt19937::from_seed(seed),
         };
         Ok(Self {
-            inner: Some(HtmEngine::new_with_rng(
+            inner: HtmEngine::new_with_rng(
                 min_val,
                 max_val,
                 probationary_period,
@@ -1511,58 +1581,34 @@ impl PyHtmEngine {
                 num_columns,
                 num_cells_per_column,
                 rng,
-            )?),
+            )?,
         })
     }
 
     #[getter]
-    fn value_min(&self) -> PyResult<Option<f64>> {
-        let eng = self
-            .inner
-            .as_ref()
-            .ok_or_else(|| KernelError::StateError("HtmEngine moved".into()))?;
-        Ok(eng.value_min)
+    fn value_min(&self) -> Option<f64> {
+        self.inner.value_min
     }
 
     #[getter]
-    fn value_max(&self) -> PyResult<Option<f64>> {
-        let eng = self
-            .inner
-            .as_ref()
-            .ok_or_else(|| KernelError::StateError("HtmEngine moved".into()))?;
-        Ok(eng.value_max)
+    fn value_max(&self) -> Option<f64> {
+        self.inner.value_max
     }
 
     fn fit_partial(&mut self, x: PyReadonlyArray1<'_, f64>) -> PyResult<()> {
-        let eng = self
-            .inner
-            .as_mut()
-            .ok_or_else(|| KernelError::StateError("HtmEngine moved".into()))?;
-        Ok(eng.fit_partial(x.as_slice()?)?)
+        Ok(self.inner.fit_partial(x.as_slice()?)?)
     }
 
     fn score_partial(&self, x: PyReadonlyArray1<'_, f64>) -> PyResult<f64> {
-        let eng = self
-            .inner
-            .as_ref()
-            .ok_or_else(|| KernelError::StateError("HtmEngine moved".into()))?;
-        Ok(eng.score_partial(x.as_slice()?)?)
+        Ok(self.inner.score_partial(x.as_slice()?)?)
     }
 
     fn fit_score_partial(&mut self, x: PyReadonlyArray1<'_, f64>) -> PyResult<f64> {
-        let eng = self
-            .inner
-            .as_mut()
-            .ok_or_else(|| KernelError::StateError("HtmEngine moved".into()))?;
-        Ok(eng.fit_score_partial(x.as_slice()?)?)
+        Ok(self.inner.fit_score_partial(x.as_slice()?)?)
     }
 
     fn fit_batch(&mut self, py: Python<'_>, x: PyReadonlyArray2<'_, f64>) -> PyResult<()> {
-        let eng = self
-            .inner
-            .as_mut()
-            .ok_or_else(|| KernelError::StateError("HtmEngine moved".into()))?;
-        crate::models::py_fit_batch_2d(eng, py, x)
+        crate::models::py_fit_batch_2d(&mut self.inner, py, x)
     }
 
     fn score_batch<'py>(
@@ -1570,11 +1616,7 @@ impl PyHtmEngine {
         py: Python<'py>,
         x: PyReadonlyArray2<'_, f64>,
     ) -> PyResult<Bound<'py, PyArray1<f64>>> {
-        let eng = self
-            .inner
-            .as_ref()
-            .ok_or_else(|| KernelError::StateError("HtmEngine moved".into()))?;
-        crate::models::py_score_batch_2d(eng, py, x)
+        crate::models::py_score_batch_2d(&self.inner, py, x)
     }
 
     fn fit_score_batch<'py>(
@@ -1582,11 +1624,7 @@ impl PyHtmEngine {
         py: Python<'py>,
         x: PyReadonlyArray2<'_, f64>,
     ) -> PyResult<Bound<'py, PyArray1<f64>>> {
-        let eng = self
-            .inner
-            .as_mut()
-            .ok_or_else(|| KernelError::StateError("HtmEngine moved".into()))?;
-        crate::models::py_fit_score_batch_2d(eng, py, x)
+        crate::models::py_fit_score_batch_2d(&mut self.inner, py, x)
     }
 
     fn score_batch_f32<'py>(
@@ -1594,11 +1632,7 @@ impl PyHtmEngine {
         py: Python<'py>,
         x: PyReadonlyArray2<'_, f32>,
     ) -> PyResult<Bound<'py, PyArray1<f64>>> {
-        let eng = self
-            .inner
-            .as_ref()
-            .ok_or_else(|| KernelError::StateError("HtmEngine moved".into()))?;
-        crate::models::py_score_batch_2d_f32(eng, py, x)
+        crate::models::py_score_batch_2d_f32(&self.inner, py, x)
     }
 
     fn fit_score_batch_f32<'py>(
@@ -1606,34 +1640,26 @@ impl PyHtmEngine {
         py: Python<'py>,
         x: PyReadonlyArray2<'_, f32>,
     ) -> PyResult<Bound<'py, PyArray1<f64>>> {
-        let eng = self
-            .inner
-            .as_mut()
-            .ok_or_else(|| KernelError::StateError("HtmEngine moved".into()))?;
-        crate::models::py_fit_score_batch_2d_f32(eng, py, x)
+        crate::models::py_fit_score_batch_2d_f32(&mut self.inner, py, x)
     }
 
-    fn to_bytes<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyBytes>> {
-        let eng = self
-            .inner
-            .as_ref()
-            .ok_or_else(|| KernelError::StateError("HtmEngine moved".into()))?;
-        Ok(PyBytes::new(py, &eng.to_bytes()))
+    fn to_bytes<'py>(&self, py: Python<'py>) -> Bound<'py, PyBytes> {
+        PyBytes::new(py, &self.inner.to_bytes())
     }
 
     #[classmethod]
     fn from_bytes(_cls: &Bound<'_, PyType>, data: &[u8]) -> PyResult<Self> {
         Ok(Self {
-            inner: Some(HtmEngine::from_bytes(data)?),
+            inner: HtmEngine::from_bytes(data)?,
         })
     }
 
-    fn __getstate__<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyBytes>> {
+    fn __getstate__<'py>(&self, py: Python<'py>) -> Bound<'py, PyBytes> {
         self.to_bytes(py)
     }
 
     fn __setstate__(&mut self, state: &[u8]) -> PyResult<()> {
-        self.inner = Some(HtmEngine::from_bytes(state)?);
+        self.inner = HtmEngine::from_bytes(state)?;
         Ok(())
     }
 }

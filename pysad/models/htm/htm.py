@@ -131,20 +131,27 @@ class HTM(BaseModel):
         )
         self._py_value_min: float | None = None
         self._py_value_max: float | None = None
+        self._resolution = resolution
+        self._py_encoder: RandomDistributedScalarEncoder | None = None
+        self._py_spatial_pooler: SpatialPooler | None = None
+        self._py_temporal_memory: TemporalMemory | None = None
+        self._py_calibrator: AnomalyLikelihoodProbabilityCalibrator | None = None
         self._py_initialized = False
         if self._rust_engine is None or _kernels._verify_active:
-            self._init_py_components(resolution)
+            self._ensure_py_components()
 
-    def _init_py_components(self, resolution: float) -> None:
+    def _ensure_py_components(self) -> None:
+        if self._py_initialized:
+            return
         # One generator for the encoder, the spatial pooler and the temporal memory.
         rng = self._rng = check_random_state(self.random_state)
-        self.encoder_ = RandomDistributedScalarEncoder(resolution, random_state=rng)
-        self.spatial_pooler_ = SpatialPooler(
+        self._py_encoder = RandomDistributedScalarEncoder(self._resolution, random_state=rng)
+        self._py_spatial_pooler = SpatialPooler(
             num_inputs=TIME_OF_DAY_SIZE + _VALUE_SIZE,
             num_columns=self.num_columns,
             random_state=rng,
         )
-        self.temporal_memory_ = TemporalMemory(
+        self._py_temporal_memory = TemporalMemory(
             num_columns=self.num_columns,
             num_cells_per_column=self.num_cells_per_column,
             activation_threshold=12,  # NuPIC's "at least 13" is "more than 12" here
@@ -160,12 +167,36 @@ class HTM(BaseModel):
             random_state=rng,
         )
         learning_period = self.probationary_period // 2
-        self.calibrator_ = AnomalyLikelihoodProbabilityCalibrator(
+        self._py_calibrator = AnomalyLikelihoodProbabilityCalibrator(
             learning_period=learning_period,
             num_estimation_samples=self.probationary_period - learning_period,
         )
         self._input = np.zeros(TIME_OF_DAY_SIZE + _VALUE_SIZE, dtype=bool)
         self._py_initialized = True
+
+    @property
+    def encoder_(self) -> RandomDistributedScalarEncoder:
+        self._ensure_py_components()
+        assert self._py_encoder is not None
+        return self._py_encoder
+
+    @property
+    def spatial_pooler_(self) -> SpatialPooler:
+        self._ensure_py_components()
+        assert self._py_spatial_pooler is not None
+        return self._py_spatial_pooler
+
+    @property
+    def temporal_memory_(self) -> TemporalMemory:
+        self._ensure_py_components()
+        assert self._py_temporal_memory is not None
+        return self._py_temporal_memory
+
+    @property
+    def calibrator_(self) -> AnomalyLikelihoodProbabilityCalibrator:
+        self._ensure_py_components()
+        assert self._py_calibrator is not None
+        return self._py_calibrator
 
     @property
     def value_min_(self) -> float | None:

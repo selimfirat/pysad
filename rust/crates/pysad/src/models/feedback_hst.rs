@@ -119,6 +119,45 @@ impl Clone for FeedbackHstEngine {
     }
 }
 
+impl Default for FeedbackHstEngine {
+    fn default() -> Self {
+        Self {
+            hst: HalfSpaceTreesEngine::default(),
+            feature_mins: Vec::new(),
+            feature_maxes: Vec::new(),
+            random_work_space: true,
+            check_kl_divergence: true,
+            kl_alpha: 0.05,
+            replace_frac: 0.2,
+            feedback_budget: 1,
+            tau: 0.05,
+            learning_rate: 0.001,
+            max_epochs: 1,
+            rmsprop_decay: 0.9,
+            rmsprop_eps: 1e-8,
+            prior_influence: 1.0,
+            score_transition_window: 0,
+            rng: Mt19937::default(),
+            feedback_used: 0,
+            labeled_x: Vec::new(),
+            labeled_y: Vec::new(),
+            unlabeled_buffer: VecDeque::new(),
+            unlabeled_scores: VecDeque::new(),
+            region_weights: None,
+            uniform_weights: None,
+            region_scores: None,
+            ref_node_dists: None,
+            kl_q_alpha: None,
+            feedback_started: false,
+            instances_since_feedback: AtomicUsize::new(0),
+            stream_buffer: Vec::new(),
+            stream_len: 0,
+            drift_ref_initialized: false,
+            heap_to_dfs: Vec::new(),
+        }
+    }
+}
+
 impl FeedbackHstEngine {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
@@ -314,9 +353,7 @@ impl FeedbackHstEngine {
             )));
         }
         if x.iter().any(|v| v.is_nan()) {
-            return Err(KernelError::NanInput(
-                "FeedbackHST does not accept NaN values.".into(),
-            ));
+            return Err(KernelError::NanInput("FeedbackHST"));
         }
         Ok(())
     }
@@ -952,7 +989,7 @@ impl StreamingDetector for FeedbackHstEngine {
 #[cfg(feature = "python")]
 #[pyclass(name = "FeedbackHstEngine")]
 pub struct PyFeedbackHstEngine {
-    pub(crate) inner: Option<FeedbackHstEngine>,
+    pub(crate) inner: FeedbackHstEngine,
 }
 
 #[cfg(feature = "python")]
@@ -1030,7 +1067,7 @@ impl PyFeedbackHstEngine {
             None => Mt19937::from_seed(seed),
         };
         Ok(Self {
-            inner: Some(FeedbackHstEngine::new_with_rng(
+            inner: FeedbackHstEngine::new_with_rng(
                 feature_mins.as_slice()?,
                 feature_maxes.as_slice()?,
                 window_size,
@@ -1050,140 +1087,75 @@ impl PyFeedbackHstEngine {
                 score_transition_window,
                 rng,
                 splits,
-            )?),
+            )?,
         })
     }
 
     #[getter]
-    fn feedback_used(&self) -> PyResult<usize> {
-        let eng = self
-            .inner
-            .as_ref()
-            .ok_or_else(|| KernelError::StateError("FeedbackHstEngine moved".into()))?;
-        Ok(eng.feedback_used)
+    fn feedback_used(&self) -> usize {
+        self.inner.feedback_used
     }
 
     #[getter]
-    fn hst_step(&self) -> PyResult<usize> {
-        let eng = self
-            .inner
-            .as_ref()
-            .ok_or_else(|| KernelError::StateError("FeedbackHstEngine moved".into()))?;
-        Ok(eng.hst.step)
+    fn hst_step(&self) -> usize {
+        self.inner.hst.step
     }
 
     #[getter]
-    fn hst_is_first_window(&self) -> PyResult<bool> {
-        let eng = self
-            .inner
-            .as_ref()
-            .ok_or_else(|| KernelError::StateError("FeedbackHstEngine moved".into()))?;
-        Ok(eng.hst.is_first_window)
+    fn hst_is_first_window(&self) -> bool {
+        self.inner.hst.is_first_window
     }
 
-    fn hst_split_atts<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyArray1<u16>>> {
-        let eng = self
-            .inner
-            .as_ref()
-            .ok_or_else(|| KernelError::StateError("FeedbackHstEngine moved".into()))?;
-        Ok(PyArray1::from_slice(py, &eng.hst.split_atts))
+    fn hst_split_atts<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<u16>> {
+        PyArray1::from_slice(py, &self.inner.hst.split_atts)
     }
 
-    fn hst_split_values<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyArray1<f64>>> {
-        let eng = self
-            .inner
-            .as_ref()
-            .ok_or_else(|| KernelError::StateError("FeedbackHstEngine moved".into()))?;
-        Ok(PyArray1::from_slice(py, &eng.hst.split_values))
+    fn hst_split_values<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<f64>> {
+        PyArray1::from_slice(py, &self.inner.hst.split_values)
     }
 
-    fn hst_l_mass<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyArray1<i32>>> {
-        let eng = self
-            .inner
-            .as_ref()
-            .ok_or_else(|| KernelError::StateError("FeedbackHstEngine moved".into()))?;
-        Ok(PyArray1::from_vec(py, eng.hst.l_mass.to_vec_i32()))
+    fn hst_l_mass<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<i32>> {
+        PyArray1::from_vec(py, self.inner.hst.l_mass.to_vec_i32())
     }
 
-    fn hst_r_mass<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyArray1<i32>>> {
-        let eng = self
-            .inner
-            .as_ref()
-            .ok_or_else(|| KernelError::StateError("FeedbackHstEngine moved".into()))?;
-        Ok(PyArray1::from_vec(py, eng.hst.r_mass.to_vec_i32()))
+    fn hst_r_mass<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<i32>> {
+        PyArray1::from_vec(py, self.inner.hst.r_mass.to_vec_i32())
     }
 
-    fn should_query(&self) -> PyResult<bool> {
-        let eng = self
-            .inner
-            .as_ref()
-            .ok_or_else(|| KernelError::StateError("FeedbackHstEngine moved".into()))?;
-        Ok(eng.should_query())
+    fn should_query(&self) -> bool {
+        self.inner.should_query()
     }
 
     fn request_feedback(&mut self, x: PyReadonlyArray1<'_, f64>) -> PyResult<bool> {
-        let eng = self
-            .inner
-            .as_mut()
-            .ok_or_else(|| KernelError::StateError("FeedbackHstEngine moved".into()))?;
-        Ok(eng.request_feedback(x.as_slice()?)?)
+        Ok(self.inner.request_feedback(x.as_slice()?)?)
     }
 
     fn provide_feedback(&mut self, x: PyReadonlyArray1<'_, f64>, label: i64) -> PyResult<()> {
-        let eng = self
-            .inner
-            .as_mut()
-            .ok_or_else(|| KernelError::StateError("FeedbackHstEngine moved".into()))?;
-        Ok(eng.provide_feedback(x.as_slice()?, label)?)
+        Ok(self.inner.provide_feedback(x.as_slice()?, label)?)
     }
 
-    fn reset_feedback(&mut self) -> PyResult<()> {
-        let eng = self
-            .inner
-            .as_mut()
-            .ok_or_else(|| KernelError::StateError("FeedbackHstEngine moved".into()))?;
-        eng.reset_feedback();
-        Ok(())
+    fn reset_feedback(&mut self) {
+        self.inner.reset_feedback();
     }
 
     fn fit_hst_batch(&mut self, py: Python<'_>, x: PyReadonlyArray2<'_, f64>) -> PyResult<()> {
-        let eng = self
-            .inner
-            .as_mut()
-            .ok_or_else(|| KernelError::StateError("FeedbackHstEngine moved".into()))?;
-        crate::models::py_fit_batch_2d(&mut eng.hst, py, x)
+        crate::models::py_fit_batch_2d(&mut self.inner.hst, py, x)
     }
 
     fn fit_partial(&mut self, x: PyReadonlyArray1<'_, f64>) -> PyResult<()> {
-        let eng = self
-            .inner
-            .as_mut()
-            .ok_or_else(|| KernelError::StateError("FeedbackHstEngine moved".into()))?;
-        Ok(eng.fit_partial(x.as_slice()?)?)
+        Ok(self.inner.fit_partial(x.as_slice()?)?)
     }
 
     fn score_partial(&self, x: PyReadonlyArray1<'_, f64>) -> PyResult<f64> {
-        let eng = self
-            .inner
-            .as_ref()
-            .ok_or_else(|| KernelError::StateError("FeedbackHstEngine moved".into()))?;
-        Ok(eng.score_partial(x.as_slice()?)?)
+        Ok(self.inner.score_partial(x.as_slice()?)?)
     }
 
     fn fit_score_partial(&mut self, x: PyReadonlyArray1<'_, f64>) -> PyResult<f64> {
-        let eng = self
-            .inner
-            .as_mut()
-            .ok_or_else(|| KernelError::StateError("FeedbackHstEngine moved".into()))?;
-        Ok(eng.fit_score_partial(x.as_slice()?)?)
+        Ok(self.inner.fit_score_partial(x.as_slice()?)?)
     }
 
     fn fit_batch(&mut self, py: Python<'_>, x: PyReadonlyArray2<'_, f64>) -> PyResult<()> {
-        let eng = self
-            .inner
-            .as_mut()
-            .ok_or_else(|| KernelError::StateError("FeedbackHstEngine moved".into()))?;
-        crate::models::py_fit_batch_2d(eng, py, x)
+        crate::models::py_fit_batch_2d(&mut self.inner, py, x)
     }
 
     fn score_batch<'py>(
@@ -1191,11 +1163,7 @@ impl PyFeedbackHstEngine {
         py: Python<'py>,
         x: PyReadonlyArray2<'_, f64>,
     ) -> PyResult<Bound<'py, PyArray1<f64>>> {
-        let eng = self
-            .inner
-            .as_ref()
-            .ok_or_else(|| KernelError::StateError("FeedbackHstEngine moved".into()))?;
-        crate::models::py_score_batch_2d(eng, py, x)
+        crate::models::py_score_batch_2d(&self.inner, py, x)
     }
 
     fn fit_score_batch<'py>(
@@ -1203,11 +1171,7 @@ impl PyFeedbackHstEngine {
         py: Python<'py>,
         x: PyReadonlyArray2<'_, f64>,
     ) -> PyResult<Bound<'py, PyArray1<f64>>> {
-        let eng = self
-            .inner
-            .as_mut()
-            .ok_or_else(|| KernelError::StateError("FeedbackHstEngine moved".into()))?;
-        crate::models::py_fit_score_batch_2d(eng, py, x)
+        crate::models::py_fit_score_batch_2d(&mut self.inner, py, x)
     }
 
     fn score_batch_f32<'py>(
@@ -1215,11 +1179,7 @@ impl PyFeedbackHstEngine {
         py: Python<'py>,
         x: PyReadonlyArray2<'_, f32>,
     ) -> PyResult<Bound<'py, PyArray1<f64>>> {
-        let eng = self
-            .inner
-            .as_ref()
-            .ok_or_else(|| KernelError::StateError("FeedbackHstEngine moved".into()))?;
-        crate::models::py_score_batch_2d_f32(eng, py, x)
+        crate::models::py_score_batch_2d_f32(&self.inner, py, x)
     }
 
     fn fit_score_batch_f32<'py>(
@@ -1227,34 +1187,26 @@ impl PyFeedbackHstEngine {
         py: Python<'py>,
         x: PyReadonlyArray2<'_, f32>,
     ) -> PyResult<Bound<'py, PyArray1<f64>>> {
-        let eng = self
-            .inner
-            .as_mut()
-            .ok_or_else(|| KernelError::StateError("FeedbackHstEngine moved".into()))?;
-        crate::models::py_fit_score_batch_2d_f32(eng, py, x)
+        crate::models::py_fit_score_batch_2d_f32(&mut self.inner, py, x)
     }
 
-    fn to_bytes<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyBytes>> {
-        let eng = self
-            .inner
-            .as_ref()
-            .ok_or_else(|| KernelError::StateError("FeedbackHstEngine moved".into()))?;
-        Ok(PyBytes::new(py, &eng.to_bytes()))
+    fn to_bytes<'py>(&self, py: Python<'py>) -> Bound<'py, PyBytes> {
+        PyBytes::new(py, &self.inner.to_bytes())
     }
 
     #[classmethod]
     fn from_bytes(_cls: &Bound<'_, PyType>, data: &[u8]) -> PyResult<Self> {
         Ok(Self {
-            inner: Some(FeedbackHstEngine::from_bytes(data)?),
+            inner: FeedbackHstEngine::from_bytes(data)?,
         })
     }
 
-    fn __getstate__<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyBytes>> {
+    fn __getstate__<'py>(&self, py: Python<'py>) -> Bound<'py, PyBytes> {
         self.to_bytes(py)
     }
 
     fn __setstate__(&mut self, state: &[u8]) -> PyResult<()> {
-        self.inner = Some(FeedbackHstEngine::from_bytes(state)?);
+        self.inner = FeedbackHstEngine::from_bytes(state)?;
         Ok(())
     }
 }

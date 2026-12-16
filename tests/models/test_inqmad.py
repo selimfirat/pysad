@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import warnings
+
 import numpy as np
 import pytest
 
@@ -145,3 +147,16 @@ def test_inqmad_buffer_resize_floor_and_dense_floor() -> None:
         model.fit_partial(np.zeros(2))
     rho = model.rho
     assert rho.shape == (600, 600)
+
+
+def test_inqmad_python_emits_no_matmul_warnings() -> None:
+    rng = np.random.RandomState(0)
+    X = rng.normal(size=(40, 4))
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        model = Inqmad(input_shape=4, dim_x=512, initial_size=16, random_state=0)
+        scores = model.fit_score(X)
+    assert model._rust_engine is None
+    assert np.isfinite(scores).all()
+    runtime_warnings = [w for w in caught if issubclass(w.category, RuntimeWarning)]
+    assert runtime_warnings == []

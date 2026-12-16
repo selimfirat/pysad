@@ -29,7 +29,8 @@ def _states(
     X: NDArray[np.float64], weights: NDArray[np.float64], offset: NDArray[np.float64]
 ) -> NDArray[np.float64]:
     """The unit-norm random Fourier feature states of the rows of ``X``."""
-    vals: NDArray[np.float64] = np.cos(np.atleast_2d(X) @ weights + offset)
+    # Use np.dot rather than @ to avoid spurious Accelerate BLAS FPE warnings on macOS.
+    vals: NDArray[np.float64] = np.cos(np.dot(np.atleast_2d(X), weights) + offset)
     vals /= np.linalg.norm(vals, axis=1, keepdims=True)
     return vals
 
@@ -80,9 +81,10 @@ def _adapt_features(
         np.exp(target, out=target)
         np.copyto(w32, params[0])
         np.copyto(b32, params[1])
-        np.matmul(x, w32, out=zx)
+        # Use np.dot rather than np.matmul/@ to avoid spurious Accelerate BLAS FPE warnings on macOS.
+        np.dot(x, w32, out=zx)
         zx += b32
-        np.matmul(y, w32, out=zy)
+        np.dot(y, w32, out=zy)
         zy += b32
         np.cos(zx, out=px)
         np.cos(zy, out=py)
@@ -117,7 +119,7 @@ def _adapt_features(
         zy /= ny
         dzy *= zy
         # The divisions above re-use nx, ny which already have the epsilon floor.
-        grads = [x.T @ dzx + y.T @ dzy, dzx.sum(axis=0) + dzy.sum(axis=0)]
+        grads = [np.dot(x.T, dzx) + np.dot(y.T, dzy), dzx.sum(axis=0) + dzy.sum(axis=0)]
         lr = learning_rate + (1e-7 - learning_rate) * (step - 1) / num_steps
         for idx, (grad, (m, v)) in enumerate(zip(grads, moments, strict=True)):
             m += (1 - beta1) * (grad - m)
@@ -284,7 +286,7 @@ class Inqmad(BaseModel):
                 raise RuntimeError("Inqmad state buffer weights are not initialized.")
             states = self._states_buf[: self._num_states]
             weights = weights_buf[: self._num_states] * self._rho_scale
-            self._rho = (states.T * weights) @ states
+            self._rho = np.dot(states.T * weights, states)
             self._states_buf = None
             self._weights_buf = None
             self._num_states = 0
@@ -360,7 +362,7 @@ class Inqmad(BaseModel):
         if psi.shape[0] != dim_x:
             psi = np.empty(dim_x, dtype=np.float64)
             self._psi_buf = psi
-        np.matmul(scaled, self.weights, out=psi)
+        np.dot(scaled, self.weights, out=psi)
         psi += self.offset
         np.cos(psi, out=psi)
         psi /= float(np.sqrt(ddot(psi, psi)))
@@ -372,7 +374,7 @@ class Inqmad(BaseModel):
             if self._proj_buf.shape[0] < k:
                 self._proj_buf = np.empty(len(self._states_buf), dtype=np.float64)
             proj = self._proj_buf[:k]
-            np.matmul(self._states_buf[:k], psi, out=proj)
+            np.dot(self._states_buf[:k], psi, out=proj)
             np.square(proj, out=proj)
             return psi, self._rho_scale * float(ddot(self._weights_buf[:k], proj))
 
@@ -403,7 +405,7 @@ class Inqmad(BaseModel):
             self.rng,
         )
         states = _states(initial, self.weights, self.offset)
-        gram = states @ states.T
+        gram = np.dot(states, states.T)
         np.square(gram, out=gram)
         densities = gram.mean(axis=1)
         self.tau = float(np.quantile(densities, self.beta))

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
@@ -8,6 +9,7 @@ from scipy.linalg import blas as _blas
 from sklearn.kernel_approximation import RBFSampler
 from sklearn.utils import check_random_state
 
+from pysad import _kernels
 from pysad.core.base_model import BaseModel
 from pysad.utils.validation import _finite_float, _int_at_least
 
@@ -182,7 +184,27 @@ class Inqmad(BaseModel):
         self.learning_rate = _finite_float(learning_rate, "learning_rate")
         if self.learning_rate <= 0:
             raise ValueError(f"learning_rate must be positive, got {self.learning_rate}.")
+        self._input_shape = input_shape
         self.rng = check_random_state(random_state)
+        mt_state = _kernels.mt_state_from_random_state(self.rng)
+        self._rust_engine = (
+            _kernels.InqmadEngine(
+                input_shape=input_shape,
+                dim_x=dim_x,
+                sigma=sigma,
+                initial_size=self.initial_size,
+                alpha=self.alpha,
+                beta=self.beta,
+                learning_rate=self.learning_rate,
+                seed=0,
+                mt_keys=mt_state[0],
+                mt_pos=mt_state[1],
+                mt_has_gauss=mt_state[2],
+                mt_gauss=mt_state[3],
+            )
+            if _kernels.should_use_rust(None, _kernels.InqmadEngine)
+            else None
+        )
         sampler = RBFSampler(gamma=self.gamma, n_components=dim_x, random_state=self.rng)
         sampler.fit(np.zeros((1, input_shape)))
         self.weights = sampler.random_weights_
@@ -205,16 +227,33 @@ class Inqmad(BaseModel):
         self._rho: NDArray[np.float64] | None = None
         self._rho_scale = 1.0
         self._rho_dirty = False
-        self.tau: float | None = None
+        self._py_tau: float | None = None
+
+    @property
+    def tau(self) -> float | None:
+        if self._rust_engine is not None and not _kernels._verify_active:
+            val: float | None = self._rust_engine.tau
+            return val
+        return self._py_tau
+
+    @tau.setter
+    def tau(self, value: float | None) -> None:
+        self._py_tau = value
 
     @property
     def initial(self) -> NDArray[np.float64] | None:
+        if self._rust_engine is not None and not _kernels._verify_active:
+            res: NDArray[np.float64] | None = self._rust_engine.get_initial()
+            return res
         if self._initial_buf is None:
             return None
         return self._initial_buf[: self._initial_len]
 
     @initial.setter
     def initial(self, value: NDArray[np.float64] | None) -> None:
+        if self._rust_engine is not None and not _kernels._verify_active:
+            arr_rs = None if value is None else np.ascontiguousarray(value, dtype=np.float64)
+            self._rust_engine.set_initial(arr_rs)
         if value is None:
             self._initial_buf = None
             self._initial_len = 0
@@ -258,11 +297,17 @@ class Inqmad(BaseModel):
 
     @property
     def rho(self) -> NDArray[np.float64] | None:
+        if self._rust_engine is not None and not _kernels._verify_active:
+            res: NDArray[np.float64] | None = self._rust_engine.get_rho()
+            return res
         self._materialize_rho()
         return self._rho
 
     @rho.setter
     def rho(self, value: NDArray[np.float64] | None) -> None:
+        if self._rust_engine is not None and not _kernels._verify_active:
+            arr = None if value is None else np.ascontiguousarray(value, dtype=np.float64)
+            self._rust_engine.set_rho(arr)
         self._states_buf = None
         self._weights_buf = None
         self._num_states = 0
@@ -462,6 +507,15 @@ class Inqmad(BaseModel):
             ValueError: If `X` is not of shape (input_shape,) or (1, input_shape). The model is left unchanged.
         """
         X = self._instance(X)
+        if self._rust_engine is not None:
+            arr = _kernels.as_1d_f64(X)
+            self._rust_engine.fit_partial(arr)
+            if _kernels._verify_active:
+                self._fit_partial_py(arr)
+            return self
+        return self._fit_partial_py(X)
+
+    def _fit_partial_py(self, X: NDArray[np.float64]) -> Inqmad:
         if self._rho is None and self._states_buf is None:
             self._fit(X, None, 0.0)
         else:
@@ -481,7 +535,15 @@ class Inqmad(BaseModel):
         Raises:
             ValueError: If `X` is not of shape (input_shape,) or (1, input_shape).
         """
-        return -self._measure(self._instance(X))[1]
+        X = self._instance(X)
+        if self._rust_engine is not None:
+            arr = _kernels.as_1d_f64(X)
+            s_rs = float(self._rust_engine.score_partial(arr))
+            if _kernels._verify_active:
+                s_py = float(-self._measure(arr)[1])
+                assert abs(s_rs - s_py) <= 1e-6, f"Inqmad score mismatch: {s_rs} vs {s_py}"
+            return s_rs
+        return -self._measure(X)[1]
 
     def fit_score_partial(self, X: NDArray[np.float64], y: int | None = None) -> float:
         r"""Scores the next instance against the density matrix :math:`\rho_t` (or the initial sample) before it, and then fits it, as in the paper's Algorithm 2. The instance's own state therefore does not add to its density.
@@ -497,7 +559,65 @@ class Inqmad(BaseModel):
             ValueError: If `X` is not of shape (input_shape,) or (1, input_shape). The model is left unchanged.
         """
         X = self._instance(X)
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return float(self._rust_engine.fit_score_partial(_kernels.as_1d_f64(X)))
         psi, density = self._measure(X)
         self._fit(X, psi, density)
+        score = float(-density)
+        if self._rust_engine is not None and _kernels._verify_active:
+            s_rs = float(self._rust_engine.fit_score_partial(_kernels.as_1d_f64(X)))
+            assert abs(s_rs - score) <= 1e-6, f"Inqmad fit_score mismatch: {s_rs} vs {score}"
+        return score
 
-        return -density
+    def fit(self, X: NDArray[Any], y: NDArray[Any] | None = None) -> Inqmad:
+        """Fits all instances in ``X`` sequentially."""
+        if (
+            self._rust_engine is not None
+            and (
+                arr := _kernels.prepare_batch_2d(
+                    self._rust_engine, X, y, expected_cols=self._input_shape
+                )
+            )
+            is not None
+        ):
+            self._rust_engine.fit_batch(np.asarray(arr, dtype=np.float64))
+            return self
+        super().fit(X, y)
+        return self
+
+    def score(self, X: NDArray[Any]) -> NDArray[np.float64]:
+        """Scores all instances in ``X`` without changing model state."""
+        if (
+            self._rust_engine is not None
+            and (
+                arr := _kernels.prepare_batch_2d(
+                    self._rust_engine, X, expected_cols=self._input_shape
+                )
+            )
+            is not None
+        ):
+            if arr.dtype == np.float32:
+                return np.asarray(self._rust_engine.score_batch_f32(arr), dtype=np.float64)
+            return np.asarray(
+                self._rust_engine.score_batch(np.asarray(arr, dtype=np.float64)), dtype=np.float64
+            )
+        return super().score(X)
+
+    def fit_score(self, X: NDArray[Any], y: NDArray[Any] | None = None) -> NDArray[np.float64]:
+        """Scores and fits all instances in ``X`` in prequential order."""
+        if (
+            self._rust_engine is not None
+            and (
+                arr := _kernels.prepare_batch_2d(
+                    self._rust_engine, X, y, expected_cols=self._input_shape
+                )
+            )
+            is not None
+        ):
+            if arr.dtype == np.float32:
+                return np.asarray(self._rust_engine.fit_score_batch_f32(arr), dtype=np.float64)
+            return np.asarray(
+                self._rust_engine.fit_score_batch(np.asarray(arr, dtype=np.float64)),
+                dtype=np.float64,
+            )
+        return super().fit_score(X, y)

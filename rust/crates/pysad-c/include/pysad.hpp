@@ -234,6 +234,21 @@ public:
         return Detector(detail::check_ptr(::pysad_detector_new_seasonal_esd(period, window_size, max_anomalies, alpha, direction, robust, use_median), "Failed to create SeasonalESD"));
     }
 
+    static Detector htm(double min_val, double max_val, size_t probationary_period = 750, bool likelihood = true, size_t num_columns = 2048, size_t num_cells_per_column = 32, uint32_t seed = 0) {
+        return Detector(detail::check_ptr(::pysad_detector_new_htm(min_val, max_val, probationary_period, likelihood, num_columns, num_cells_per_column, seed), "Failed to create HTM"));
+    }
+
+    static Detector inqmad(size_t input_shape, size_t dim_x = 2000, double sigma = 1.0, size_t initial_size = 500, double alpha = 0.01, double beta = 0.1, double learning_rate = 1e-3, uint32_t seed = 0) {
+        return Detector(detail::check_ptr(::pysad_detector_new_inqmad(input_shape, dim_x, sigma, initial_size, alpha, beta, learning_rate, seed), "Failed to create Inqmad"));
+    }
+
+    static Detector feedback_hst(std::span<const double> feature_mins, std::span<const double> feature_maxes, size_t window_size = 250, size_t num_trees = 25, size_t max_depth = 15, size_t feedback_budget = 30, double tau = 0.05, bool random_work_space = true, bool check_kl_divergence = true, double kl_alpha = 0.05, double replace_frac = 0.2, uint32_t seed = 0) {
+        if (feature_mins.size() != feature_maxes.size()) {
+            throw std::invalid_argument("feature_mins and feature_maxes size mismatch");
+        }
+        return Detector(detail::check_ptr(::pysad_detector_new_feedback_hst(feature_mins.data(), feature_maxes.data(), feature_mins.size(), window_size, num_trees, max_depth, feedback_budget, tau, random_work_space, check_kl_divergence, kl_alpha, replace_frac, seed), "Failed to create FeedbackHST"));
+    }
+
     void fit_partial(std::span<const double> x) {
         detail::check_rc(::pysad_detector_fit_partial(handle_.get(), x.data(), x.size()), "fit_partial failed");
     }
@@ -535,6 +550,24 @@ class RSForest : public Detector {
 public:
     explicit RSForest(size_t window_size = 512, size_t num_trees = 30, size_t max_depth = 15, size_t node_size_limit = 10, uint32_t seed = 0)
         : Detector(Detector::rs_forest(window_size, num_trees, max_depth, node_size_limit, seed)) {}
+};
+
+class HTM : public Detector {
+public:
+    HTM(double min_val, double max_val, size_t probationary_period = 750, bool likelihood = true, size_t num_columns = 2048, size_t num_cells_per_column = 32, uint32_t seed = 0)
+        : Detector(Detector::htm(min_val, max_val, probationary_period, likelihood, num_columns, num_cells_per_column, seed)) {}
+};
+
+class Inqmad : public Detector {
+public:
+    explicit Inqmad(size_t input_shape, size_t dim_x = 2000, double sigma = 1.0, size_t initial_size = 500, double alpha = 0.01, double beta = 0.1, double learning_rate = 1e-3, uint32_t seed = 0)
+        : Detector(Detector::inqmad(input_shape, dim_x, sigma, initial_size, alpha, beta, learning_rate, seed)) {}
+};
+
+class FeedbackHST : public Detector {
+public:
+    FeedbackHST(std::span<const double> feature_mins, std::span<const double> feature_maxes, size_t window_size = 250, size_t num_trees = 25, size_t max_depth = 15, size_t feedback_budget = 30, double tau = 0.05, bool random_work_space = true, bool check_kl_divergence = true, double kl_alpha = 0.05, double replace_frac = 0.2, uint32_t seed = 0)
+        : Detector(Detector::feedback_hst(feature_mins, feature_maxes, window_size, num_trees, max_depth, feedback_budget, tau, random_work_space, check_kl_divergence, kl_alpha, replace_frac, seed)) {}
 };
 
 // Drift Meters, Postprocessors, and Metrics RAII wrappers

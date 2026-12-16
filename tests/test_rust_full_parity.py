@@ -20,6 +20,7 @@ from pysad.models import (
     D3,
     DAMP,
     DILOF,
+    HTM,
     KELOS,
     KNNCAD,
     LODA,
@@ -36,9 +37,11 @@ from pysad.models import (
     DriftAdaptiveDetector,
     ExactStorm,
     EXPoSE,
+    FeedbackHST,
     FluxEV,
     HalfSpaceTrees,
     IncrementalLOF,
+    Inqmad,
     KitNet,
     LocalOutlierProbability,
     MedianAbsoluteDeviation,
@@ -1851,3 +1854,220 @@ def test_decision_and_auto_period_rust_python_parity() -> None:
             window_size=50, auto_period=True, min_period=4, max_period=30, alpha=0.01
         ).fit_score(X_uv)
     assert np.allclose(s_py, s_rs, rtol=1e-8, atol=1e-9)
+
+
+@pytest.mark.parametrize(
+    ("name", "factory", "stream_kind"),
+    [
+        (
+            "HTM_raw",
+            lambda: HTM(
+                min_val=-2.0,
+                max_val=4.0,
+                probationary_period=12,
+                likelihood=False,
+                num_columns=32,
+                num_cells_per_column=4,
+                random_state=42,
+            ),
+            "timestamped",
+        ),
+        (
+            "HTM_likelihood",
+            lambda: HTM(
+                min_val=-2.0,
+                max_val=4.0,
+                probationary_period=12,
+                likelihood=True,
+                num_columns=32,
+                num_cells_per_column=4,
+                random_state=42,
+            ),
+            "timestamped",
+        ),
+        (
+            "Inqmad_states",
+            lambda: Inqmad(input_shape=3, dim_x=16, initial_size=10, alpha=0.05, random_state=42),
+            "multivariate",
+        ),
+        (
+            "Inqmad_dense",
+            lambda: Inqmad(input_shape=3, dim_x=6, initial_size=12, alpha=0.05, random_state=42),
+            "multivariate",
+        ),
+        (
+            "FeedbackHST",
+            lambda: FeedbackHST(
+                feature_mins=np.full(3, -3.0),
+                feature_maxes=np.full(3, 3.0),
+                window_size=10,
+                num_trees=6,
+                max_depth=3,
+                feedback_budget=3,
+                kl_alpha=0.2,
+                max_epochs=15,
+                score_transition_window=2,
+                random_state=42,
+            ),
+            "multivariate",
+        ),
+    ],
+)
+def test_htm_inqmad_feedback_hst_rust_python_parity(name: str, factory, stream_kind: str) -> None:
+    if stream_kind == "timestamped":
+        vals = 0.5 + 0.3 * np.sin(np.arange(45) * 0.4)
+        vals[30] = 6.0  # trigger spatial anomaly on HTM
+        X = np.column_stack([3600.0 * np.arange(len(vals)), vals]).astype(np.float64)
+    else:
+        X = np.random.RandomState(19).normal(0.0, 0.7, size=(45, 3)).astype(np.float64)
+    X_f32 = X.astype(np.float32)
+
+    with use_backend("python"):
+        m_py = factory()
+        s_py = np.array([m_py.fit_score_partial(x) for x in X], dtype=np.float64)
+        pre_py = factory().score_partial(X[0])
+
+    with use_backend("rust"):
+        pre_rs = factory().score_partial(X[0])
+        m_rs = factory()
+        s_rs = np.array([m_rs.fit_score_partial(x) for x in X], dtype=np.float64)
+        s_batch = factory().fit_score(X)
+        s_f32 = factory().fit_score(X_f32)
+        m_split = factory()
+        s_split = []
+        for x in X[:25]:
+            s_split.append(m_split.score_partial(x))
+            m_split.fit_partial(x)
+
+        assert abs(pre_py - pre_rs) <= 1e-10, f"{name} initial score_partial mismatch"
+        assert np.allclose(s_py, s_rs, rtol=1e-6, atol=1e-7), f"{name} partial mismatch"
+        assert np.allclose(s_py, s_batch, rtol=1e-6, atol=1e-7), f"{name} batch mismatch"
+        assert s_f32.shape == (len(X),) and np.all(np.isfinite(s_f32))
+        assert np.allclose(s_py[:25], np.array(s_split), rtol=1e-6, atol=1e-7)
+
+        restored = pickle.loads(pickle.dumps(m_split))
+        for x in X[25:35]:
+            assert abs(m_split.score_partial(x) - restored.score_partial(x)) <= 1e-11
+            assert abs(m_split.fit_score_partial(x) - restored.fit_score_partial(x)) <= 1e-11
+
+        pipe_rs = StreamPipeline(
+            preprocessors=(),
+            model=factory(),
+            postprocessors=(ZScorePostprocessor(window_size=10),),
+        )
+        assert pipe_rs._fused_engines() is not None
+        s_pipe_rs = pipe_rs.fit_score(X)
+
+        if stream_kind != "timestamped":
+            ens_rs = ModelEnsemble(
+                [factory(), LODA(num_bins=5, num_random_cuts=10, random_state=7)]
+            )
+            s_ens_rs = ens_rs.fit_score(X)
+            drift_rs = DriftAdaptiveDetector(factory, threshold=50.0)
+            s_drift_rs = drift_rs.fit_score(X)
+
+    with use_backend("python"):
+        pipe_py = StreamPipeline(
+            preprocessors=(),
+            model=factory(),
+            postprocessors=(ZScorePostprocessor(window_size=10),),
+        )
+        s_pipe_py = pipe_py.fit_score(X)
+        if stream_kind != "timestamped":
+            ens_py = ModelEnsemble(
+                [factory(), LODA(num_bins=5, num_random_cuts=10, random_state=7)]
+            )
+            s_ens_py = ens_py.fit_score(X)
+            drift_py = DriftAdaptiveDetector(factory, threshold=50.0)
+            s_drift_py = drift_py.fit_score(X)
+
+    assert np.allclose(s_pipe_rs, s_pipe_py, rtol=1e-6, atol=1e-7)
+    if stream_kind != "timestamped":
+        assert np.allclose(s_ens_rs, s_ens_py, rtol=1e-6, atol=1e-7)
+        assert np.allclose(s_drift_rs, s_drift_py, rtol=1e-6, atol=1e-7)
+
+    with use_backend("verify"):
+        m_vf = factory()
+        for x in X[:25]:
+            assert np.isfinite(m_vf.fit_score_partial(x))
+        assert np.isfinite(m_vf.score_partial(X[25]))
+        m_vf.fit_partial(X[25])
+
+
+def test_feedback_hst_feedback_and_explain_parity() -> None:
+    rng = np.random.RandomState(11)
+    X_init = rng.uniform(-0.8, 0.8, size=(10, 2))
+    stream = np.vstack([rng.uniform(-0.8, 0.8, size=(20, 2)), rng.uniform(0.6, 0.99, size=(12, 2))])
+
+    def make() -> FeedbackHST:
+        return FeedbackHST(
+            feature_mins=[-1.0, -1.0],
+            feature_maxes=[1.0, 1.0],
+            window_size=8,
+            num_trees=5,
+            max_depth=3,
+            feedback_budget=3,
+            tau=0.2,
+            initial_window_X=X_init,
+            max_epochs=15,
+            score_transition_window=2,
+            random_state=17,
+        )
+
+    def run_cycle(m: FeedbackHST):
+        q = []
+        s = []
+        for x in stream:
+            s.append(m.fit_score_partial(x))
+            q.append(m.request_feedback(x))
+        m.provide_feedback(np.array([0.0, 0.0]), 0)
+        m.provide_feedback(np.array([0.95, 0.95]), 1)
+        post = [m.score_partial(np.array([0.95, 0.95])) for _ in range(3)]
+        sc_exp, exp = m.score_explain_partial(np.array([0.95, 0.95]))
+        used = m.get_feedback_used()
+        m.reset_feedback()
+        return np.array(s), q, post, sc_exp, exp, used, m.get_feedback_used()
+
+    with use_backend("python"):
+        res_py = run_cycle(make())
+    with use_backend("rust"):
+        res_rs = run_cycle(make())
+
+    assert np.allclose(res_py[0], res_rs[0], rtol=1e-7, atol=1e-8)
+    assert res_py[1] == res_rs[1]
+    assert np.allclose(res_py[2], res_rs[2], rtol=1e-7, atol=1e-8)
+    assert res_rs[3] == pytest.approx(res_py[3], rel=1e-7, abs=1e-8)
+    assert np.allclose(res_py[4], res_rs[4], rtol=1e-7, atol=1e-8)
+    assert res_py[5] == res_rs[5] == 2
+    assert res_py[6] == res_rs[6] == 0
+
+
+def test_wave_b_snapshot_roundtrip_and_corruption() -> None:
+    engines = [
+        (_kernels.HtmEngine, lambda: _kernels.HtmEngine(-1.0, 2.0, 10, True, 16, 4, 1)),
+        (
+            _kernels.InqmadEngine,
+            lambda: _kernels.InqmadEngine(3, 8, 1.0, 4, 0.05, 0.1, 1e-3, 1),
+        ),
+        (
+            _kernels.FeedbackHstEngine,
+            lambda: _kernels.FeedbackHstEngine(np.zeros(3), np.ones(3), 8, 4, 3, 2, 0.1, seed=1),
+        ),
+    ]
+    X = np.random.RandomState(5).normal(0.5, 0.3, size=(12, 3)).astype(np.float64)
+    for cls, factory in engines:
+        eng = factory()
+        if cls is _kernels.HtmEngine:
+            pts = np.column_stack([3600.0 * np.arange(12), X[:, 0]]).astype(np.float64)
+            eng.fit_score_batch(pts)
+            probe = pts[-1]
+        else:
+            eng.fit_score_batch(X)
+            probe = X[-1]
+        snap = eng.to_bytes()
+        restored = cls.from_bytes(snap)
+        assert restored.score_partial(probe) == pytest.approx(eng.score_partial(probe), abs=1e-12)
+        bad = bytearray(snap)
+        bad[-1] ^= 0xFF
+        with pytest.raises(ValueError):
+            cls.from_bytes(bytes(bad))

@@ -8,6 +8,7 @@ from numpy.typing import NDArray
 from scipy.sparse import csr_matrix
 from sklearn.utils import check_random_state
 
+from pysad import _kernels
 from pysad.core.base_model import BaseModel
 from pysad.models.half_space_trees import HalfSpaceTrees
 
@@ -338,7 +339,7 @@ class FeedbackHST(BaseModel):
             window_size=window_size,
             num_trees=num_trees,
             max_depth=max_depth,
-            initial_window_X=initial_window_X,
+            initial_window_X=None,
             random_work_space=random_work_space,
             random_state=self._rng,
         )
@@ -350,6 +351,48 @@ class FeedbackHST(BaseModel):
         self.num_trees = self._hst.num_trees
         self.random_work_space = self._hst.random_work_space
         self.num_dimensions = self._hst.num_dimensions
+
+        mt_state = _kernels.mt_state_from_random_state(self._rng)
+        self._rust_engine = (
+            _kernels.FeedbackHstEngine(
+                feature_mins=self.feature_mins,
+                feature_maxes=self.feature_maxes,
+                window_size=self.window_size,
+                num_trees=self.num_trees,
+                max_depth=self.max_depth,
+                feedback_budget=self.feedback_budget,
+                tau=self.tau,
+                random_work_space=self.random_work_space,
+                check_kl_divergence=self.check_kl_divergence,
+                kl_alpha=self.kl_alpha,
+                replace_frac=self.replace_frac,
+                learning_rate=self.learning_rate,
+                max_epochs=self.max_epochs,
+                rmsprop_decay=self.rmsprop_decay,
+                rmsprop_eps=self.rmsprop_eps,
+                prior_influence=self.prior_influence,
+                score_transition_window=self.score_transition_window,
+                seed=0,
+                split_atts=self._hst.split_atts.astype(np.uint16, copy=False),
+                split_values=self._hst.split_values,
+                mt_keys=mt_state[0],
+                mt_pos=mt_state[1],
+                mt_has_gauss=mt_state[2],
+                mt_gauss=mt_state[3],
+            )
+            if (
+                self.num_dimensions <= 65536
+                and self.max_depth <= 20
+                and _kernels.should_use_rust(None, _kernels.FeedbackHstEngine)
+            )
+            else None
+        )
+        if initial_window_X is not None:
+            if self._rust_engine is not None:
+                init_arr = np.ascontiguousarray(initial_window_X, dtype=np.float64)
+                self._rust_engine.fit_hst_batch(init_arr)
+            if self._rust_engine is None or _kernels._verify_active:
+                self._hst.fit(initial_window_X)
 
         # Active learning state
         self._feedback_used = 0
@@ -709,6 +752,27 @@ class FeedbackHST(BaseModel):
         self._hst.is_first_window = True
         self._hst.step = 0
 
+    def _sync_hst_from_rust(self) -> None:
+        if self._rust_engine is None:
+            return
+        num_splits = 2**self.max_depth - 1
+        num_nodes = self._hst._num_nodes
+        self._hst._rust_engine = None
+        self._hst.split_atts = np.asarray(
+            self._rust_engine.hst_split_atts(), dtype=self._hst.split_atts.dtype
+        ).reshape(self.num_trees, num_splits)
+        self._hst.split_values = np.asarray(
+            self._rust_engine.hst_split_values(), dtype=np.float64
+        ).reshape(self.num_trees, num_splits)
+        self._hst._py_step = int(self._rust_engine.hst_step)
+        self._hst._py_is_first_window = bool(self._rust_engine.hst_is_first_window)
+        self._hst._py_l_mass = np.asarray(
+            self._rust_engine.hst_l_mass(), dtype=self._hst._mass_dtype
+        ).reshape(self.num_trees, num_nodes)
+        self._hst._py_r_mass = np.asarray(
+            self._rust_engine.hst_r_mass(), dtype=self._hst._mass_dtype
+        ).reshape(self.num_trees, num_nodes)
+
     def fit_partial(self, X: NDArray[Any], y: int | None = None) -> FeedbackHST:
         """Update the model with the next instance.
 
@@ -719,6 +783,15 @@ class FeedbackHST(BaseModel):
         Returns:
             FeedbackHST: The model itself.
         """
+        if self._rust_engine is not None:
+            arr = _kernels.as_1d_f64(X)
+            self._rust_engine.fit_partial(arr)
+            if _kernels._verify_active:
+                self._fit_partial_py(arr)
+            return self
+        return self._fit_partial_py(X)
+
+    def _fit_partial_py(self, X: NDArray[Any]) -> FeedbackHST:
         X = np.asarray(X, dtype=np.float64)
         self._hst.fit_partial(X)
         self._stream_buffer.append(X.copy())
@@ -744,6 +817,16 @@ class FeedbackHST(BaseModel):
         Returns:
             float: Anomaly score (higher = more anomalous).
         """
+        if self._rust_engine is not None:
+            arr = _kernels.as_1d_f64(X)
+            s_rs = float(self._rust_engine.score_partial(arr))
+            if _kernels._verify_active:
+                s_py = self._score_partial_py(arr)
+                assert abs(s_rs - s_py) <= 1e-6, f"FeedbackHST score mismatch: {s_rs} vs {s_py}"
+            return s_rs
+        return self._score_partial_py(X)
+
+    def _score_partial_py(self, X: NDArray[Any]) -> float:
         X = np.asarray(X, dtype=np.float64)
 
         # Base HST score (negative mass, so higher = more anomalous)
@@ -770,8 +853,74 @@ class FeedbackHST(BaseModel):
         # After transition, use ensemble score
         return ensemble_score
 
+    def fit_score_partial(self, X: NDArray[Any], y: int | None = None) -> float:
+        """Scores the next instance and then updates the model with it."""
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return float(self._rust_engine.fit_score_partial(_kernels.as_1d_f64(X)))
+        score = self._score_partial_py(X)
+        self._fit_partial_py(X)
+        if self._rust_engine is not None and _kernels._verify_active:
+            s_rs = float(self._rust_engine.fit_score_partial(_kernels.as_1d_f64(X)))
+            assert abs(s_rs - score) <= 1e-6, f"FeedbackHST fit_score mismatch: {s_rs} vs {score}"
+        return score
+
+    def fit(self, X: NDArray[Any], y: NDArray[Any] | None = None) -> FeedbackHST:
+        """Fits all instances in ``X`` sequentially."""
+        if (
+            self._rust_engine is not None
+            and (
+                arr := _kernels.prepare_batch_2d(
+                    self._rust_engine, X, y, expected_cols=self.num_dimensions
+                )
+            )
+            is not None
+        ):
+            self._rust_engine.fit_batch(np.asarray(arr, dtype=np.float64))
+            return self
+        super().fit(X, y)
+        return self
+
+    def score(self, X: NDArray[Any]) -> NDArray[np.float64]:
+        """Scores all instances in ``X`` without changing model state."""
+        if (
+            self._rust_engine is not None
+            and (
+                arr := _kernels.prepare_batch_2d(
+                    self._rust_engine, X, expected_cols=self.num_dimensions
+                )
+            )
+            is not None
+        ):
+            if arr.dtype == np.float32:
+                return np.asarray(self._rust_engine.score_batch_f32(arr), dtype=np.float64)
+            return np.asarray(
+                self._rust_engine.score_batch(np.asarray(arr, dtype=np.float64)), dtype=np.float64
+            )
+        return super().score(X)
+
+    def fit_score(self, X: NDArray[Any], y: NDArray[Any] | None = None) -> NDArray[np.float64]:
+        """Scores and fits all instances in ``X`` in prequential order."""
+        if (
+            self._rust_engine is not None
+            and (
+                arr := _kernels.prepare_batch_2d(
+                    self._rust_engine, X, y, expected_cols=self.num_dimensions
+                )
+            )
+            is not None
+        ):
+            if arr.dtype == np.float32:
+                return np.asarray(self._rust_engine.fit_score_batch_f32(arr), dtype=np.float64)
+            return np.asarray(
+                self._rust_engine.fit_score_batch(np.asarray(arr, dtype=np.float64)),
+                dtype=np.float64,
+            )
+        return super().fit_score(X, y)
+
     def should_query(self) -> bool:
         """Return True if the model can request a label (feedback budget not exhausted)."""
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return bool(self._rust_engine.should_query())
         return self._feedback_used < self.feedback_budget
 
     def request_feedback(self, X: NDArray[Any]) -> bool:
@@ -784,11 +933,23 @@ class FeedbackHST(BaseModel):
         including diversity via compact descriptions (QUERY_TYPE=8). This
         implementation only supports the basic top-tau strategy.
         """
-        if not self.should_query():
+        if self._rust_engine is not None:
+            arr = _kernels.as_1d_f64(X)
+            res_rs = bool(self._rust_engine.request_feedback(arr))
+            if _kernels._verify_active:
+                res_py = self._request_feedback_py(arr)
+                assert res_rs == res_py, (
+                    f"FeedbackHST request_feedback mismatch: {res_rs} vs {res_py}"
+                )
+            return res_rs
+        return self._request_feedback_py(X)
+
+    def _request_feedback_py(self, X: NDArray[Any]) -> bool:
+        if not self._feedback_used < self.feedback_budget:
             return False
 
         X = np.asarray(X, dtype=np.float64)
-        score = self.score_partial(X)
+        score = self._score_partial_py(X)
         self._unlabeled_buffer.append(X.copy())
         self._unlabeled_scores.append(score)
 
@@ -811,7 +972,16 @@ class FeedbackHST(BaseModel):
             X (np.ndarray): The instance that was queried.
             label (int): 1 for anomaly, 0 for nominal.
         """
-        if not self.should_query():
+        if self._rust_engine is not None:
+            arr = _kernels.as_1d_f64(X)
+            self._rust_engine.provide_feedback(arr, int(label))
+            if _kernels._verify_active:
+                self._provide_feedback_py(arr, label)
+            return
+        self._provide_feedback_py(X, label)
+
+    def _provide_feedback_py(self, X: NDArray[Any], label: int) -> None:
+        if not self._feedback_used < self.feedback_budget:
             return
 
         X = np.asarray(X, dtype=np.float64)
@@ -836,6 +1006,8 @@ class FeedbackHST(BaseModel):
 
     def explain_partial(self, X: NDArray[Any]) -> NDArray[np.float64]:
         """Return per-feature attribution (delegates to base HST)."""
+        if self._rust_engine is not None and not _kernels._verify_active:
+            self._sync_hst_from_rust()
         return self._hst.explain_partial(X)
 
     def score_explain_partial(self, X: NDArray[Any]) -> tuple[float, NDArray[np.float64]]:
@@ -850,12 +1022,18 @@ class FeedbackHST(BaseModel):
         Raises:
             ValueError: If `X` holds NaN.
         """
+        if self._rust_engine is not None and not _kernels._verify_active:
+            score = self.score_partial(X)
+            self._sync_hst_from_rust()
+            return score, self._hst.explain_partial(X)
         return self._score_and_explain_partial(
             np.asarray(X, dtype=np.float64), self.explain_partial
         )
 
     def get_feedback_used(self) -> int:
         """Return the number of feedback labels used so far."""
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return int(self._rust_engine.feedback_used)
         return self._feedback_used
 
     def get_feedback_budget(self) -> int:
@@ -864,6 +1042,8 @@ class FeedbackHST(BaseModel):
 
     def reset_feedback(self) -> None:
         """Reset the feedback state (for reuse on a new stream)."""
+        if self._rust_engine is not None:
+            self._rust_engine.reset_feedback()
         self._feedback_used = 0
         self._labeled_X.clear()
         self._labeled_y.clear()

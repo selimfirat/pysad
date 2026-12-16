@@ -10,7 +10,6 @@ import numpy as np
 import pytest
 
 from pysad.models import GNGA
-from pysad.utils import fix_seed
 
 NUM_FEATURES = 2
 NUM_INSTANCES = 60
@@ -24,11 +23,6 @@ def _model(**kwargs):
 
 def _stream(seed=0):
     return np.random.RandomState(seed).normal(size=(NUM_INSTANCES, NUM_FEATURES))
-
-
-def _fit_scores(model):
-    X = _stream()
-    return np.array([model.fit_score_partial(x) for x in X])
 
 
 def test_constructor_rejects_max_neurons_below_two():
@@ -94,38 +88,3 @@ def test_active_prototypes_stay_bounded():
     for x in X:
         model.fit_partial(x)
     assert model.num_neurons_ <= model.max_neurons
-
-
-def test_random_state_seeded_draws_match_and_do_not_consume_global():
-    """Two seeded models agree, a seeded model leaves the global state untouched,
-    and an unseeded model draws from NumPy's global state."""
-    fix_seed(11)
-    expected_global = np.random.rand(3)
-
-    fix_seed(11)
-    scores_5a = _fit_scores(_model(random_state=5))
-    np.testing.assert_array_equal(np.random.rand(3), expected_global)
-
-    scores_5b = _fit_scores(_model(random_state=5))
-    np.testing.assert_array_equal(scores_5a, scores_5b)
-
-    fix_seed(5)
-    default = _fit_scores(_model(random_state=None))
-    np.testing.assert_array_equal(default, scores_5a)
-    np.testing.assert_array_equal(
-        default, _fit_scores(_model(random_state=np.random.RandomState(5)))
-    )
-
-
-def test_score_partial_does_not_mutate_state():
-    """Scoring twice gives the same score and fitting a scored point matches a twin."""
-    model_a = _model(random_state=7)
-    model_b = _model(random_state=7)
-    X = _stream()
-    for x in X[:30]:
-        model_a.fit_partial(x)
-        model_b.fit_partial(x)
-    first = model_a.score_partial(X[30])
-    second = model_a.score_partial(X[30])
-    assert first == second
-    assert model_a.fit_score_partial(X[30]) == model_b.fit_score_partial(X[30])

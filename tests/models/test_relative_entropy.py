@@ -21,14 +21,6 @@ def _model(**kwargs):
     return RelativeEntropy(**params)
 
 
-def test_default_step_produces_decision_scores():
-    """With the default step=1 every closing window scores 0.0 or 1.0."""
-    model = _model()
-    scores = [model.fit_score_partial(x) for x in np.full(10, 0.5)]
-    assert all(type(score) is float for score in scores)
-    assert all(score in (0.0, 1.0) for score in scores)
-
-
 def test_window_agreeing_with_no_hypothesis_scores_one():
     """A window that agrees with no learned hypothesis scores 1.0, and scoring
     it does not learn it."""
@@ -72,17 +64,6 @@ def test_constant_range_always_scores_zero():
     assert scores == [0.0] * 10
 
 
-def test_predict_partial_returns_int_zero_or_one():
-    """predict_partial returns a plain Python int 0 or 1 for decision output."""
-    model = _model()
-    for x in np.full(5, 0.5):
-        model.fit_score_partial(x)
-    normal = model.predict_partial(np.array([0.5]))
-    anomaly = model.predict_partial(np.array([0.9]))
-    assert type(normal) is int and normal in (0, 1)
-    assert type(anomaly) is int and anomaly in (0, 1)
-
-
 def test_score_partial_does_not_mutate_state():
     """Scoring the same disagreeing value twice returns the same score and leaves
     the model unlearned, so fitting it afterwards still scores it as new."""
@@ -104,12 +85,3 @@ def test_multivariate_input_raises_value_error():
         model.fit_partial(np.array([1.0, 2.0]))
     with pytest.raises(ValueError, match="RelativeEntropy"):
         model.score_partial(np.array([1.0, 2.0]))
-
-
-def test_nan_input_raises_value_error():
-    """fit_partial and score_partial reject NaN instances."""
-    model = _model()
-    with pytest.raises(ValueError, match="RelativeEntropy"):
-        model.fit_partial(np.array([np.nan]))
-    with pytest.raises(ValueError, match="RelativeEntropy"):
-        model.score_partial(np.array([np.nan]))

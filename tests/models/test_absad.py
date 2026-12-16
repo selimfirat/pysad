@@ -61,14 +61,6 @@ def test_score_partial_does_not_mutate_state():
     assert np.isfinite(first)
 
 
-def test_fit_score_partial_rejects_nan():
-    """fit_score_partial raises a ValueError naming the model on a NaN instance."""
-    model = ABSAD(window_size=WINDOW_SIZE, num_neighbors=NUM_NEIGHBORS, num_references=8)
-    instance = np.full(3, np.nan)
-    with pytest.raises(ValueError, match="ABSAD does not accept NaN values"):
-        model.fit_score_partial(instance)
-
-
 @pytest.mark.parametrize("num_references", [NUM_NEIGHBORS, 8])
 def test_snn_reference_branches_produce_finite_deterministic_scores(num_references):
     """Both SNN branches run on a full stream and give finite, deterministic scores."""

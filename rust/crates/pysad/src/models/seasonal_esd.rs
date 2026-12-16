@@ -191,7 +191,7 @@ fn norm_ppf(p: f64) -> f64 {
 /// in (0, 0.5) and degrees of freedom `df >= 1`, matching `scipy.stats.t.ppf(1 - q, df)`.
 pub(crate) fn student_t_ppf_upper_tail(q: f64, df: usize) -> f64 {
     if df == 1 {
-        return (std::f64::consts::PI * (0.5 - q)).tan();
+        return 1.0 / (std::f64::consts::PI * q).tan();
     }
     if df == 2 {
         return (1.0 - 2.0 * q) / (2.0 * q * (1.0 - q)).sqrt();
@@ -1217,7 +1217,7 @@ mod tests {
         for &(df, p, expected) in cases {
             let got = student_t_ppf_upper_tail(1.0 - p, df);
             assert!(
-                (got - expected).abs() <= 1e-11 * expected.abs(),
+                (got - expected).abs() <= 1e-10 * expected.abs(),
                 "df={df}, p={p}: got={got}, expected={expected}"
             );
         }

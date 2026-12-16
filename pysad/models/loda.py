@@ -33,6 +33,15 @@ class LODA(BaseModel):
         window_size (int): Number of points after which the active and scoring histograms swap. The paper uses 256 (Default=256).
         random_state (int, np.random.RandomState or None): Seed or random number generator for the projections. None draws from NumPy's global random state, which `pysad.utils.fix_seed` seeds (Default=None).
         use_rust (bool or None): Whether to use the Rust engine when available. None follows the active PySAD backend (Default=None).
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.models import LODA
+        >>> rng = np.random.default_rng(0)
+        >>> model = LODA(num_bins=8, num_random_cuts=20, window_size=32, random_state=0)
+        >>> _ = model.fit_score(rng.normal(size=(40, 3)))
+        >>> model.score_partial(np.array([10.0, 10.0, 10.0])) > model.score_partial(np.zeros(3))
+        True
     """
 
     _rust_validates_1d_f64: ClassVar[bool] = True

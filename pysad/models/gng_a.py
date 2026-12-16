@@ -62,6 +62,15 @@ class GNGA(BaseModel):
     Attributes:
         threshold_ (float): The adaptive survival threshold tau.
         window_size_ (int): The current winning window length W.
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.models import GNGA
+        >>> rng = np.random.default_rng(0)
+        >>> model = GNGA(k=5, max_neurons=20, random_state=0)
+        >>> _ = model.fit_score(rng.normal(0.0, 0.2, size=(40, 3)))
+        >>> model.score_partial(np.array([10.0, 10.0, 10.0])) > model.score_partial(np.zeros(3))
+        True
     """
 
     _has_decision_rule: ClassVar[bool] = True

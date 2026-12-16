@@ -32,6 +32,15 @@ class SmartSifter(BaseModel):
         discount (float): The discounting parameter ``r``, in ``(0, 1)``. The paper uses ``0.0002`` on streams of about 100,000 points. The weight of a point decays by ``1 - r`` with each later point (Default=0.01).
         alpha (float): The smoothing parameter of the responsibilities, from 1.0 to 2.0 in the paper. It keeps each component weight above ``alpha * r / k`` (Default=2.0).
         random_state (int, np.random.RandomState or None): Seed or random number generator for the initial means. None draws from NumPy's global random state, which `pysad.utils.fix_seed` seeds (Default=None).
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.models import SmartSifter
+        >>> rng = np.random.default_rng(0)
+        >>> model = SmartSifter(num_components=2, discount=0.05, random_state=0)
+        >>> _ = model.fit_score(rng.normal(0.0, 0.2, size=(40, 3)))
+        >>> model.score_partial(np.array([10.0, 10.0, 10.0])) > model.score_partial(np.zeros(3))
+        True
     """
 
     def __init__(

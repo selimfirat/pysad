@@ -25,6 +25,15 @@ class OnlineKMeans(BaseModel):
         num_clusters (int): The number of clusters k of the paper. The model opens more centers than k by design (Default=10).
         max_centers (int): The largest number of centers that the model keeps. It must be greater than ``num_clusters``. When it is reached, a new center replaces the oldest one (Default=100).
         random_state (int, np.random.RandomState or None): Seed or random number generator for the decisions to open a center. None draws from NumPy's global random state, which `pysad.utils.fix_seed` seeds (Default=None).
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.models import OnlineKMeans
+        >>> rng = np.random.default_rng(0)
+        >>> model = OnlineKMeans(num_clusters=4, max_centers=20, random_state=0)
+        >>> _ = model.fit_score(rng.normal(0.0, 0.2, size=(40, 3)))
+        >>> model.score_partial(np.array([10.0, 10.0, 10.0])) > model.score_partial(np.zeros(3))
+        True
     """
 
     _rust_validates_1d_f64: ClassVar[bool] = True

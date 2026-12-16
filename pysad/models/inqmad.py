@@ -148,6 +148,15 @@ class Inqmad(BaseModel):
         beta (float): Expected proportion of anomalies, the quantile of the initial sample's densities that becomes the threshold :math:`\tau`. Must be a real number between 0 and 1 (Default=0.1).
         learning_rate (float): Initial learning rate of the adaptive Fourier features fit, the paper's :math:`lr_{base}`. Must be a positive real number (Default=1e-3).
         random_state (int, np.random.RandomState or None): Seed or random number generator for the random Fourier features, the uniform points and the pairs of the fit. None draws from NumPy's global random state, which `pysad.utils.fix_seed` seeds (Default=None).
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.models import Inqmad
+        >>> rng = np.random.default_rng(0)
+        >>> model = Inqmad(input_shape=3, dim_x=32, initial_size=20, random_state=0)
+        >>> _ = model.fit_score(rng.normal(0.0, 0.2, size=(30, 3)))
+        >>> model.score_partial(np.array([10.0, 10.0, 10.0])) > model.score_partial(np.zeros(3))
+        True
     """
 
     def __init__(

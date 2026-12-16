@@ -286,6 +286,15 @@ class RobustRandomCutForest(BaseModel):
         tree_size (int): The number of instances in the sample of each tree (Default=256).
         time_decay (float): How strongly the samples favor recent instances. An instance that came ``k`` instances later is ``exp(time_decay * k)`` times as likely to be kept. 0 keeps a uniform sample of the whole stream (Default=0.0).
         random_state (int, np.random.RandomState or None): Seed or random number generator for the cuts and the samples of the trees, which all share it. None draws from NumPy's global random state, which `pysad.utils.fix_seed` seeds (Default=None).
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.models import RobustRandomCutForest
+        >>> rng = np.random.default_rng(0)
+        >>> model = RobustRandomCutForest(num_trees=10, tree_size=32, random_state=0)
+        >>> _ = model.fit_score(rng.normal(0.0, 0.2, size=(40, 3)))
+        >>> model.score_partial(np.array([10.0, 10.0, 10.0])) > model.score_partial(np.zeros(3))
+        True
     """
 
     _rust_validates_1d_f64: ClassVar[bool] = True

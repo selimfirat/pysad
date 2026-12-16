@@ -159,6 +159,15 @@ class DenStream(BaseModel):
         o_micro_clusters_ (list[_DenStreamMicroCluster]): The outlier micro-clusters.
         timestamp_ (int): The current time step.
         prune_interval_ (int): The interval between pruning steps.
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.models import DenStream
+        >>> rng = np.random.default_rng(0)
+        >>> model = DenStream(epsilon=1.5, init_samples=20)
+        >>> _ = model.fit_score(rng.normal(0.0, 0.2, size=(30, 3)))
+        >>> model.score_partial(np.array([10.0, 10.0, 10.0])) > model.score_partial(np.zeros(3))
+        True
     """
 
     __bibtex__ = """

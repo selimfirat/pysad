@@ -69,6 +69,15 @@ class StreamingRHF(BaseModel):
         random_state (int, np.random.RandomState or None): The seed or random number generator used
             to draw the fixed per-node split seeds. None draws from NumPy's global random state,
             which `pysad.utils.fix_seed` seeds (Default=None).
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.models import StreamingRHF
+        >>> rng = np.random.default_rng(0)
+        >>> model = StreamingRHF(window_size=25, num_trees=10, height=4, random_state=0)
+        >>> _ = model.fit_score(rng.normal(0.0, 0.2, size=(30, 3)))
+        >>> model.score_partial(np.array([10.0, 10.0, 10.0])) > model.score_partial(np.zeros(3))
+        True
     """
 
     _output_kind = "score"

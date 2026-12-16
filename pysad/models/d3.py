@@ -30,6 +30,15 @@ class D3(BaseModel):
         sample_fraction (float): The size of the kernel sample, as a fraction of the window size (Default=0.05).
         max_radius (float): The radius r of the neighborhood (Default=0.01).
         random_state (int, np.random.RandomState or None): Seed or random number generator for the chain sample. None draws from NumPy's global random state, which `pysad.utils.fix_seed` seeds (Default=None).
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.models import D3
+        >>> rng = np.random.default_rng(0)
+        >>> model = D3(window_size=40, max_radius=0.5, random_state=0)
+        >>> _ = model.fit_score(rng.normal(0.0, 0.2, size=(40, 3)))
+        >>> model.score_partial(np.array([10.0, 10.0, 10.0])) > model.score_partial(np.zeros(3))
+        True
     """
 
     _rust_validates_1d_f64: ClassVar[bool] = True

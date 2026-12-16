@@ -28,6 +28,15 @@ class OnlineOneClassSVM(BaseModel):
         learning_rate (float): The constant learning rate, eta in the paper, in (0, 1). A larger value forgets old instances faster (Default=0.01).
         gamma (float or None): The inverse width ``1 / (2 * sigma ** 2)`` of the Gaussian kernel. None uses ``2 / num_features``, the width ``2 * sigma ** 2 = 0.5 * num_features`` of the experiment of the paper, whose features lie in [-1, 1] (Default=None).
         window_size (int): The number of most recent instances whose terms the expansion keeps, tau in the paper (Default=1000).
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.models import OnlineOneClassSVM
+        >>> rng = np.random.default_rng(0)
+        >>> model = OnlineOneClassSVM(window_size=40)
+        >>> _ = model.fit_score(rng.normal(0.0, 0.2, size=(40, 3)))
+        >>> model.score_partial(np.array([10.0, 10.0, 10.0])) > model.score_partial(np.zeros(3))
+        True
     """
 
     _rust_validates_1d_f64: ClassVar[bool] = True

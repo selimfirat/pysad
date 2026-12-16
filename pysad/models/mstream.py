@@ -41,6 +41,14 @@ class MStream(BaseModel):
 
     Raises:
         ValueError: If ``alpha`` is not in (0, 1).
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.models import MStream
+        >>> model = MStream(num_buckets=64, random_state=0)
+        >>> _ = model.fit_score(np.full((40, 3), 0.1))
+        >>> model.score_partial(np.array([10.0, 10.0, 10.0])) > model.score_partial(np.array([0.1, 0.1, 0.1]))
+        True
     """
 
     _rust_validates_1d_f64: ClassVar[bool] = True

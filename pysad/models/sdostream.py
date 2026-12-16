@@ -80,6 +80,15 @@ class SDOstream(BaseModel):
             observer, as of its last change.
         size_ (int): The number of observers in the model, at most `num_observers`.
         index_ (int): The number of instances that the model processed, which is the current time.
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.models import SDOstream
+        >>> rng = np.random.default_rng(0)
+        >>> model = SDOstream(num_observers=32, num_neighbors=4, random_state=0)
+        >>> _ = model.fit_score(rng.normal(size=(50, 3)))
+        >>> model.score_partial(np.array([10.0, 10.0, 10.0])) > model.score_partial(np.zeros(3))
+        True
     """
 
     _rust_validates_1d_f64: ClassVar[bool] = True

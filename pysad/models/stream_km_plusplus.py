@@ -54,6 +54,15 @@ class StreamKMPlusPlus(BaseModel):
         n_max (int): The stream length the level cap is sized for; the number of merge-and-reduce levels is capped at ``ceil(log2(n_max))`` (Default=1000000).
         random_state (int, np.random.RandomState or None): Seed or random number generator for the coreset sampling and the k-means++ seeding. None draws from NumPy's global random state, which `pysad.utils.fix_seed` seeds (Default=None).
         use_rust (bool or None): Whether to use the Rust engine when available. None follows the active PySAD backend (Default=None).
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.models import StreamKMPlusPlus
+        >>> rng = np.random.default_rng(0)
+        >>> model = StreamKMPlusPlus(num_clusters=3, coreset_size=16, random_state=0)
+        >>> _ = model.fit_score(rng.normal(0.0, 0.2, size=(30, 3)))
+        >>> model.score_partial(np.array([10.0, 10.0, 10.0])) > model.score_partial(np.zeros(3))
+        True
     """
 
     _rust_validates_1d_f64: ClassVar[bool] = True

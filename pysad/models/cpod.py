@@ -25,6 +25,15 @@ class CPOD(BaseModel):
         max_radius (float or None): Maximum radius for the near instance selection. If None, the method sets it from the first instances (Default=None).
         calibration_size (int): The number of first instances that set the radius when ``max_radius`` is None (Default=256).
         outlier_fraction (float): The fraction of the first instances with no neighbor in the radius, when ``max_radius`` is None (Default=0.05).
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.models import CPOD
+        >>> rng = np.random.default_rng(0)
+        >>> model = CPOD(window_size=30, max_radius=1.5)
+        >>> _ = model.fit_score(rng.normal(0.0, 0.2, size=(30, 3)))
+        >>> model.score_partial(np.array([10.0, 10.0, 10.0])) > model.score_partial(np.zeros(3))
+        True
     """
 
     _rust_validates_1d_f64: ClassVar[bool] = True

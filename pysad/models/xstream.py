@@ -26,6 +26,15 @@ class xStream(BaseModel):
         depth (int): The maximum depth for the chains (Default=15).
         window_size (int): The size (and the sliding length) of the reference window. For a short stream of a few thousand instances or fewer, use 25 (Default=256).
         random_state (int, np.random.RandomState or None): Seed or random number generator for the split features and shifts of the chains. None draws from NumPy's global random state, which `pysad.utils.fix_seed` seeds (Default=None).
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.models import xStream
+        >>> rng = np.random.default_rng(0)
+        >>> model = xStream(num_components=20, n_chains=20, depth=6, window_size=25, random_state=0)
+        >>> _ = model.fit_score(rng.normal(0.0, 0.2, size=(40, 3)))
+        >>> model.score_partial(np.array([10.0, 10.0, 10.0])) > model.score_partial(np.zeros(3))
+        True
     """
 
     _rust_validates_1d_f64: ClassVar[bool] = True

@@ -26,6 +26,15 @@ class EXPoSE(BaseModel):
         gamma (float): The width parameter of the RBF kernel ``exp(-gamma * ||x - y||^2)`` (Default=1.0).
         decay (float or None): The weight of the newest instance in the embedding, gamma in Section 5.1.2 of the paper, in [0, 1). None keeps the running mean of all fitted instances (Default=None).
         random_state (int, np.random.RandomState or None): Seed or random number generator for the random frequencies. None draws from NumPy's global random state, which `pysad.utils.fix_seed` seeds (Default=None).
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.models import EXPoSE
+        >>> rng = np.random.default_rng(0)
+        >>> model = EXPoSE(num_random_features=64, random_state=0)
+        >>> _ = model.fit_score(rng.normal(0.0, 0.2, size=(40, 3)))
+        >>> model.score_partial(np.array([10.0, 10.0, 10.0])) > model.score_partial(np.zeros(3))
+        True
     """
 
     _rust_validates_1d_f64: ClassVar[bool] = True

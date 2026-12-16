@@ -44,6 +44,15 @@ class StreamingAutoregressiveDetector(BaseModel):
 
     Raises:
         ValueError: If ``discount`` is not in ``(0, 1)``, or ``order`` is less than 1.
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.models import StreamingAutoregressiveDetector
+        >>> rng = np.random.default_rng(0)
+        >>> model = StreamingAutoregressiveDetector(order=2, discount=0.05)
+        >>> _ = model.fit_score(rng.normal(0.0, 0.1, size=(40, 1)))
+        >>> model.score_partial(np.array([5.0])) > model.score_partial(np.array([0.0]))
+        True
     """
 
     def __init__(

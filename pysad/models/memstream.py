@@ -51,6 +51,15 @@ class MemStream(BaseModel):
         learning_rate (float): Adam learning rate (Default=0.01).
         num_epochs (int): Full-batch denoising training passes on the initial block (Default=5000).
         random_state (int, np.random.RandomState or None): Seed or generator for weights and corruption noise. None uses NumPy's global generator (Default=None).
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.models import MemStream
+        >>> rng = np.random.default_rng(0)
+        >>> model = MemStream(window_size=16, num_epochs=50, random_state=0)
+        >>> _ = model.fit_score(rng.normal(0.0, 0.2, size=(20, 3)))
+        >>> model.score_partial(np.array([10.0, 10.0, 10.0])) > model.score_partial(np.zeros(3))
+        True
     """
 
     _has_decision_rule: ClassVar[bool] = True

@@ -228,6 +228,15 @@ class KitNet(BaseModel):
         learning_rate (float): The default stochastic gradient descent learning rate for all autoencoders in the KitNET instance (Default=0.1).
         hidden_ratio (float): The default ratio of hidden to visible neurons. E.g., 0.75 will cause roughly a 25% compression in the hidden layer (Default=0.75).
         random_state (int, np.random.RandomState or None): Seed or random number generator for the initial weights of the autoencoders, which all share it. None draws from NumPy's global random state, which `pysad.utils.fix_seed` seeds (Default=None).
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.models import KitNet
+        >>> rng = np.random.default_rng(0)
+        >>> model = KitNet(grace_feature_mapping=15, grace_anomaly_detector=15, random_state=0)
+        >>> _ = model.fit_score(rng.uniform(0.0, 0.2, size=(35, 4)))
+        >>> model.score_partial(np.full(4, 10.0)) > model.score_partial(np.full(4, 0.1))
+        True
     """
 
     _rust_validates_1d_f64: ClassVar[bool] = True

@@ -31,6 +31,15 @@ class RSHash(BaseModel):
     Raises:
         TypeError: If `decay` is not a real number (or is a bool), or if `num_components`, `num_hash_fns` or `hash_range` is not an integer (or is a bool).
         ValueError: If `decay` is not positive and finite, if `num_components`, `num_hash_fns` or `hash_range` is below 1, or if `feature_mins` and `feature_maxes` are not finite 1-D arrays of the same length with every minimum at most its maximum.
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.models import RSHash
+        >>> rng = np.random.default_rng(0)
+        >>> model = RSHash(feature_mins=[0.0, 0.0], feature_maxes=[1.0, 1.0], num_components=20, hash_range=128, random_state=0)
+        >>> _ = model.fit_score(rng.uniform(0.0, 0.2, size=(40, 2)))
+        >>> model.score_partial(np.array([0.9, 0.9])) > model.score_partial(np.array([0.1, 0.1]))
+        True
     """
 
     _rust_validates_1d_f64: ClassVar[bool] = True

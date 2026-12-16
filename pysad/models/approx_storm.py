@@ -30,6 +30,15 @@ class ApproxStorm(BaseModel):
         calibration_size (int): The number of first instances that set the radius when ``max_radius`` is None (Default=256).
         outlier_fraction (float): The fraction of the first instances with no neighbor in the radius, when ``max_radius`` is None (Default=0.05).
         random_state (int, np.random.RandomState or None): Seed or random number generator for the removed safe inliers. None draws from NumPy's global random state, which `pysad.utils.fix_seed` seeds (Default=None).
+
+    Examples:
+        >>> import numpy as np
+        >>> from pysad.models import ApproxStorm
+        >>> rng = np.random.default_rng(0)
+        >>> model = ApproxStorm(window_size=30, max_radius=1.5, num_neighbors=5, random_state=0)
+        >>> _ = model.fit_score(rng.normal(0.0, 0.2, size=(30, 3)))
+        >>> model.score_partial(np.array([10.0, 10.0, 10.0])) > model.score_partial(np.zeros(3))
+        True
     """
 
     _rust_validates_1d_f64: ClassVar[bool] = True

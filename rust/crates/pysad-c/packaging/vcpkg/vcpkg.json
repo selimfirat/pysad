@@ -1,6 +1,6 @@
 {
   "name": "pysad",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Pure C11 and C++20 streaming anomaly detection SDK backed by PySAD Rust kernels",
   "homepage": "https://github.com/selimfirat/pysad",
   "license": "BSD-3-Clause"

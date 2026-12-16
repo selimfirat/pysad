@@ -229,7 +229,7 @@ dependencies = [
 
 [[package]]
 name = "pysad"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "matrixmultiply",
  "numpy",
@@ -241,14 +241,14 @@ dependencies = [
 
 [[package]]
 name = "pysad-c"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "pysad",
 ]
 
 [[package]]
 name = "pysad-wasm"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "pysad",
  "wasm-bindgen",
@@ -256,7 +256,7 @@ dependencies = [
 
 [[package]]
 name = "pysad_kernels"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "pyo3",
  "pysad",

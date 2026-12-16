@@ -181,6 +181,9 @@ PySadDetector* pysad_detector_new_rs_forest(size_t window_size, size_t num_trees
 PySadDetector* pysad_detector_new_memstream(size_t window_size, double beta, size_t num_neighbors, double gamma, double learning_rate, size_t num_epochs, uint32_t seed);
 PySadDetector* pysad_detector_new_smart_sifter(size_t num_components, double discount, double alpha, uint32_t seed);
 PySadDetector* pysad_detector_new_seasonal_esd(size_t period, size_t window_size, double max_anomalies, double alpha, uint8_t direction, bool robust, bool use_median);
+PySadDetector* pysad_detector_new_htm(double min_val, double max_val, size_t probationary_period, bool likelihood, size_t num_columns, size_t num_cells_per_column, uint32_t seed);
+PySadDetector* pysad_detector_new_inqmad(size_t input_shape, size_t dim_x, double sigma, size_t initial_size, double alpha, double beta, double learning_rate, uint32_t seed);
+PySadDetector* pysad_detector_new_feedback_hst(const double* feature_mins, const double* feature_maxes, size_t dim, size_t window_size, size_t num_trees, size_t max_depth, size_t feedback_budget, double tau, bool random_work_space, bool check_kl_divergence, double kl_alpha, double replace_frac, uint32_t seed);
 
 PySadPipelineBuilder* pysad_pipeline_builder_new(void);
 void pysad_pipeline_builder_free(PySadPipelineBuilder* ptr);

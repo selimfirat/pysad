@@ -64,6 +64,9 @@ pub enum ModelTag {
     MemStream = 54,
     SmartSifter = 55,
     SeasonalEsd = 56,
+    Htm = 57,
+    Inqmad = 58,
+    FeedbackHst = 59,
     FusedPipeline = 100,
 }
 

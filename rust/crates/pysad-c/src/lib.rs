@@ -8,9 +8,9 @@ use pysad::core::error::{KernelError, KernelResult};
 use pysad::models::{
     absad::AbsadEngine, anyout::AnyOutEngine, approx_storm::ApproxStormEngine, cpod::CpodEngine,
     d3::D3Engine, damp::DampEngine, denstream::DenStreamEngine, dilof::DilofEngine,
-    exact_storm::ExactStormEngine, expose::ExposeEngine, fluxev::FluxEvEngine,
-    half_space_trees::HalfSpaceTreesEngine, incremental_lof::IncrementalLofEngine,
-    kelos::KelosEngine, kitnet::KitNetEngine, knn_cad::KnnCadEngine, loda::LodaEngine,
+    exact_storm::ExactStormEngine, expose::ExposeEngine, feedback_hst::FeedbackHstEngine,
+    fluxev::FluxEvEngine, half_space_trees::HalfSpaceTreesEngine, htm::HtmEngine,
+    incremental_lof::IncrementalLofEngine, inqmad::InqmadEngine, kelos::KelosEngine, kitnet::KitNetEngine, knn_cad::KnnCadEngine, loda::LodaEngine,
     loop_detector::LoopEngine, mad::MadEngine, mcod::McodEngine, midas::MidasEngine,
     milof::MilofEngine, mstream::MStreamEngine, nets::NetsEngine,
     online_isolation_forest::OnlineIsolationForestEngine, online_kmeans::OnlineKMeansEngine,
@@ -1679,6 +1679,104 @@ pub extern "C" fn pysad_detector_new_seasonal_esd(
     box_detector(engine, DetectorSlot::SeasonalEsd)
 }
 
+#[no_mangle]
+pub extern "C" fn pysad_detector_new_htm(
+    min_val: f64,
+    max_val: f64,
+    probationary_period: usize,
+    likelihood: bool,
+    num_columns: usize,
+    num_cells_per_column: usize,
+    seed: u32,
+) -> *mut PySadDetector {
+    box_detector(
+        HtmEngine::new(
+            min_val,
+            max_val,
+            probationary_period,
+            likelihood,
+            num_columns,
+            num_cells_per_column,
+            seed,
+        ),
+        DetectorSlot::Htm,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_detector_new_inqmad(
+    input_shape: usize,
+    dim_x: usize,
+    sigma: f64,
+    initial_size: usize,
+    alpha: f64,
+    beta: f64,
+    learning_rate: f64,
+    seed: u32,
+) -> *mut PySadDetector {
+    box_detector(
+        InqmadEngine::new(
+            input_shape,
+            dim_x,
+            sigma,
+            initial_size,
+            alpha,
+            beta,
+            learning_rate,
+            seed,
+        ),
+        DetectorSlot::Inqmad,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_detector_new_feedback_hst(
+    feature_mins: *const f64,
+    feature_maxes: *const f64,
+    dim: usize,
+    window_size: usize,
+    num_trees: usize,
+    max_depth: usize,
+    feedback_budget: usize,
+    tau: f64,
+    random_work_space: bool,
+    check_kl_divergence: bool,
+    kl_alpha: f64,
+    replace_frac: f64,
+    seed: u32,
+) -> *mut PySadDetector {
+    if dim == 0 || feature_mins.is_null() || feature_maxes.is_null() {
+        set_error("feature_mins and feature_maxes must be non-null with dim >= 1");
+        return ptr::null_mut();
+    }
+    let mins = unsafe { std::slice::from_raw_parts(feature_mins, dim) };
+    let maxes = unsafe { std::slice::from_raw_parts(feature_maxes, dim) };
+    box_detector(
+        FeedbackHstEngine::new(
+            mins,
+            maxes,
+            window_size,
+            num_trees,
+            max_depth,
+            feedback_budget,
+            tau,
+            random_work_space,
+            check_kl_divergence,
+            kl_alpha,
+            replace_frac,
+            0.001,
+            1000,
+            0.9,
+            1e-8,
+            1.0,
+            50,
+            seed,
+            None,
+        ),
+        DetectorSlot::FeedbackHst,
+    )
+}
+
 // =========================================================================
 // Unified Fused Pipeline Builder & Execution C ABI
 // =========================================================================
@@ -2384,6 +2482,34 @@ mod tests {
         assert_eq!(pysad_detector_fit_score_partial(se, [1.0].as_ptr(), 1, &mut s), 0);
         assert!(s.is_finite());
         pysad_detector_free(se);
+
+        let htm = pysad_detector_new_htm(0.0, 1.0, 10, true, 16, 4, 42);
+        assert!(!htm.is_null());
+        assert_eq!(
+            pysad_detector_fit_score_partial(htm, [3600.0, 0.5].as_ptr(), 2, &mut s),
+            0
+        );
+        assert!(s.is_finite());
+        pysad_detector_free(htm);
+
+        verify_detector_lifecycle(pysad_detector_new_inqmad(3, 8, 1.0, 6, 0.05, 0.1, 1e-3, 42));
+        let mins = [0.0, 0.0, 0.0];
+        let maxes = [1.0, 1.0, 1.0];
+        verify_detector_lifecycle(pysad_detector_new_feedback_hst(
+            mins.as_ptr(),
+            maxes.as_ptr(),
+            3,
+            8,
+            4,
+            3,
+            5,
+            0.05,
+            true,
+            true,
+            0.05,
+            0.2,
+            42,
+        ));
 
         pysad_clear_error();
         assert!(pysad_detector_new_online_kmeans(10, 5, 42).is_null());

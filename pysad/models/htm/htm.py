@@ -6,6 +6,7 @@ import numpy as np
 from numpy.typing import NDArray
 from sklearn.utils import check_random_state
 
+from pysad import _kernels
 from pysad.core.base_model import BaseModel
 from pysad.models.htm.encoders import (
     TIME_OF_DAY_SIZE,
@@ -103,20 +104,56 @@ class HTM(BaseModel):
             raise ValueError(f"min_val ({min_val}) must be at most max_val ({max_val}).")
         self.probationary_period = _int_at_least(probationary_period, "probationary_period", 1)
         self.likelihood = likelihood
+        self.num_columns = _int_at_least(num_columns, "num_columns", 2)
+        self.num_cells_per_column = _int_at_least(num_cells_per_column, "num_cells_per_column", 1)
         self.random_state = random_state
 
         span = (self.max_val - self.min_val) * (1.0 + 2.0 * _RANGE_PADDING)
         # NAB widens an empty range to 1.
         resolution = max(_MIN_RESOLUTION, (span if span > 0.0 else 1.0) / _NUM_BUCKETS)
-        # One generator for the encoder, the spatial pooler and the temporal memory.
-        rng = self._rng = check_random_state(random_state)
-        self.encoder_ = RandomDistributedScalarEncoder(resolution, random_state=rng)
-        self.spatial_pooler_ = SpatialPooler(
-            num_inputs=TIME_OF_DAY_SIZE + _VALUE_SIZE, num_columns=num_columns, random_state=rng
+        mt_state = _kernels.mt_state_from_random_state(random_state)
+        self._rust_engine = (
+            _kernels.HtmEngine(
+                min_val=float(self.min_val),
+                max_val=float(self.max_val),
+                probationary_period=self.probationary_period,
+                likelihood=bool(likelihood),
+                num_columns=self.num_columns,
+                num_cells_per_column=self.num_cells_per_column,
+                seed=0,
+                mt_keys=mt_state[0],
+                mt_pos=mt_state[1],
+                mt_has_gauss=mt_state[2],
+                mt_gauss=mt_state[3],
+            )
+            if _kernels.should_use_rust(None, _kernels.HtmEngine)
+            else None
         )
-        self.temporal_memory_ = TemporalMemory(
-            num_columns=num_columns,
-            num_cells_per_column=num_cells_per_column,
+        self._py_value_min: float | None = None
+        self._py_value_max: float | None = None
+        self._resolution = resolution
+        self._py_encoder: RandomDistributedScalarEncoder | None = None
+        self._py_spatial_pooler: SpatialPooler | None = None
+        self._py_temporal_memory: TemporalMemory | None = None
+        self._py_calibrator: AnomalyLikelihoodProbabilityCalibrator | None = None
+        self._py_initialized = False
+        if self._rust_engine is None or _kernels._verify_active:
+            self._ensure_py_components()
+
+    def _ensure_py_components(self) -> None:
+        if self._py_initialized:
+            return
+        # One generator for the encoder, the spatial pooler and the temporal memory.
+        rng = self._rng = check_random_state(self.random_state)
+        self._py_encoder = RandomDistributedScalarEncoder(self._resolution, random_state=rng)
+        self._py_spatial_pooler = SpatialPooler(
+            num_inputs=TIME_OF_DAY_SIZE + _VALUE_SIZE,
+            num_columns=self.num_columns,
+            random_state=rng,
+        )
+        self._py_temporal_memory = TemporalMemory(
+            num_columns=self.num_columns,
+            num_cells_per_column=self.num_cells_per_column,
             activation_threshold=12,  # NuPIC's "at least 13" is "more than 12" here
             learning_threshold=10,
             initial_permanence=0.21,
@@ -130,25 +167,72 @@ class HTM(BaseModel):
             random_state=rng,
         )
         learning_period = self.probationary_period // 2
-        self.calibrator_ = AnomalyLikelihoodProbabilityCalibrator(
+        self._py_calibrator = AnomalyLikelihoodProbabilityCalibrator(
             learning_period=learning_period,
             num_estimation_samples=self.probationary_period - learning_period,
         )
-        self.value_min_: float | None = None
-        self.value_max_: float | None = None
         self._input = np.zeros(TIME_OF_DAY_SIZE + _VALUE_SIZE, dtype=bool)
+        self._py_initialized = True
+
+    @property
+    def encoder_(self) -> RandomDistributedScalarEncoder:
+        self._ensure_py_components()
+        assert self._py_encoder is not None
+        return self._py_encoder
+
+    @property
+    def spatial_pooler_(self) -> SpatialPooler:
+        self._ensure_py_components()
+        assert self._py_spatial_pooler is not None
+        return self._py_spatial_pooler
+
+    @property
+    def temporal_memory_(self) -> TemporalMemory:
+        self._ensure_py_components()
+        assert self._py_temporal_memory is not None
+        return self._py_temporal_memory
+
+    @property
+    def calibrator_(self) -> AnomalyLikelihoodProbabilityCalibrator:
+        self._ensure_py_components()
+        assert self._py_calibrator is not None
+        return self._py_calibrator
+
+    @property
+    def value_min_(self) -> float | None:
+        if self._rust_engine is not None and not _kernels._verify_active:
+            val: float | None = self._rust_engine.value_min
+            return val
+        return self._py_value_min
+
+    @value_min_.setter
+    def value_min_(self, value: float | None) -> None:
+        self._py_value_min = value
+
+    @property
+    def value_max_(self) -> float | None:
+        if self._rust_engine is not None and not _kernels._verify_active:
+            val: float | None = self._rust_engine.value_max
+            return val
+        return self._py_value_max
+
+    @value_max_.setter
+    def value_max_(self, value: float | None) -> None:
+        self._py_value_max = value
 
     def __getstate__(self) -> dict[str, Any]:
         # NumPy's global random state is not restored from the pickle, so that the restored model
         # keeps drawing from it.
         state = self.__dict__.copy()
-        state["_rng"] = None if self._rng is np.random.mtrand._rand else self._rng
+        if "_rng" in state and state["_rng"] is np.random.mtrand._rand:
+            state["_rng"] = None
         return state
 
     def __setstate__(self, state: dict[str, Any]) -> None:
         self.__dict__.update(state)
-        self._rng = check_random_state(self._rng)
-        self.encoder_._rng = self.temporal_memory_._rng = self._rng
+        if getattr(self, "_py_initialized", False):
+            self._rng = check_random_state(self._rng)
+            self.encoder_._rng = self.temporal_memory_._rng = self._rng
 
     def _active_columns(self, timestamp: float, value: float, learn: bool) -> NDArray[np.intp]:
         self._input[:] = False
@@ -166,15 +250,24 @@ class HTM(BaseModel):
         Returns:
             object: The model itself.
         """
+        if self._rust_engine is not None:
+            arr = _kernels.as_1d_f64(X)
+            self._rust_engine.fit_partial(arr)
+            if _kernels._verify_active:
+                self._fit_partial_py(arr, y)
+            return self
+        return self._fit_partial_py(X, y)
+
+    def _fit_partial_py(self, X: NDArray[np.float64], y: int | None = None) -> HTM:
         timestamp, value = X
         columns = self._active_columns(timestamp, value, learn=True)
         raw_score = self.temporal_memory_.score(columns)
         self.temporal_memory_.fit(columns)
         self.calibrator_.fit_partial(raw_score)
-        if self.value_min_ is None or value < self.value_min_:
-            self.value_min_ = float(value)
-        if self.value_max_ is None or value > self.value_max_:
-            self.value_max_ = float(value)
+        if self._py_value_min is None or value < self._py_value_min:
+            self._py_value_min = float(value)
+        if self._py_value_max is None or value > self._py_value_max:
+            self._py_value_max = float(value)
         return self
 
     def score_partial(self, X: NDArray[np.float64]) -> float:
@@ -189,11 +282,21 @@ class HTM(BaseModel):
                 ``likelihood`` is ``False``, or ``1.0`` for a spatial anomaly. Higher
                 scores represent more anomalous instances.
         """
+        if self._rust_engine is not None:
+            arr = _kernels.as_1d_f64(X)
+            s_rs = float(self._rust_engine.score_partial(arr))
+            if _kernels._verify_active:
+                s_py = self._score_partial_py(arr)
+                assert abs(s_rs - s_py) <= 1e-8, f"HTM score mismatch: {s_rs} vs {s_py}"
+            return s_rs
+        return self._score_partial_py(X)
+
+    def _score_partial_py(self, X: NDArray[np.float64]) -> float:
         timestamp, value = X
-        if self.value_min_ is not None and self.value_max_ is not None:
-            tolerance = (self.value_max_ - self.value_min_) * _SPATIAL_TOLERANCE
+        if self._py_value_min is not None and self._py_value_max is not None:
+            tolerance = (self._py_value_max - self._py_value_min) * _SPATIAL_TOLERANCE
             if tolerance > 0.0 and not (
-                self.value_min_ - tolerance <= value <= self.value_max_ + tolerance
+                self._py_value_min - tolerance <= value <= self._py_value_max + tolerance
             ):
                 return 1.0
         raw_score = self.temporal_memory_.score(self._active_columns(timestamp, value, learn=False))
@@ -209,17 +312,26 @@ class HTM(BaseModel):
         Returns:
             float: The anomaly likelihood of the instance, its raw anomaly score if ``likelihood`` is False, or 1.0 for a spatial anomaly.
         """
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return float(self._rust_engine.fit_score_partial(_kernels.as_1d_f64(X)))
+        score = self._fit_score_partial_py(X, y)
+        if self._rust_engine is not None and _kernels._verify_active:
+            s_rs = float(self._rust_engine.fit_score_partial(_kernels.as_1d_f64(X)))
+            assert abs(s_rs - score) <= 1e-8, f"HTM fit_score mismatch: {s_rs} vs {score}"
+        return score
+
+    def _fit_score_partial_py(self, X: NDArray[np.float64], y: int | None = None) -> float:
         if self.spatial_pooler_.boost_strength != 0.0:
-            score = self.score_partial(X)
-            self.fit_partial(X, y)
+            score = self._score_partial_py(X)
+            self._fit_partial_py(X, y)
             return score
 
         timestamp, value = X
         spatial_anomaly = False
-        if self.value_min_ is not None and self.value_max_ is not None:
-            tolerance = (self.value_max_ - self.value_min_) * _SPATIAL_TOLERANCE
+        if self._py_value_min is not None and self._py_value_max is not None:
+            tolerance = (self._py_value_max - self._py_value_min) * _SPATIAL_TOLERANCE
             spatial_anomaly = tolerance > 0.0 and not (
-                self.value_min_ - tolerance <= value <= self.value_max_ + tolerance
+                self._py_value_min - tolerance <= value <= self._py_value_max + tolerance
             )
 
         columns = self._active_columns(timestamp, value, learn=True)
@@ -234,8 +346,49 @@ class HTM(BaseModel):
             self.calibrator_.fit_partial(raw_score)
 
         self.temporal_memory_.fit(columns)
-        if self.value_min_ is None or value < self.value_min_:
-            self.value_min_ = float(value)
-        if self.value_max_ is None or value > self.value_max_:
-            self.value_max_ = float(value)
+        if self._py_value_min is None or value < self._py_value_min:
+            self._py_value_min = float(value)
+        if self._py_value_max is None or value > self._py_value_max:
+            self._py_value_max = float(value)
         return float(score)
+
+    def fit(self, X: NDArray[Any], y: NDArray[Any] | None = None) -> HTM:
+        """Fits all instances in ``X`` sequentially."""
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y, expected_cols=2))
+            is not None
+        ):
+            self._rust_engine.fit_batch(np.asarray(arr, dtype=np.float64))
+            return self
+        super().fit(X, y)
+        return self
+
+    def score(self, X: NDArray[Any]) -> NDArray[np.float64]:
+        """Scores all instances in ``X`` without changing model state."""
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, expected_cols=2))
+            is not None
+        ):
+            if arr.dtype == np.float32:
+                return np.asarray(self._rust_engine.score_batch_f32(arr), dtype=np.float64)
+            return np.asarray(
+                self._rust_engine.score_batch(np.asarray(arr, dtype=np.float64)), dtype=np.float64
+            )
+        return super().score(X)
+
+    def fit_score(self, X: NDArray[Any], y: NDArray[Any] | None = None) -> NDArray[np.float64]:
+        """Scores and fits all instances in ``X`` in prequential order."""
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y, expected_cols=2))
+            is not None
+        ):
+            if arr.dtype == np.float32:
+                return np.asarray(self._rust_engine.fit_score_batch_f32(arr), dtype=np.float64)
+            return np.asarray(
+                self._rust_engine.fit_score_batch(np.asarray(arr, dtype=np.float64)),
+                dtype=np.float64,
+            )
+        return super().fit_score(X, y)

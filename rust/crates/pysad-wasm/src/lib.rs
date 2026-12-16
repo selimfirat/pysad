@@ -8,9 +8,9 @@ use pysad::models::memstream::MemStreamEngine;
 use pysad::models::{
     absad::AbsadEngine, anyout::AnyOutEngine, approx_storm::ApproxStormEngine, cpod::CpodEngine,
     d3::D3Engine, damp::DampEngine, denstream::DenStreamEngine, dilof::DilofEngine,
-    exact_storm::ExactStormEngine, expose::ExposeEngine, fluxev::FluxEvEngine,
-    half_space_trees::HalfSpaceTreesEngine, incremental_lof::IncrementalLofEngine,
-    kelos::KelosEngine, kitnet::KitNetEngine, knn_cad::KnnCadEngine, loda::LodaEngine,
+    exact_storm::ExactStormEngine, expose::ExposeEngine, feedback_hst::FeedbackHstEngine,
+    fluxev::FluxEvEngine, half_space_trees::HalfSpaceTreesEngine, htm::HtmEngine,
+    incremental_lof::IncrementalLofEngine, inqmad::InqmadEngine, kelos::KelosEngine, kitnet::KitNetEngine, knn_cad::KnnCadEngine, loda::LodaEngine,
     loop_detector::LoopEngine, mad::MadEngine, mcod::McodEngine, midas::MidasEngine,
     milof::MilofEngine, mstream::MStreamEngine, nets::NetsEngine,
     online_isolation_forest::OnlineIsolationForestEngine, online_kmeans::OnlineKMeansEngine,
@@ -985,6 +985,109 @@ impl SeasonalEsd {
     }
 }
 
+wasm_detector!(Htm, HtmEngine);
+#[wasm_bindgen]
+impl Htm {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        min_val: f64,
+        max_val: f64,
+        probationary_period: usize,
+        likelihood: bool,
+        num_columns: usize,
+        num_cells_per_column: usize,
+        seed: u32,
+    ) -> Result<Htm, JsError> {
+        Ok(Self {
+            inner: HtmEngine::new(
+                min_val,
+                max_val,
+                probationary_period,
+                likelihood,
+                num_columns,
+                num_cells_per_column,
+                seed,
+            )
+            .map_err(to_js_err)?,
+        })
+    }
+}
+
+wasm_detector!(Inqmad, InqmadEngine);
+#[wasm_bindgen]
+impl Inqmad {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        input_shape: usize,
+        dim_x: usize,
+        sigma: f64,
+        initial_size: usize,
+        alpha: f64,
+        beta: f64,
+        learning_rate: f64,
+        seed: u32,
+    ) -> Result<Inqmad, JsError> {
+        Ok(Self {
+            inner: InqmadEngine::new(
+                input_shape,
+                dim_x,
+                sigma,
+                initial_size,
+                alpha,
+                beta,
+                learning_rate,
+                seed,
+            )
+            .map_err(to_js_err)?,
+        })
+    }
+}
+
+wasm_detector!(FeedbackHst, FeedbackHstEngine);
+#[wasm_bindgen]
+impl FeedbackHst {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        feature_mins: &[f64],
+        feature_maxes: &[f64],
+        window_size: usize,
+        num_trees: usize,
+        max_depth: usize,
+        feedback_budget: usize,
+        tau: f64,
+        random_work_space: bool,
+        check_kl_divergence: bool,
+        kl_alpha: f64,
+        replace_frac: f64,
+        seed: u32,
+    ) -> Result<FeedbackHst, JsError> {
+        Ok(Self {
+            inner: FeedbackHstEngine::new(
+                feature_mins,
+                feature_maxes,
+                window_size,
+                num_trees,
+                max_depth,
+                feedback_budget,
+                tau,
+                random_work_space,
+                check_kl_divergence,
+                kl_alpha,
+                replace_frac,
+                0.001,
+                1000,
+                0.9,
+                1e-8,
+                1.0,
+                50,
+                seed,
+                None,
+            )
+            .map_err(to_js_err)?,
+        })
+    }
+}
+
 // =========================================================================
 // 4 Concept Drift Detectors
 // =========================================================================
@@ -1854,6 +1957,45 @@ mod tests {
             1,
             SeasonalEsdEngine::to_bytes,
             SeasonalEsdEngine::from_bytes,
+        );
+        check_engine(
+            HtmEngine::new(-2.0, 5.0, 10, true, 16, 4, 42).unwrap(),
+            2,
+            HtmEngine::to_bytes,
+            HtmEngine::from_bytes,
+        );
+        check_engine(
+            InqmadEngine::new(2, 8, 1.0, 4, 0.05, 0.1, 1e-3, 42).unwrap(),
+            2,
+            InqmadEngine::to_bytes,
+            InqmadEngine::from_bytes,
+        );
+        check_engine(
+            FeedbackHstEngine::new(
+                &[-2.0, -2.0],
+                &[5.0, 5.0],
+                8,
+                4,
+                3,
+                3,
+                0.05,
+                true,
+                true,
+                0.05,
+                0.2,
+                0.001,
+                10,
+                0.9,
+                1e-8,
+                1.0,
+                5,
+                42,
+                None,
+            )
+            .unwrap(),
+            2,
+            FeedbackHstEngine::to_bytes,
+            FeedbackHstEngine::from_bytes,
         );
     }
 }

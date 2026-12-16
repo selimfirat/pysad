@@ -18,9 +18,12 @@ use crate::models::denstream::DenStreamEngine;
 use crate::models::dilof::DilofEngine;
 use crate::models::exact_storm::ExactStormEngine;
 use crate::models::expose::ExposeEngine;
+use crate::models::feedback_hst::FeedbackHstEngine;
 use crate::models::fluxev::FluxEvEngine;
 use crate::models::half_space_trees::HalfSpaceTreesEngine;
+use crate::models::htm::HtmEngine;
 use crate::models::incremental_lof::IncrementalLofEngine;
+use crate::models::inqmad::InqmadEngine;
 use crate::models::kelos::KelosEngine;
 use crate::models::kitnet::KitNetEngine;
 use crate::models::knn_cad::KnnCadEngine;
@@ -64,8 +67,9 @@ use crate::models::{
     absad::PyAbsadEngine, anyout::PyAnyOutEngine, approx_storm::PyApproxStormEngine,
     cpod::PyCpodEngine, d3::PyD3Engine, damp::PyDampEngine, denstream::PyDenStreamEngine,
     dilof::PyDilofEngine, exact_storm::PyExactStormEngine, expose::PyExposeEngine,
-    fluxev::PyFluxEvEngine, half_space_trees::PyHalfSpaceTreesEngine,
-    incremental_lof::PyIncrementalLofEngine, kelos::PyKelosEngine, kitnet::PyKitNetEngine,
+    fluxev::PyFluxEvEngine, feedback_hst::PyFeedbackHstEngine,
+    half_space_trees::PyHalfSpaceTreesEngine, htm::PyHtmEngine,
+    incremental_lof::PyIncrementalLofEngine, inqmad::PyInqmadEngine, kelos::PyKelosEngine, kitnet::PyKitNetEngine,
     knn_cad::PyKnnCadEngine, loda::PyLodaEngine, loop_detector::PyLoopEngine, mad::PyMadEngine,
     mcod::PyMcodEngine, memstream::PyMemStreamEngine, midas::PyMidasEngine, milof::PyMilofEngine,
     mstream::PyMStreamEngine, nets::PyNetsEngine,
@@ -209,6 +213,9 @@ pub enum DetectorSlot {
     MemStream(MemStreamEngine),
     SmartSifter(SmartSifterEngine),
     SeasonalEsd(SeasonalEsdEngine),
+    Htm(HtmEngine),
+    Inqmad(InqmadEngine),
+    FeedbackHst(FeedbackHstEngine),
 }
 
 macro_rules! dispatch_detector {
@@ -257,6 +264,9 @@ macro_rules! dispatch_detector {
             DetectorSlot::MemStream($e) => $body,
             DetectorSlot::SmartSifter($e) => $body,
             DetectorSlot::SeasonalEsd($e) => $body,
+            DetectorSlot::Htm($e) => $body,
+            DetectorSlot::Inqmad($e) => $body,
+            DetectorSlot::FeedbackHst($e) => $body,
         }
     };
 }
@@ -436,6 +446,9 @@ fn take_detector(obj: &Bound<'_, PyAny>) -> PyResult<DetectorSlot> {
     try_take!(PyMemStreamEngine, MemStream);
     try_take!(PySmartSifterEngine, SmartSifter);
     try_take!(PySeasonalEsdEngine, SeasonalEsd);
+    try_take!(PyHtmEngine, Htm);
+    try_take!(PyInqmadEngine, Inqmad);
+    try_take!(PyFeedbackHstEngine, FeedbackHst);
     Err(KernelError::InvalidArgument("Unsupported detector engine".into()).into())
 }
 
@@ -490,6 +503,9 @@ fn put_detector(obj: &Bound<'_, PyAny>, slot: DetectorSlot) -> PyResult<()> {
         DetectorSlot::MemStream(e) => try_put!(PyMemStreamEngine, e),
         DetectorSlot::SmartSifter(e) => try_put!(PySmartSifterEngine, e),
         DetectorSlot::SeasonalEsd(e) => try_put!(PySeasonalEsdEngine, e),
+        DetectorSlot::Htm(e) => try_put!(PyHtmEngine, e),
+        DetectorSlot::Inqmad(e) => try_put!(PyInqmadEngine, e),
+        DetectorSlot::FeedbackHst(e) => try_put!(PyFeedbackHstEngine, e),
     }
     Ok(())
 }

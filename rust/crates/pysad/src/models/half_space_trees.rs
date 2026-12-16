@@ -173,6 +173,94 @@ impl MassBuf {
             MassBuf::I32(v) => clear_dirty_slice(v, dirty),
         }
     }
+
+    pub(crate) fn clear_range(&mut self, start: usize, len: usize) {
+        match self {
+            MassBuf::U8(v) => v[start..start + len].fill(0),
+            MassBuf::U16(v) => v[start..start + len].fill(0),
+            MassBuf::I32(v) => v[start..start + len].fill(0),
+        }
+    }
+}
+
+pub(crate) fn compute_heap_to_dfs(max_depth: usize) -> Vec<usize> {
+    let num_splits = (1usize << max_depth) - 1;
+    let mut heap_to_dfs = vec![0usize; num_splits];
+    let mut level = vec![0usize];
+    let mut offset = 0usize;
+    for k in 0..max_depth {
+        for &v in &level {
+            heap_to_dfs[offset] = v;
+            offset += 1;
+        }
+        if k + 1 < max_depth {
+            let mut next = Vec::with_capacity(level.len() * 2);
+            let shift = 1usize << (max_depth - k - 1);
+            for &v in &level {
+                next.push(v + 1);
+                next.push(v + shift);
+            }
+            level = next;
+        }
+    }
+    heap_to_dfs
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn build_hst_tree_with_rng(
+    rng: &mut Mt19937,
+    feature_mins: &[f64],
+    feature_maxes: &[f64],
+    max_depth: usize,
+    random_work_space: bool,
+    heap_to_dfs: &[usize],
+    split_atts_out: &mut [u16],
+    split_values_out: &mut [f64],
+) {
+    let d = feature_mins.len();
+    let num_splits = (1usize << max_depth) - 1;
+    let mut work_min = vec![0.0f64; d];
+    let mut work_max = vec![0.0f64; d];
+    if random_work_space {
+        for j in 0..d {
+            let s = rng.uniform(feature_mins[j], feature_maxes[j]);
+            let hw = 2.0 * (s - feature_mins[j]).max(feature_maxes[j] - s);
+            work_min[j] = s - hw;
+            work_max[j] = s + hw;
+        }
+    } else {
+        work_min.copy_from_slice(feature_mins);
+        work_max.copy_from_slice(feature_maxes);
+    }
+    let mut dfs_atts = vec![0usize; num_splits];
+    for item in &mut dfs_atts {
+        *item = rng.randint_usize(0, d);
+    }
+    for (idx, dst) in split_atts_out.iter_mut().take(num_splits).enumerate() {
+        *dst = dfs_atts[heap_to_dfs[idx]] as u16;
+    }
+    for k in 0..max_depth {
+        let start = (1usize << k) - 1;
+        let end = (1usize << (k + 1)) - 1;
+        for node in start..end {
+            let q = split_atts_out[node] as usize;
+            let mut lo = work_min[q];
+            let mut hi = work_max[q];
+            for anc_depth in 0..k {
+                let anc = ((node + 1) >> (k - anc_depth)) - 1;
+                let goes_right = (((node + 1) >> (k - anc_depth - 1)) & 1) == 1;
+                if split_atts_out[anc] as usize == q {
+                    let val = split_values_out[anc];
+                    if goes_right {
+                        lo = val;
+                    } else {
+                        hi = val;
+                    }
+                }
+            }
+            split_values_out[node] = 0.5 * (lo + hi);
+        }
+    }
 }
 
 struct HstView<'a> {
@@ -586,73 +674,45 @@ impl HalfSpaceTreesEngine {
         seed: u32,
     ) -> (Vec<u16>, Vec<f64>) {
         let mut rng = Mt19937::from_seed(seed);
-        let d = feature_mins.len();
         let num_splits = (1usize << max_depth) - 1;
         let mut split_atts = vec![0u16; num_trees * num_splits];
         let mut split_values = vec![0.0f64; num_trees * num_splits];
-
-        let mut work_min = vec![0.0f64; d];
-        let mut work_max = vec![0.0f64; d];
-        let mut dfs_atts = vec![0usize; num_splits];
-        // Precompute heap-to-DFS permutation matching HalfSpaceTrees._build_tree
-        let mut heap_to_dfs = vec![0usize; num_splits];
-        let mut level = vec![0usize];
-        let mut offset = 0usize;
-        for k in 0..max_depth {
-            for &v in &level {
-                heap_to_dfs[offset] = v;
-                offset += 1;
-            }
-            if k + 1 < max_depth {
-                let mut next = Vec::with_capacity(level.len() * 2);
-                let shift = 1usize << (max_depth - k - 1);
-                for &v in &level {
-                    next.push(v + 1);
-                    next.push(v + shift);
-                }
-                level = next;
-            }
-        }
+        let heap_to_dfs = compute_heap_to_dfs(max_depth);
 
         for tree in 0..num_trees {
-            for j in 0..d {
-                let s = rng.uniform(feature_mins[j], feature_maxes[j]);
-                let hw = 2.0 * (s - feature_mins[j]).max(feature_maxes[j] - s);
-                work_min[j] = s - hw;
-                work_max[j] = s + hw;
-            }
-            for item in &mut dfs_atts {
-                *item = rng.randint_usize(0, d);
-            }
             let base = tree * num_splits;
-            for idx in 0..num_splits {
-                split_atts[base + idx] = dfs_atts[heap_to_dfs[idx]] as u16;
-            }
-            for k in 0..max_depth {
-                let start = (1usize << k) - 1;
-                let end = (1usize << (k + 1)) - 1;
-                for node in start..end {
-                    let q = split_atts[base + node] as usize;
-                    let mut lo = work_min[q];
-                    let mut hi = work_max[q];
-                    for anc_depth in 0..k {
-                        let anc = ((node + 1) >> (k - anc_depth)) - 1;
-                        let goes_right = (((node + 1) >> (k - anc_depth - 1)) & 1) == 1;
-                        if split_atts[base + anc] as usize == q {
-                            let val = split_values[base + anc];
-                            if goes_right {
-                                lo = val;
-                            } else {
-                                hi = val;
-                            }
-                        }
-                    }
-                    split_values[base + node] = 0.5 * (lo + hi);
-                }
-            }
+            build_hst_tree_with_rng(
+                &mut rng,
+                feature_mins,
+                feature_maxes,
+                max_depth,
+                true,
+                &heap_to_dfs,
+                &mut split_atts[base..base + num_splits],
+                &mut split_values[base..base + num_splits],
+            );
         }
 
         (split_atts, split_values)
+    }
+
+    #[inline]
+    pub(crate) fn leaf_index_for_tree(&self, tree: usize, x: &[f64]) -> usize {
+        let base = tree * self.num_splits_per_tree;
+        let mut u = 1usize;
+        for _ in 0..self.max_depth {
+            let s_idx = base + u - 1;
+            let att = self.split_atts[s_idx] as usize;
+            let goes_right = x[att] > self.split_values[s_idx];
+            u = (u << 1) | usize::from(goes_right);
+        }
+        u - (1usize << self.max_depth)
+    }
+
+    pub(crate) fn reset_tree_masses(&mut self, tree: usize) {
+        let start = tree * self.num_nodes_per_tree;
+        self.l_mass.clear_range(start, self.num_nodes_per_tree);
+        self.r_mass.clear_range(start, self.num_nodes_per_tree);
     }
 
     #[inline]

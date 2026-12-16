@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+from typing import Any, ClassVar
+
 import numpy as np
 from numpy.typing import NDArray
 from scipy.special import logsumexp
 from sklearn.utils import check_random_state
 
+from pysad import _kernels
 from pysad.core.base_model import BaseModel
 from pysad.utils.validation import _finite_float, _int_at_least
 
@@ -43,6 +46,8 @@ class SmartSifter(BaseModel):
         True
     """
 
+    _rust_validates_1d_f64: ClassVar[bool] = True
+
     def __init__(
         self,
         num_components: int = 2,
@@ -62,6 +67,20 @@ class SmartSifter(BaseModel):
             )
         self.random_state = random_state
         self.to_init = True
+        self._rust_engine = (
+            _kernels.SmartSifterEngine(
+                num_components=self.num_components,
+                discount=float(self.discount),
+                alpha=float(self.alpha),
+                seed=0,
+            )
+            if _kernels.should_use_rust(None, _kernels.SmartSifterEngine)
+            else None
+        )
+        self._rng_synced = False
+        if self._rust_engine is not None and random_state is not None:
+            self._rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(random_state))
+            self._rng_synced = True
 
     def _init_model(self, num_features: int) -> None:
         rng = check_random_state(self.random_state)
@@ -111,6 +130,16 @@ class SmartSifter(BaseModel):
         Returns:
             object: The model itself.
         """
+        if self._rust_engine is not None:
+            _kernels.sync_rust_rng(self, self._rust_engine)
+            arr = _kernels.as_1d_f64(X)
+            self._rust_engine.fit_partial(arr)
+            if _kernels._verify_active:
+                if self.to_init:
+                    self._init_model(arr.shape[0])
+                self._update(arr, self._log_joint(arr))
+            return self
+
         if self.to_init:
             self._init_model(X.shape[0])
 
@@ -126,6 +155,17 @@ class SmartSifter(BaseModel):
         Returns:
             float: The logarithmic loss ``-log p(X)`` of the instance under the current mixture.
         """
+        if self._rust_engine is not None:
+            _kernels.sync_rust_rng(self, self._rust_engine)
+            arr = _kernels.as_1d_f64(X)
+            s_rs = float(self._rust_engine.score_partial(arr))
+            if _kernels._verify_active:
+                if self.to_init:
+                    self._init_model(arr.shape[0])
+                s_py = float(-logsumexp(self._log_joint(arr)))
+                assert abs(s_rs - s_py) <= 1e-8, f"SmartSifter score mismatch: {s_rs} vs {s_py}"
+            return s_rs
+
         if self.to_init:
             self._init_model(X.shape[0])
 
@@ -141,9 +181,63 @@ class SmartSifter(BaseModel):
         Returns:
             float: The logarithmic loss ``-log p(X)`` of the instance under the mixture before the update.
         """
+        if self._rust_engine is not None:
+            _kernels.sync_rust_rng(self, self._rust_engine)
+            arr = _kernels.as_1d_f64(X)
+            s_rs = float(self._rust_engine.fit_score_partial(arr))
+            if _kernels._verify_active:
+                if self.to_init:
+                    self._init_model(arr.shape[0])
+                log_joint = self._log_joint(arr)
+                self._update(arr, log_joint)
+                s_py = float(-logsumexp(log_joint))
+                assert abs(s_rs - s_py) <= 1e-8, f"SmartSifter fit_score mismatch: {s_rs} vs {s_py}"
+            return s_rs
+
         if self.to_init:
             self._init_model(X.shape[0])
 
         log_joint = self._log_joint(X)
         self._update(X, log_joint)
         return float(-logsumexp(log_joint))
+
+    def fit(self, X: NDArray[Any], y: NDArray[Any] | None = None) -> SmartSifter:
+        """Fits all instances in ``X`` sequentially."""
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y)) is not None
+        ):
+            _kernels.sync_rust_rng(self, self._rust_engine)
+            self._rust_engine.fit_batch(np.asarray(arr, dtype=np.float64))
+            return self
+        super().fit(X, y)
+        return self
+
+    def score(self, X: NDArray[Any]) -> NDArray[np.float64]:
+        """Scores all instances in ``X`` without changing model state."""
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X)) is not None
+        ):
+            _kernels.sync_rust_rng(self, self._rust_engine)
+            if arr.dtype == np.float32:
+                return np.asarray(self._rust_engine.score_batch_f32(arr), dtype=np.float64)
+            return np.asarray(
+                self._rust_engine.score_batch(np.asarray(arr, dtype=np.float64)), dtype=np.float64
+            )
+        return super().score(X)
+
+    def fit_score(self, X: NDArray[Any], y: NDArray[Any] | None = None) -> NDArray[np.float64]:
+        """Scores and fits all instances in ``X`` in prequential order."""
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y)) is not None
+        ):
+            _kernels.sync_rust_rng(self, self._rust_engine)
+            if arr.dtype == np.float32:
+                return np.asarray(self._rust_engine.fit_score_batch_f32(arr), dtype=np.float64)
+            return np.asarray(
+                self._rust_engine.fit_score_batch(np.asarray(arr, dtype=np.float64)),
+                dtype=np.float64,
+            )
+        return super().fit_score(X, y)

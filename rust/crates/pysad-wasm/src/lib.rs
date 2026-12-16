@@ -4,6 +4,7 @@
 #![allow(clippy::new_without_default)]
 
 use pysad::core::error::{KernelError, KernelResult};
+use pysad::models::memstream::MemStreamEngine;
 use pysad::models::{
     absad::AbsadEngine, anyout::AnyOutEngine, approx_storm::ApproxStormEngine, cpod::CpodEngine,
     d3::D3Engine, damp::DampEngine, denstream::DenStreamEngine, dilof::DilofEngine,
@@ -15,7 +16,9 @@ use pysad::models::{
     online_isolation_forest::OnlineIsolationForestEngine, online_kmeans::OnlineKMeansEngine,
     online_ocsvm::OnlineOcsvmEngine, pewma::PewmaEngine, rrcf::RrcfEngine,
     rs_forest::RsForestEngine, rs_hash::RsHashEngine, sad::SadEngine, sand::SandEngine,
-    sdostream::SdoStreamEngine, stare::StareEngine, stream_km_plusplus::StreamKmPlusPlusEngine,
+    sdostream::SdoStreamEngine,
+    seasonal_esd::{EsdDirection, SeasonalEsdEngine},
+    smart_sifter::SmartSifterEngine, stare::StareEngine, stream_km_plusplus::StreamKmPlusPlusEngine,
     streaming_rhf::StreamingRhfEngine, teda::TedaEngine, thresh_leap::ThreshLeapEngine,
     xstream::XStreamEngine, StreamingDetector,
 };
@@ -908,6 +911,80 @@ impl RsForest {
     }
 }
 
+wasm_detector!(MemStream, MemStreamEngine);
+#[wasm_bindgen]
+impl MemStream {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        window_size: usize,
+        beta: f64,
+        num_neighbors: usize,
+        gamma: f64,
+        learning_rate: f64,
+        num_epochs: usize,
+        seed: u32,
+    ) -> Result<MemStream, JsError> {
+        Ok(Self {
+            inner: MemStreamEngine::new(
+                window_size,
+                beta,
+                num_neighbors,
+                gamma,
+                learning_rate,
+                num_epochs,
+                seed,
+            )
+            .map_err(to_js_err)?,
+        })
+    }
+}
+
+wasm_detector!(SmartSifter, SmartSifterEngine);
+#[wasm_bindgen]
+impl SmartSifter {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        num_components: usize,
+        discount: f64,
+        alpha: f64,
+        seed: u32,
+    ) -> Result<SmartSifter, JsError> {
+        Ok(Self {
+            inner: SmartSifterEngine::new(num_components, discount, alpha, seed)
+                .map_err(to_js_err)?,
+        })
+    }
+}
+
+wasm_detector!(SeasonalEsd, SeasonalEsdEngine);
+#[wasm_bindgen]
+impl SeasonalEsd {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        period: usize,
+        window_size: usize,
+        max_anomalies: f64,
+        alpha: f64,
+        direction: &str,
+        robust: bool,
+        use_median: bool,
+    ) -> Result<SeasonalEsd, JsError> {
+        let dir = EsdDirection::from_str_arg(direction).map_err(to_js_err)?;
+        Ok(Self {
+            inner: SeasonalEsdEngine::new(
+                period,
+                window_size,
+                max_anomalies,
+                alpha,
+                dir,
+                robust,
+                use_median,
+            )
+            .map_err(to_js_err)?,
+        })
+    }
+}
+
 // =========================================================================
 // 4 Concept Drift Detectors
 // =========================================================================
@@ -1744,6 +1821,21 @@ mod tests {
             RsForestEngine::new(8, 4, 3, 2, 42).unwrap(),
             RsForestEngine::to_bytes,
             RsForestEngine::from_bytes,
+        );
+        check_engine(
+            MemStreamEngine::new(8, 0.1, 1, 0.0, 0.01, 10, 42).unwrap(),
+            MemStreamEngine::to_bytes,
+            MemStreamEngine::from_bytes,
+        );
+        check_engine(
+            SmartSifterEngine::new(2, 0.05, 2.0, 42).unwrap(),
+            SmartSifterEngine::to_bytes,
+            SmartSifterEngine::from_bytes,
+        );
+        check_engine(
+            SeasonalEsdEngine::new(4, 9, 0.1, 0.05, EsdDirection::Pos, true, false).unwrap(),
+            SeasonalEsdEngine::to_bytes,
+            SeasonalEsdEngine::from_bytes,
         );
     }
 }

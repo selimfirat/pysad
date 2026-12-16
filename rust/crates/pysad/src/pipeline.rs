@@ -28,6 +28,7 @@ use crate::models::loda::LodaEngine;
 use crate::models::loop_detector::LoopEngine;
 use crate::models::mad::MadEngine;
 use crate::models::mcod::McodEngine;
+use crate::models::memstream::MemStreamEngine;
 use crate::models::midas::MidasEngine;
 use crate::models::milof::MilofEngine;
 use crate::models::mstream::MStreamEngine;
@@ -42,6 +43,8 @@ use crate::models::rs_hash::RsHashEngine;
 use crate::models::sad::SadEngine;
 use crate::models::sand::SandEngine;
 use crate::models::sdostream::SdoStreamEngine;
+use crate::models::seasonal_esd::SeasonalEsdEngine;
+use crate::models::smart_sifter::SmartSifterEngine;
 use crate::models::stare::StareEngine;
 use crate::models::stream_km_plusplus::StreamKmPlusPlusEngine;
 use crate::models::streaming_rhf::StreamingRhfEngine;
@@ -64,11 +67,13 @@ use crate::models::{
     fluxev::PyFluxEvEngine, half_space_trees::PyHalfSpaceTreesEngine,
     incremental_lof::PyIncrementalLofEngine, kelos::PyKelosEngine, kitnet::PyKitNetEngine,
     knn_cad::PyKnnCadEngine, loda::PyLodaEngine, loop_detector::PyLoopEngine, mad::PyMadEngine,
-    mcod::PyMcodEngine, midas::PyMidasEngine, milof::PyMilofEngine, mstream::PyMStreamEngine,
-    nets::PyNetsEngine, online_isolation_forest::PyOnlineIsolationForestEngine,
-    online_kmeans::PyOnlineKMeansEngine, online_ocsvm::PyOnlineOcsvmEngine, pewma::PyPewmaEngine,
-    rrcf::PyRrcfEngine, rs_forest::PyRsForestEngine, rs_hash::PyRsHashEngine, sad::PySadEngine,
-    sand::PySandEngine, sdostream::PySdoStreamEngine, stare::PyStareEngine,
+    mcod::PyMcodEngine, memstream::PyMemStreamEngine, midas::PyMidasEngine, milof::PyMilofEngine,
+    mstream::PyMStreamEngine, nets::PyNetsEngine,
+    online_isolation_forest::PyOnlineIsolationForestEngine, online_kmeans::PyOnlineKMeansEngine,
+    online_ocsvm::PyOnlineOcsvmEngine, pewma::PyPewmaEngine, rrcf::PyRrcfEngine,
+    rs_forest::PyRsForestEngine, rs_hash::PyRsHashEngine, sad::PySadEngine, sand::PySandEngine,
+    sdostream::PySdoStreamEngine, seasonal_esd::PySeasonalEsdEngine,
+    smart_sifter::PySmartSifterEngine, stare::PyStareEngine,
     stream_km_plusplus::PyStreamKmPlusPlusEngine, streaming_rhf::PyStreamingRhfEngine,
     teda::PyTedaEngine, thresh_leap::PyThreshLeapEngine, xstream::PyXStreamEngine,
 };
@@ -201,6 +206,9 @@ pub enum DetectorSlot {
     OnlineKMeans(OnlineKMeansEngine),
     StreamingRhf(StreamingRhfEngine),
     RsForest(RsForestEngine),
+    MemStream(MemStreamEngine),
+    SmartSifter(SmartSifterEngine),
+    SeasonalEsd(SeasonalEsdEngine),
 }
 
 macro_rules! dispatch_detector {
@@ -246,6 +254,9 @@ macro_rules! dispatch_detector {
             DetectorSlot::OnlineKMeans($e) => $body,
             DetectorSlot::StreamingRhf($e) => $body,
             DetectorSlot::RsForest($e) => $body,
+            DetectorSlot::MemStream($e) => $body,
+            DetectorSlot::SmartSifter($e) => $body,
+            DetectorSlot::SeasonalEsd($e) => $body,
         }
     };
 }
@@ -422,6 +433,9 @@ fn take_detector(obj: &Bound<'_, PyAny>) -> PyResult<DetectorSlot> {
     try_take!(PyOnlineKMeansEngine, OnlineKMeans);
     try_take!(PyStreamingRhfEngine, StreamingRhf);
     try_take!(PyRsForestEngine, RsForest);
+    try_take!(PyMemStreamEngine, MemStream);
+    try_take!(PySmartSifterEngine, SmartSifter);
+    try_take!(PySeasonalEsdEngine, SeasonalEsd);
     Err(KernelError::InvalidArgument("Unsupported detector engine".into()).into())
 }
 
@@ -473,6 +487,9 @@ fn put_detector(obj: &Bound<'_, PyAny>, slot: DetectorSlot) -> PyResult<()> {
         DetectorSlot::OnlineKMeans(e) => try_put!(PyOnlineKMeansEngine, e),
         DetectorSlot::StreamingRhf(e) => try_put!(PyStreamingRhfEngine, e),
         DetectorSlot::RsForest(e) => try_put!(PyRsForestEngine, e),
+        DetectorSlot::MemStream(e) => try_put!(PyMemStreamEngine, e),
+        DetectorSlot::SmartSifter(e) => try_put!(PySmartSifterEngine, e),
+        DetectorSlot::SeasonalEsd(e) => try_put!(PySeasonalEsdEngine, e),
     }
     Ok(())
 }

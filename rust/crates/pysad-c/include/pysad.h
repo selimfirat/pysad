@@ -178,6 +178,9 @@ PySadDetector* pysad_detector_new_d3(size_t window_size, double sample_fraction,
 PySadDetector* pysad_detector_new_online_kmeans(size_t num_clusters, size_t max_centers, uint32_t seed);
 PySadDetector* pysad_detector_new_streaming_rhf(size_t window_size, size_t num_trees, size_t height, uint32_t seed);
 PySadDetector* pysad_detector_new_rs_forest(size_t window_size, size_t num_trees, size_t max_depth, size_t node_size_limit, uint32_t seed);
+PySadDetector* pysad_detector_new_memstream(size_t window_size, double beta, size_t num_neighbors, double gamma, double learning_rate, size_t num_epochs, uint32_t seed);
+PySadDetector* pysad_detector_new_smart_sifter(size_t num_components, double discount, double alpha, uint32_t seed);
+PySadDetector* pysad_detector_new_seasonal_esd(size_t period, size_t window_size, double max_anomalies, double alpha, uint8_t direction, bool robust, bool use_median);
 
 PySadPipelineBuilder* pysad_pipeline_builder_new(void);
 void pysad_pipeline_builder_free(PySadPipelineBuilder* ptr);

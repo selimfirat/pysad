@@ -42,6 +42,7 @@ from pysad.models import (
     KitNet,
     LocalOutlierProbability,
     MedianAbsoluteDeviation,
+    MemStream,
     MiLOF,
     ModelEnsemble,
     MStream,
@@ -52,6 +53,9 @@ from pysad.models import (
     RSForest,
     RSHash,
     SDOstream,
+    SeasonalESD,
+    SeasonalHybridESD,
+    SmartSifter,
     StandardAbsoluteDeviation,
     StreamingRHF,
     StreamKMPlusPlus,
@@ -1709,3 +1713,141 @@ def test_rsforest_labels_and_global_rng_parity() -> None:
         s_rs = RSForest(window_size=10, num_trees=5, max_depth=4).fit_score(X, y)
 
     assert np.allclose(s_py, s_rs, rtol=1e-12, atol=1e-12)
+
+
+@pytest.mark.parametrize(
+    ("name", "factory", "is_univariate"),
+    [
+        (
+            "MemStream",
+            lambda: MemStream(
+                window_size=12, num_neighbors=2, gamma=0.5, num_epochs=40, random_state=42
+            ),
+            False,
+        ),
+        (
+            "SmartSifter",
+            lambda: SmartSifter(num_components=3, discount=0.05, alpha=1.5, random_state=42),
+            False,
+        ),
+        (
+            "SeasonalESD",
+            lambda: SeasonalESD(period=6, window_size=25, direction="both", robust=True),
+            True,
+        ),
+        (
+            "SeasonalHybridESD",
+            lambda: SeasonalHybridESD(period=6, window_size=25, direction="both", robust=False),
+            True,
+        ),
+    ],
+)
+def test_memstream_smartsifter_seasonalesd_rust_python_parity(
+    name: str, factory, is_univariate: bool
+) -> None:
+    if is_univariate:
+        X = _uv_stream(n=70)
+    else:
+        X = np.random.RandomState(23).normal(0.0, 1.0, size=(60, 4)).astype(np.float64)
+    X_f32 = X.astype(np.float32)
+
+    with use_backend("python"):
+        m_py = factory()
+        s_py = np.array([m_py.fit_score_partial(x) for x in X], dtype=np.float64)
+        pre_py = factory().score_partial(X[0])
+
+    with use_backend("rust"):
+        pre_rs = factory().score_partial(X[0])
+        m_rs = factory()
+        s_rs = np.array([m_rs.fit_score_partial(x) for x in X], dtype=np.float64)
+        m_batch = factory()
+        s_batch = m_batch.fit_score(X)
+        m_f32 = factory()
+        s_f32 = m_f32.fit_score(X_f32)
+        m_split = factory()
+        s_split = []
+        for x in X[:35]:
+            s_split.append(m_split.score_partial(x))
+            m_split.fit_partial(x)
+
+        assert abs(pre_py - pre_rs) <= 1e-10, f"{name} initial score_partial mismatch"
+        assert np.allclose(s_py, s_rs, rtol=1e-8, atol=1e-9), f"{name} partial mismatch"
+        assert np.allclose(s_py, s_batch, rtol=1e-8, atol=1e-9), f"{name} batch mismatch"
+        assert s_f32.shape == (len(X),) and np.all(np.isfinite(s_f32))
+        assert np.allclose(s_py[:35], np.array(s_split), rtol=1e-8, atol=1e-9)
+
+        restored = pickle.loads(pickle.dumps(m_split))
+        for x in X[35:45]:
+            assert abs(m_split.score_partial(x) - restored.score_partial(x)) <= 1e-11
+            assert abs(m_split.fit_score_partial(x) - restored.fit_score_partial(x)) <= 1e-11
+
+        pipe_rs = StreamPipeline(
+            preprocessors=(),
+            model=factory(),
+            postprocessors=(ZScorePostprocessor(window_size=10),),
+        )
+        assert pipe_rs._fused_engines() is not None
+        s_pipe_rs = pipe_rs.fit_score(X)
+
+        if not is_univariate:
+            ens_rs = ModelEnsemble(
+                [factory(), LODA(num_bins=5, num_random_cuts=10, random_state=7)]
+            )
+            s_ens_rs = ens_rs.fit_score(X)
+            drift_rs = DriftAdaptiveDetector(factory, threshold=50.0)
+            s_drift_rs = drift_rs.fit_score(X)
+
+    with use_backend("python"):
+        pipe_py = StreamPipeline(
+            preprocessors=(),
+            model=factory(),
+            postprocessors=(ZScorePostprocessor(window_size=10),),
+        )
+        s_pipe_py = pipe_py.fit_score(X)
+        if not is_univariate:
+            ens_py = ModelEnsemble(
+                [factory(), LODA(num_bins=5, num_random_cuts=10, random_state=7)]
+            )
+            s_ens_py = ens_py.fit_score(X)
+            drift_py = DriftAdaptiveDetector(factory, threshold=50.0)
+            s_drift_py = drift_py.fit_score(X)
+
+    assert np.allclose(s_pipe_rs, s_pipe_py, rtol=1e-8, atol=1e-9)
+    if not is_univariate:
+        assert np.allclose(s_ens_rs, s_ens_py, rtol=1e-8, atol=1e-9)
+        assert np.allclose(s_drift_rs, s_drift_py, rtol=1e-8, atol=1e-9)
+
+    with use_backend("verify"):
+        m_vf = factory()
+        for x in X[:30]:
+            assert np.isfinite(m_vf.fit_score_partial(x))
+        assert np.isfinite(m_vf.score_partial(X[30]))
+        m_vf.fit_partial(X[30])
+
+
+def test_decision_and_auto_period_rust_python_parity() -> None:
+    X_mv = np.random.RandomState(5).normal(0.0, 0.3, size=(40, 3))
+    X_mv[-5:] += 8.0
+
+    with use_backend("python"):
+        ms_py = MemStream(window_size=12, num_epochs=30, random_state=42)
+        p_py = ms_py.fit_predict(X_mv)
+
+    with use_backend("rust"):
+        ms_rs = MemStream(window_size=12, num_epochs=30, random_state=42)
+        p_rs = ms_rs.fit_predict(X_mv)
+        assert np.array_equal(p_py, p_rs)
+        assert ms_rs.predict_partial(X_mv[-1]) == ms_py.predict_partial(X_mv[-1])
+
+    t = np.arange(150)
+    X_uv = (3.0 * np.sin(2.0 * np.pi * t / 12.0)).reshape(-1, 1)
+    X_uv[120] += 8.0
+    with use_backend("python"):
+        s_py = SeasonalESD(
+            window_size=50, auto_period=True, min_period=4, max_period=30, alpha=0.01
+        ).fit_score(X_uv)
+    with use_backend("rust"):
+        s_rs = SeasonalESD(
+            window_size=50, auto_period=True, min_period=4, max_period=30, alpha=0.01
+        ).fit_score(X_uv)
+    assert np.allclose(s_py, s_rs, rtol=1e-8, atol=1e-9)

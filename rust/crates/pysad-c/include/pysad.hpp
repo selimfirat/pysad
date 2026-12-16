@@ -222,6 +222,18 @@ public:
         return Detector(detail::check_ptr(::pysad_detector_new_rs_forest(window_size, num_trees, max_depth, node_size_limit, seed), "Failed to create RSForest"));
     }
 
+    static Detector memstream(size_t window_size = 64, double beta = 0.1, size_t num_neighbors = 1, double gamma = 0.0, double learning_rate = 0.01, size_t num_epochs = 5000, uint32_t seed = 0) {
+        return Detector(detail::check_ptr(::pysad_detector_new_memstream(window_size, beta, num_neighbors, gamma, learning_rate, num_epochs, seed), "Failed to create MemStream"));
+    }
+
+    static Detector smart_sifter(size_t num_components = 2, double discount = 0.01, double alpha = 2.0, uint32_t seed = 0) {
+        return Detector(detail::check_ptr(::pysad_detector_new_smart_sifter(num_components, discount, alpha, seed), "Failed to create SmartSifter"));
+    }
+
+    static Detector seasonal_esd(size_t period = 12, size_t window_size = 100, double max_anomalies = 0.1, double alpha = 0.05, uint8_t direction = 0, bool robust = true, bool use_median = false) {
+        return Detector(detail::check_ptr(::pysad_detector_new_seasonal_esd(period, window_size, max_anomalies, alpha, direction, robust, use_median), "Failed to create SeasonalESD"));
+    }
+
     void fit_partial(std::span<const double> x) {
         detail::check_rc(::pysad_detector_fit_partial(handle_.get(), x.data(), x.size()), "fit_partial failed");
     }

@@ -49,9 +49,11 @@ from pysad.models import (
     OnlineKMeans,
     OnlineOneClassSVM,
     RobustRandomCutForest,
+    RSForest,
     RSHash,
     SDOstream,
     StandardAbsoluteDeviation,
+    StreamingRHF,
     StreamKMPlusPlus,
     StreamPipeline,
     ThreshLEAP,
@@ -1603,3 +1605,107 @@ def test_tier1_pipeline_ensemble_and_drift_fusion_parity(name: str, factory) -> 
     assert np.allclose(s_pipe_rs, s_pipe_py, rtol=1e-7, atol=1e-8), f"{name} pipeline mismatch"
     assert np.allclose(s_ens_rs, s_ens_py, rtol=1e-7, atol=1e-8), f"{name} ensemble mismatch"
     assert np.allclose(s_drift_rs, s_drift_py, rtol=1e-7, atol=1e-8), f"{name} drift mismatch"
+
+
+@pytest.mark.parametrize(
+    ("name", "factory"),
+    [
+        (
+            "StreamingRHF",
+            lambda: StreamingRHF(window_size=12, num_trees=8, height=4, random_state=42),
+        ),
+        (
+            "RSForest",
+            lambda: RSForest(
+                window_size=12, num_trees=6, max_depth=5, node_size_limit=2, random_state=42
+            ),
+        ),
+    ],
+)
+def test_streamingrhf_and_rsforest_rust_python_parity(name: str, factory) -> None:
+    X = np.random.RandomState(17).normal(0.0, 1.0, size=(60, 4)).astype(np.float64)
+    X_f32 = X.astype(np.float32)
+
+    with use_backend("python"):
+        m_py = factory()
+        s_py = np.array([m_py.fit_score_partial(x) for x in X], dtype=np.float64)
+
+    with use_backend("rust"):
+        m_rs = factory()
+        s_rs = np.array([m_rs.fit_score_partial(x) for x in X], dtype=np.float64)
+        m_batch = factory()
+        s_batch = m_batch.fit_score(X)
+        m_f32 = factory()
+        s_f32 = m_f32.fit_score(X_f32)
+        m_split = factory()
+        s_split = []
+        for x in X[:35]:
+            s_split.append(m_split.score_partial(x))
+            m_split.fit_partial(x)
+
+        assert np.allclose(s_py, s_rs, rtol=1e-9, atol=1e-10), f"{name} partial mismatch"
+        assert np.allclose(s_py, s_batch, rtol=1e-9, atol=1e-10), f"{name} batch mismatch"
+        assert s_f32.shape == (len(X),) and np.all(np.isfinite(s_f32))
+        assert np.allclose(s_py[:35], np.array(s_split), rtol=1e-9, atol=1e-10)
+
+        restored = pickle.loads(pickle.dumps(m_split))
+        for x in X[35:45]:
+            assert abs(m_split.score_partial(x) - restored.score_partial(x)) <= 1e-12
+            assert abs(m_split.fit_score_partial(x) - restored.fit_score_partial(x)) <= 1e-12
+
+        pipe_rs = StreamPipeline(
+            preprocessors=(StandardScaler(),),
+            model=factory(),
+            postprocessors=(ZScorePostprocessor(window_size=10),),
+        )
+        assert pipe_rs._fused_engines() is not None
+        s_pipe_rs = pipe_rs.fit_score(X)
+
+        ens_rs = ModelEnsemble([factory(), LODA(num_bins=5, num_random_cuts=10, random_state=7)])
+        s_ens_rs = ens_rs.fit_score(X)
+
+        drift_rs = DriftAdaptiveDetector(factory, threshold=50.0)
+        s_drift_rs = drift_rs.fit_score(X)
+
+    with use_backend("python"):
+        pipe_py = StreamPipeline(
+            preprocessors=(StandardScaler(),),
+            model=factory(),
+            postprocessors=(ZScorePostprocessor(window_size=10),),
+        )
+        s_pipe_py = pipe_py.fit_score(X)
+        ens_py = ModelEnsemble([factory(), LODA(num_bins=5, num_random_cuts=10, random_state=7)])
+        s_ens_py = ens_py.fit_score(X)
+        drift_py = DriftAdaptiveDetector(factory, threshold=50.0)
+        s_drift_py = drift_py.fit_score(X)
+
+    assert np.allclose(s_pipe_rs, s_pipe_py, rtol=1e-9, atol=1e-10)
+    assert np.allclose(s_ens_rs, s_ens_py, rtol=1e-9, atol=1e-10)
+    assert np.allclose(s_drift_rs, s_drift_py, rtol=1e-9, atol=1e-10)
+
+    with use_backend("verify"):
+        m_vf = factory()
+        for x in X[:30]:
+            assert np.isfinite(m_vf.fit_score_partial(x))
+        assert np.isfinite(m_vf.score_partial(X[30]))
+        m_vf.fit_partial(X[30])
+
+
+def test_rsforest_labels_and_global_rng_parity() -> None:
+    from pysad.utils import fix_seed
+
+    rng = np.random.RandomState(5)
+    X = rng.normal(size=(40, 3))
+    y = np.zeros(40, dtype=np.int64)
+    y[3] = 1
+    y[22] = 1
+
+    with use_backend("python"):
+        fix_seed(13)
+        s_py = RSForest(window_size=10, num_trees=5, max_depth=4).fit_score(X, y)
+
+    with use_backend("rust"):
+        fix_seed(13)
+        s_rs = RSForest(window_size=10, num_trees=5, max_depth=4).fit_score(X, y)
+
+    assert np.allclose(s_py, s_rs, rtol=1e-12, atol=1e-12)

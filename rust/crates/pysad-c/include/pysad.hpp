@@ -214,6 +214,14 @@ public:
         return Detector(detail::check_ptr(::pysad_detector_new_online_kmeans(num_clusters, max_centers, seed), "Failed to create OnlineKMeans"));
     }
 
+    static Detector streaming_rhf(size_t window_size = 50, size_t num_trees = 50, size_t height = 5, uint32_t seed = 0) {
+        return Detector(detail::check_ptr(::pysad_detector_new_streaming_rhf(window_size, num_trees, height, seed), "Failed to create StreamingRHF"));
+    }
+
+    static Detector rs_forest(size_t window_size = 512, size_t num_trees = 30, size_t max_depth = 15, size_t node_size_limit = 10, uint32_t seed = 0) {
+        return Detector(detail::check_ptr(::pysad_detector_new_rs_forest(window_size, num_trees, max_depth, node_size_limit, seed), "Failed to create RSForest"));
+    }
+
     void fit_partial(std::span<const double> x) {
         detail::check_rc(::pysad_detector_fit_partial(handle_.get(), x.data(), x.size()), "fit_partial failed");
     }
@@ -503,6 +511,18 @@ class OnlineKMeans : public Detector {
 public:
     explicit OnlineKMeans(size_t num_clusters = 10, size_t max_centers = 100, uint32_t seed = 0)
         : Detector(Detector::online_kmeans(num_clusters, max_centers, seed)) {}
+};
+
+class StreamingRHF : public Detector {
+public:
+    explicit StreamingRHF(size_t window_size = 50, size_t num_trees = 50, size_t height = 5, uint32_t seed = 0)
+        : Detector(Detector::streaming_rhf(window_size, num_trees, height, seed)) {}
+};
+
+class RSForest : public Detector {
+public:
+    explicit RSForest(size_t window_size = 512, size_t num_trees = 30, size_t max_depth = 15, size_t node_size_limit = 10, uint32_t seed = 0)
+        : Detector(Detector::rs_forest(window_size, num_trees, max_depth, node_size_limit, seed)) {}
 };
 
 // Drift Meters, Postprocessors, and Metrics RAII wrappers

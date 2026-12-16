@@ -14,9 +14,10 @@ use pysad::models::{
     loop_detector::LoopEngine, mad::MadEngine, mcod::McodEngine, midas::MidasEngine,
     milof::MilofEngine, mstream::MStreamEngine, nets::NetsEngine,
     online_isolation_forest::OnlineIsolationForestEngine, online_kmeans::OnlineKMeansEngine,
-    online_ocsvm::OnlineOcsvmEngine, pewma::PewmaEngine, rrcf::RrcfEngine, rs_hash::RsHashEngine,
-    sad::SadEngine, sand::SandEngine, sdostream::SdoStreamEngine, stare::StareEngine,
-    stream_km_plusplus::StreamKmPlusPlusEngine, teda::TedaEngine, thresh_leap::ThreshLeapEngine,
+    online_ocsvm::OnlineOcsvmEngine, pewma::PewmaEngine, rrcf::RrcfEngine,
+    rs_forest::RsForestEngine, rs_hash::RsHashEngine, sad::SadEngine, sand::SandEngine,
+    sdostream::SdoStreamEngine, stare::StareEngine, stream_km_plusplus::StreamKmPlusPlusEngine,
+    streaming_rhf::StreamingRhfEngine, teda::TedaEngine, thresh_leap::ThreshLeapEngine,
     xstream::XStreamEngine, StreamingDetector,
 };
 use pysad::pipeline::{DetectorSlot, EnsembleMember, PostprocessorSlot, PreprocessorSlot};
@@ -1585,6 +1586,33 @@ pub extern "C" fn pysad_detector_new_online_kmeans(
     box_detector(
         OnlineKMeansEngine::new(num_clusters, max_centers, seed),
         DetectorSlot::OnlineKMeans,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_detector_new_streaming_rhf(
+    window_size: usize,
+    num_trees: usize,
+    height: usize,
+    seed: u32,
+) -> *mut PySadDetector {
+    box_detector(
+        StreamingRhfEngine::new(window_size, num_trees, height, seed),
+        DetectorSlot::StreamingRhf,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_detector_new_rs_forest(
+    window_size: usize,
+    num_trees: usize,
+    max_depth: usize,
+    node_size_limit: usize,
+    seed: u32,
+) -> *mut PySadDetector {
+    box_detector(
+        RsForestEngine::new(window_size, num_trees, max_depth, node_size_limit, seed),
+        DetectorSlot::RsForest,
     )
 }
 

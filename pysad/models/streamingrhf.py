@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import numbers
-from typing import Any
+from typing import Any, ClassVar
 
 import numpy as np
 from numpy.typing import NDArray
 from sklearn.utils import check_random_state
 
+from pysad import _kernels
 from pysad.core.base_model import BaseModel
 
 __bibtex__ = r"""
@@ -70,6 +71,7 @@ class StreamingRHF(BaseModel):
 
     _output_kind = "score"
     _has_decision_rule = False
+    _rust_validates_1d_f64: ClassVar[bool] = True
 
     def __init__(
         self,
@@ -125,6 +127,39 @@ class StreamingRHF(BaseModel):
         self.n_active_ = 0
         self.forest_built_ = False
         self.num_features_ = 0
+        self._rust_engine = (
+            _kernels.StreamingRhfEngine.from_r_seeds(
+                self.window_size,
+                self.num_trees,
+                self.height,
+                np.ascontiguousarray(self.r_seeds_.ravel(), dtype=np.float64),
+            )
+            if _kernels.should_use_rust(None, _kernels.StreamingRhfEngine)
+            else None
+        )
+
+    def _sync_light(self) -> None:
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            self.point_count_ = int(self._rust_engine.point_count)
+            self.n_active_ = int(self._rust_engine.n_active)
+            self.forest_built_ = bool(self._rust_engine.forest_built)
+            self.num_features_ = int(self._rust_engine.num_features)
+
+    def _sync_from_rust(self) -> None:
+        if self._rust_engine is not None:
+            self.point_count_ = int(self._rust_engine.point_count)
+            self.n_active_ = int(self._rust_engine.n_active)
+            self.forest_built_ = bool(self._rust_engine.forest_built)
+            self.num_features_ = int(self._rust_engine.num_features)
+            self.split_atts_ = np.asarray(self._rust_engine.split_atts, dtype=np.int64).reshape(
+                self.num_trees, self.num_splits
+            )
+            self.split_values_ = np.asarray(
+                self._rust_engine.split_values, dtype=np.float64
+            ).reshape(self.num_trees, self.num_splits)
+            self.leaf_counts_ = np.asarray(self._rust_engine.leaf_counts, dtype=np.int64).reshape(
+                self.num_trees, self.num_leaves
+            )
 
     def _leaf_index(self, node_id: int, depth: int) -> int:
         """Maps a heap-indexed node to its leaf bucket in ``leaf_members_``."""
@@ -425,6 +460,17 @@ class StreamingRHF(BaseModel):
         Returns:
             StreamingRHF: The model itself.
         """
+        if self._rust_engine is not None:
+            arr = _kernels.as_1d_f64(X)
+            self._rust_engine.fit_partial(arr)
+            if _kernels._verify_active:
+                self._fit_partial_py(arr)
+            else:
+                self._sync_light()
+            return self
+        return self._fit_partial_py(X)
+
+    def _fit_partial_py(self, X: NDArray[Any]) -> StreamingRHF:
         x = np.asarray(X, dtype=np.float64).reshape(-1)
 
         if not self.forest_built_:
@@ -462,6 +508,18 @@ class StreamingRHF(BaseModel):
         Returns:
             float: The anomalousness score of the input instance.
         """
+        if self._rust_engine is not None:
+            arr = _kernels.as_1d_f64(X)
+            s_rs = float(self._rust_engine.score_partial(arr))
+            if _kernels._verify_active:
+                s_py = self._score_partial_py(arr)
+                assert abs(s_rs - s_py) <= 1e-9, (
+                    f"StreamingRHF score mismatch: rust={s_rs} py={s_py}"
+                )
+            return s_rs
+        return self._score_partial_py(X)
+
+    def _score_partial_py(self, X: NDArray[Any]) -> float:
         x = np.asarray(X, dtype=np.float64).reshape(-1)
         if not self.forest_built_ or self.n_active_ == 0:
             return 0.0
@@ -486,3 +544,49 @@ class StreamingRHF(BaseModel):
                 count = 1
             total += float(np.log(n / count))
         return float(total)
+
+    def fit_score_partial(self, X: NDArray[Any], y: int | None = None) -> float:
+        """Scores the next instance and then updates the model with it."""
+        if self._rust_engine is not None and not _kernels._verify_active:
+            s_rs = float(self._rust_engine.fit_score_partial(_kernels.as_1d_f64(X)))
+            self._sync_light()
+            return s_rs
+        return super().fit_score_partial(X, y)
+
+    def fit(self, X: NDArray[Any], y: NDArray[Any] | None = None) -> StreamingRHF:
+        """Fits the model to all instances in ``X`` in order."""
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y)) is not None
+        ):
+            self._rust_engine.fit_batch(np.asarray(arr, dtype=np.float64))
+            self._sync_light()
+            return self
+        super().fit(X, y)
+        return self
+
+    def score(self, X: NDArray[Any]) -> NDArray[Any]:
+        """Scores all instances in ``X`` without updating the model."""
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X)) is not None
+        ):
+            return np.asarray(
+                self._rust_engine.score_batch(np.asarray(arr, dtype=np.float64)),
+                dtype=np.float64,
+            )
+        return super().score(X)
+
+    def fit_score(self, X: NDArray[Any], y: NDArray[Any] | None = None) -> NDArray[Any]:
+        """Scores and fits all instances in ``X`` in prequential order."""
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y)) is not None
+        ):
+            out = np.asarray(
+                self._rust_engine.fit_score_batch(np.asarray(arr, dtype=np.float64)),
+                dtype=np.float64,
+            )
+            self._sync_light()
+            return out
+        return super().fit_score(X, y)

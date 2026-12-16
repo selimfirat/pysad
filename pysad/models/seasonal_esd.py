@@ -2,12 +2,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import ClassVar
+from typing import Any, ClassVar
 
 import numpy as np
 from numpy.typing import NDArray
 from scipy.stats import t
 
+from pysad import _kernels
 from pysad.core.base_model import BaseModel
 from pysad.statistics import OnlinePeriodicityMeter
 from pysad.transform.preprocessing import ModifiedSTLResidualTransformer
@@ -210,12 +211,26 @@ class SeasonalESD(BaseModel):
         self.max_anomalies = max_anomalies
         self.alpha = alpha
         self.direction = direction
+        self.robust = bool(robust)
         self._window = RingBuffer(window_size)
         self.residual_transformer = ModifiedSTLResidualTransformer(
             period=resolved_period, window_size=window_size, robust=robust
         )
         self._period_meter: OnlinePeriodicityMeter | None = (
             OnlinePeriodicityMeter(window_size=resolved_pws) if auto_period else None
+        )
+        self._rust_engine = (
+            _kernels.SeasonalEsdEngine(
+                period=int(resolved_period),
+                window_size=int(window_size),
+                max_anomalies=float(max_anomalies),
+                alpha=float(alpha),
+                direction=direction,
+                robust=self.robust,
+                use_median=bool(self._use_median),
+            )
+            if _kernels.should_use_rust(None, _kernels.SeasonalEsdEngine)
+            else None
         )
 
     def _as_value(self, X: NDArray[np.float64]) -> float:
@@ -386,6 +401,30 @@ class SeasonalESD(BaseModel):
             object: self.
         """
         value = self._as_value(X)
+        if self._rust_engine is not None:
+            if self.auto_period:
+                self._window.append(value)
+                period_before = self.period
+                self._update_period_if_needed(value)
+                if self.period != period_before:
+                    self._rust_engine = _kernels.SeasonalEsdEngine(
+                        period=int(self.period),
+                        window_size=int(self.window_size),
+                        max_anomalies=float(self.max_anomalies),
+                        alpha=float(self.alpha),
+                        direction=self.direction,
+                        robust=self.robust,
+                        use_median=bool(self._use_median),
+                    )
+                    self._rust_engine.set_window_values(self._window.window_view().tolist())
+                else:
+                    self._rust_engine.fit_scalar(value)
+            else:
+                self._rust_engine.fit_scalar(value)
+                if _kernels._verify_active:
+                    self._window.append(value)
+            return self
+
         self._window.append(value)
 
         if self.auto_period:
@@ -439,6 +478,20 @@ class SeasonalESD(BaseModel):
             Higher scores represent more anomalous instances.
         """
         value = self._as_value(X)
+        if self._rust_engine is not None:
+            s_rs = float(self._rust_engine.score_scalar(value))
+            if not _kernels._verify_active:
+                return s_rs
+            if len(self._window) + 1 < self.window_size:
+                s_py = 0.0
+            else:
+                window = self._window.window_view()
+                if len(self._window) == self.window_size:
+                    window = window[1:]
+                s_py = self._score_window(np.append(window, value))
+            assert abs(s_rs - s_py) <= 1e-8, f"SeasonalESD score mismatch: {s_rs} vs {s_py}"
+            return s_rs
+
         if len(self._window) + 1 < self.window_size:
             return 0.0
 
@@ -459,10 +512,67 @@ class SeasonalESD(BaseModel):
         Returns:
             float: The ESD test statistic of ``X`` if the test flags it as an anomaly, else 0.0.
         """
+        if self._rust_engine is not None and not _kernels._verify_active and not self.auto_period:
+            return float(self._rust_engine.fit_score_scalar(self._as_value(X)))
+
         self.fit_partial(X, y)
+        if self._rust_engine is not None:
+            s_rs = float(self._rust_engine.score_current_scalar())
+            if _kernels._verify_active:
+                s_py = (
+                    0.0
+                    if len(self._window) < self.window_size
+                    else self._score_window(self._window.window_view())
+                )
+                assert abs(s_rs - s_py) <= 1e-8, f"SeasonalESD fit_score mismatch: {s_rs} vs {s_py}"
+            return s_rs
         if len(self._window) < self.window_size:
             return 0.0
         return self._score_window(self._window.window_view())
+
+    def fit(self, X: NDArray[Any], y: NDArray[Any] | None = None) -> SeasonalESD:
+        """Fits all instances in ``X`` sequentially."""
+        if (
+            self._rust_engine is not None
+            and not self.auto_period
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y, expected_cols=1))
+            is not None
+        ):
+            self._rust_engine.fit_batch(np.asarray(arr, dtype=np.float64))
+            return self
+        super().fit(X, y)
+        return self
+
+    def score(self, X: NDArray[Any]) -> NDArray[np.float64]:
+        """Scores all instances in ``X`` without mutating the window."""
+        if (
+            self._rust_engine is not None
+            and not self.auto_period
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, expected_cols=1))
+            is not None
+        ):
+            if arr.dtype == np.float32:
+                return np.asarray(self._rust_engine.score_batch_f32(arr), dtype=np.float64)
+            return np.asarray(
+                self._rust_engine.score_batch(np.asarray(arr, dtype=np.float64)), dtype=np.float64
+            )
+        return super().score(X)
+
+    def fit_score(self, X: NDArray[Any], y: NDArray[Any] | None = None) -> NDArray[np.float64]:
+        """Scores and fits all instances in ``X`` in prequential order."""
+        if (
+            self._rust_engine is not None
+            and not self.auto_period
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y, expected_cols=1))
+            is not None
+        ):
+            if arr.dtype == np.float32:
+                return np.asarray(self._rust_engine.fit_score_batch_f32(arr), dtype=np.float64)
+            return np.asarray(
+                self._rust_engine.fit_score_batch(np.asarray(arr, dtype=np.float64)),
+                dtype=np.float64,
+            )
+        return super().fit_score(X, y)
 
 
 class SeasonalHybridESD(SeasonalESD):

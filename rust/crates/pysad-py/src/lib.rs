@@ -49,6 +49,9 @@ fn pysad_kernels(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<pysad::models::online_kmeans::PyOnlineKMeansEngine>()?;
     module.add_class::<pysad::models::streaming_rhf::PyStreamingRhfEngine>()?;
     module.add_class::<pysad::models::rs_forest::PyRsForestEngine>()?;
+    module.add_class::<pysad::models::memstream::PyMemStreamEngine>()?;
+    module.add_class::<pysad::models::smart_sifter::PySmartSifterEngine>()?;
+    module.add_class::<pysad::models::seasonal_esd::PySeasonalEsdEngine>()?;
     module.add_class::<pysad::transforms::conformal::PyConformalEngine>()?;
     module.add_class::<pysad::transforms::drain::PyDrainEngine>()?;
     module.add_class::<pysad::transforms::one_shot_stl::PyOneShotStlEngine>()?;

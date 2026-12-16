@@ -61,6 +61,9 @@ pub enum ModelTag {
     OnlineKMeans = 51,
     StreamingRhf = 52,
     RsForest = 53,
+    MemStream = 54,
+    SmartSifter = 55,
+    SeasonalEsd = 56,
     FusedPipeline = 100,
 }
 

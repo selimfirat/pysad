@@ -4,6 +4,7 @@
 #![allow(clippy::new_without_default)]
 
 use pysad::core::error::{KernelError, KernelResult};
+use pysad::models::memstream::MemStreamEngine;
 use pysad::models::{
     absad::AbsadEngine, anyout::AnyOutEngine, approx_storm::ApproxStormEngine, cpod::CpodEngine,
     d3::D3Engine, damp::DampEngine, denstream::DenStreamEngine, dilof::DilofEngine,
@@ -15,7 +16,9 @@ use pysad::models::{
     online_isolation_forest::OnlineIsolationForestEngine, online_kmeans::OnlineKMeansEngine,
     online_ocsvm::OnlineOcsvmEngine, pewma::PewmaEngine, rrcf::RrcfEngine,
     rs_forest::RsForestEngine, rs_hash::RsHashEngine, sad::SadEngine, sand::SandEngine,
-    sdostream::SdoStreamEngine, stare::StareEngine, stream_km_plusplus::StreamKmPlusPlusEngine,
+    sdostream::SdoStreamEngine,
+    seasonal_esd::{EsdDirection, SeasonalEsdEngine},
+    smart_sifter::SmartSifterEngine, stare::StareEngine, stream_km_plusplus::StreamKmPlusPlusEngine,
     streaming_rhf::StreamingRhfEngine, teda::TedaEngine, thresh_leap::ThreshLeapEngine,
     xstream::XStreamEngine, StreamingDetector,
 };
@@ -908,6 +911,80 @@ impl RsForest {
     }
 }
 
+wasm_detector!(MemStream, MemStreamEngine);
+#[wasm_bindgen]
+impl MemStream {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        window_size: usize,
+        beta: f64,
+        num_neighbors: usize,
+        gamma: f64,
+        learning_rate: f64,
+        num_epochs: usize,
+        seed: u32,
+    ) -> Result<MemStream, JsError> {
+        Ok(Self {
+            inner: MemStreamEngine::new(
+                window_size,
+                beta,
+                num_neighbors,
+                gamma,
+                learning_rate,
+                num_epochs,
+                seed,
+            )
+            .map_err(to_js_err)?,
+        })
+    }
+}
+
+wasm_detector!(SmartSifter, SmartSifterEngine);
+#[wasm_bindgen]
+impl SmartSifter {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        num_components: usize,
+        discount: f64,
+        alpha: f64,
+        seed: u32,
+    ) -> Result<SmartSifter, JsError> {
+        Ok(Self {
+            inner: SmartSifterEngine::new(num_components, discount, alpha, seed)
+                .map_err(to_js_err)?,
+        })
+    }
+}
+
+wasm_detector!(SeasonalEsd, SeasonalEsdEngine);
+#[wasm_bindgen]
+impl SeasonalEsd {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        period: usize,
+        window_size: usize,
+        max_anomalies: f64,
+        alpha: f64,
+        direction: &str,
+        robust: bool,
+        use_median: bool,
+    ) -> Result<SeasonalEsd, JsError> {
+        let dir = EsdDirection::from_str_arg(direction).map_err(to_js_err)?;
+        Ok(Self {
+            inner: SeasonalEsdEngine::new(
+                period,
+                window_size,
+                max_anomalies,
+                alpha,
+                dir,
+                robust,
+                use_median,
+            )
+            .map_err(to_js_err)?,
+        })
+    }
+}
+
 // =========================================================================
 // 4 Concept Drift Detectors
 // =========================================================================
@@ -1671,79 +1748,112 @@ mod tests {
 
         fn check_engine<E: StreamingDetector>(
             mut eng: E,
+            num_features: usize,
             to_bytes: fn(&E) -> Vec<u8>,
             from_bytes: fn(&[u8]) -> KernelResult<E>,
         ) {
             let batch = [0.0, 0.1, 0.2, -0.1, 0.0, 0.1, 0.2, -0.1, 0.1, 5.0, 5.0, 5.0];
-            let mut out = [0.0f64; 6];
-            eng.fit_score_batch(&batch, 6, 2, &mut out).unwrap();
+            let n = batch.len() / num_features;
+            let mut out = vec![0.0f64; n];
+            eng.fit_score_batch(&batch, n, num_features, &mut out).unwrap();
             assert!(out.iter().all(|v| v.is_finite()));
             let snap = to_bytes(&eng);
             let restored = from_bytes(&snap).unwrap();
-            let s1 = eng.score_partial(&[3.0, 3.0]).unwrap();
-            let s2 = restored.score_partial(&[3.0, 3.0]).unwrap();
+            let probe = vec![3.0; num_features];
+            let s1 = eng.score_partial(&probe).unwrap();
+            let s2 = restored.score_partial(&probe).unwrap();
             assert!((s1 - s2).abs() < 1e-12);
         }
 
         check_engine(
             ThreshLeapEngine::new(32, None, 4, 16, 0.05).unwrap(),
+            2,
             ThreshLeapEngine::to_bytes,
             ThreshLeapEngine::from_bytes,
         );
         check_engine(
             NetsEngine::new(32, None, 16, 0.05).unwrap(),
+            2,
             NetsEngine::to_bytes,
             NetsEngine::from_bytes,
         );
         check_engine(
             McodEngine::new(32, None, 4, 16, 0.05).unwrap(),
+            2,
             McodEngine::to_bytes,
             McodEngine::from_bytes,
         );
         check_engine(
             CpodEngine::new(32, None, 16, 0.05).unwrap(),
+            2,
             CpodEngine::to_bytes,
             CpodEngine::from_bytes,
         );
         check_engine(
             KelosEngine::new(32, 0.5, 4).unwrap(),
+            2,
             KelosEngine::to_bytes,
             KelosEngine::from_bytes,
         );
         check_engine(
             StareEngine::new(20, 4, 2, 0.5, 0.1).unwrap(),
+            2,
             StareEngine::to_bytes,
             StareEngine::from_bytes,
         );
         check_engine(
             AnyOutEngine::new(None, "mean", 8, 0.001, 100).unwrap(),
+            2,
             AnyOutEngine::to_bytes,
             AnyOutEngine::from_bytes,
         );
         check_engine(
             ApproxStormEngine::new(40, None, 4, 0.1, 16, 0.05, 42).unwrap(),
+            2,
             ApproxStormEngine::to_bytes,
             ApproxStormEngine::from_bytes,
         );
         check_engine(
             D3Engine::new(32, 0.1, 0.5, 42).unwrap(),
+            2,
             D3Engine::to_bytes,
             D3Engine::from_bytes,
         );
         check_engine(
             OnlineKMeansEngine::new(2, 8, 42).unwrap(),
+            2,
             OnlineKMeansEngine::to_bytes,
             OnlineKMeansEngine::from_bytes,
         );
         check_engine(
             StreamingRhfEngine::new(8, 4, 3, 42).unwrap(),
+            2,
             StreamingRhfEngine::to_bytes,
             StreamingRhfEngine::from_bytes,
         );
         check_engine(
             RsForestEngine::new(8, 4, 3, 2, 42).unwrap(),
+            2,
             RsForestEngine::to_bytes,
             RsForestEngine::from_bytes,
+        );
+        check_engine(
+            MemStreamEngine::new(8, 0.1, 1, 0.0, 0.01, 10, 42).unwrap(),
+            2,
+            MemStreamEngine::to_bytes,
+            MemStreamEngine::from_bytes,
+        );
+        check_engine(
+            SmartSifterEngine::new(2, 0.05, 2.0, 42).unwrap(),
+            2,
+            SmartSifterEngine::to_bytes,
+            SmartSifterEngine::from_bytes,
+        );
+        check_engine(
+            SeasonalEsdEngine::new(4, 9, 0.1, 0.05, EsdDirection::Pos, true, false).unwrap(),
+            1,
+            SeasonalEsdEngine::to_bytes,
+            SeasonalEsdEngine::from_bytes,
         );
     }
 }

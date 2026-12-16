@@ -16,7 +16,9 @@ use pysad::models::{
     online_isolation_forest::OnlineIsolationForestEngine, online_kmeans::OnlineKMeansEngine,
     online_ocsvm::OnlineOcsvmEngine, pewma::PewmaEngine, rrcf::RrcfEngine,
     rs_forest::RsForestEngine, rs_hash::RsHashEngine, sad::SadEngine, sand::SandEngine,
-    sdostream::SdoStreamEngine, stare::StareEngine, stream_km_plusplus::StreamKmPlusPlusEngine,
+    sdostream::SdoStreamEngine,
+    seasonal_esd::{EsdDirection, SeasonalEsdEngine},
+    smart_sifter::SmartSifterEngine, stare::StareEngine, stream_km_plusplus::StreamKmPlusPlusEngine,
     streaming_rhf::StreamingRhfEngine, teda::TedaEngine, thresh_leap::ThreshLeapEngine,
     xstream::XStreamEngine, StreamingDetector,
 };
@@ -1616,6 +1618,67 @@ pub extern "C" fn pysad_detector_new_rs_forest(
     )
 }
 
+#[no_mangle]
+pub extern "C" fn pysad_detector_new_memstream(
+    window_size: usize,
+    beta: f64,
+    num_neighbors: usize,
+    gamma: f64,
+    learning_rate: f64,
+    num_epochs: usize,
+    seed: u32,
+) -> *mut PySadDetector {
+    box_detector(
+        pysad::models::memstream::MemStreamEngine::new(
+            window_size,
+            beta,
+            num_neighbors,
+            gamma,
+            learning_rate,
+            num_epochs,
+            seed,
+        ),
+        DetectorSlot::MemStream,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_detector_new_smart_sifter(
+    num_components: usize,
+    discount: f64,
+    alpha: f64,
+    seed: u32,
+) -> *mut PySadDetector {
+    box_detector(
+        SmartSifterEngine::new(num_components, discount, alpha, seed),
+        DetectorSlot::SmartSifter,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_detector_new_seasonal_esd(
+    period: usize,
+    window_size: usize,
+    max_anomalies: f64,
+    alpha: f64,
+    direction: u8,
+    robust: bool,
+    use_median: bool,
+) -> *mut PySadDetector {
+    let engine = EsdDirection::from_u8(direction).and_then(|dir| {
+        SeasonalEsdEngine::new(
+            period,
+            window_size,
+            max_anomalies,
+            alpha,
+            dir,
+            robust,
+            use_median,
+        )
+    });
+    box_detector(engine, DetectorSlot::SeasonalEsd)
+}
+
 // =========================================================================
 // Unified Fused Pipeline Builder & Execution C ABI
 // =========================================================================
@@ -2313,6 +2376,14 @@ mod tests {
         ));
         verify_detector_lifecycle(pysad_detector_new_d3(32, 0.1, 0.5, 42));
         verify_detector_lifecycle(pysad_detector_new_online_kmeans(2, 8, 42));
+        verify_detector_lifecycle(pysad_detector_new_memstream(4, 0.1, 1, 0.0, 0.01, 5, 42));
+        verify_detector_lifecycle(pysad_detector_new_smart_sifter(2, 0.05, 2.0, 42));
+        let se = pysad_detector_new_seasonal_esd(3, 7, 0.1, 0.05, 0, true, false);
+        assert!(!se.is_null());
+        let mut s = 0.0;
+        assert_eq!(pysad_detector_fit_score_partial(se, [1.0].as_ptr(), 1, &mut s), 0);
+        assert!(s.is_finite());
+        pysad_detector_free(se);
 
         pysad_clear_error();
         assert!(pysad_detector_new_online_kmeans(10, 5, 42).is_null());

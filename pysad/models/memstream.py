@@ -1,11 +1,12 @@
 from __future__ import annotations
 
-from typing import ClassVar
+from typing import Any, ClassVar
 
 import numpy as np
 from numpy.typing import NDArray
 from sklearn.utils import check_random_state
 
+from pysad import _kernels
 from pysad.core.base_model import BaseModel
 
 
@@ -63,6 +64,7 @@ class MemStream(BaseModel):
     """
 
     _has_decision_rule: ClassVar[bool] = True
+    _rust_validates_1d_f64: ClassVar[bool] = True
 
     def _decide_from_score(self, score: float) -> int:
         if self.num_seen_ < self.window_size:
@@ -90,19 +92,56 @@ class MemStream(BaseModel):
         self.learning_rate = learning_rate
         self.num_epochs = num_epochs
         self.random_state = random_state
-        self.num_seen_ = 0
+        self._py_num_seen = 0
         self.next_ = 0
         weights = gamma ** np.arange(num_neighbors)
         self.neighbor_weights_ = weights / weights.sum()
+        self._rust_engine = (
+            _kernels.MemStreamEngine(
+                window_size=int(window_size),
+                beta=float(beta),
+                num_neighbors=int(num_neighbors),
+                gamma=float(gamma),
+                learning_rate=float(learning_rate),
+                num_epochs=int(num_epochs),
+                seed=0,
+            )
+            if _kernels.should_use_rust(None, _kernels.MemStreamEngine)
+            else None
+        )
+        self._rng_synced = False
+        if self._rust_engine is not None and random_state is not None:
+            self._rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(random_state))
+            self._rng_synced = True
+
+    @property
+    def num_seen_(self) -> int:
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return int(self._rust_engine.num_seen)
+        return self._py_num_seen
+
+    @num_seen_.setter
+    def num_seen_(self, value: int) -> None:
+        self._py_num_seen = int(value)
 
     def fit_partial(self, X: NDArray[np.float64], y: int | None = None) -> MemStream:
         """Learns from one instance; y is ignored. Returns this model."""
-        if self.num_seen_ == 0:
+        if self._rust_engine is not None:
+            _kernels.sync_rust_rng(self, self._rust_engine)
+            arr = _kernels.as_1d_f64(X)
+            self._rust_engine.fit_partial(arr)
+            if _kernels._verify_active:
+                self._fit_partial_py(arr, y)
+            return self
+        return self._fit_partial_py(X, y)
+
+    def _fit_partial_py(self, X: NDArray[np.float64], y: int | None = None) -> MemStream:
+        if self._py_num_seen == 0:
             self.data_ = np.empty((self.window_size, len(X)), dtype=np.float64)
-        if self.num_seen_ < self.window_size:
-            self.data_[self.num_seen_] = X
-            self.num_seen_ += 1
-            if self.num_seen_ == self.window_size:
+        if self._py_num_seen < self.window_size:
+            self.data_[self._py_num_seen] = X
+            self._py_num_seen += 1
+            if self._py_num_seen == self.window_size:
                 self._normalize_memory()
                 self._train()
                 self.memory_ = self._encode(self.data_)
@@ -126,9 +165,72 @@ class MemStream(BaseModel):
             float: The discounted L1 distance. Higher scores represent more anomalous
                 instances.
         """
-        if self.num_seen_ < self.window_size:
+        if self._rust_engine is not None:
+            arr = _kernels.as_1d_f64(X)
+            s_rs = float(self._rust_engine.score_partial(arr))
+            if _kernels._verify_active:
+                s_py = self._score_partial_py(arr)
+                assert abs(s_rs - s_py) <= 1e-8, f"MemStream score mismatch: {s_rs} vs {s_py}"
+            return s_rs
+        return self._score_partial_py(X)
+
+    def _score_partial_py(self, X: NDArray[np.float64]) -> float:
+        if self._py_num_seen < self.window_size:
             return 0.0
         return self._distance(self._encode(X))
+
+    def fit_score_partial(self, X: NDArray[np.float64], y: int | None = None) -> float:
+        """Scores and fits one instance in prequential order."""
+        if self._rust_engine is not None and not _kernels._verify_active:
+            _kernels.sync_rust_rng(self, self._rust_engine)
+            return float(self._rust_engine.fit_score_partial(_kernels.as_1d_f64(X)))
+        score = self._score_partial_py(X)
+        self._fit_partial_py(X, y)
+        if self._rust_engine is not None and _kernels._verify_active:
+            _kernels.sync_rust_rng(self, self._rust_engine)
+            s_rs = float(self._rust_engine.fit_score_partial(_kernels.as_1d_f64(X)))
+            assert abs(s_rs - score) <= 1e-8, f"MemStream fit_score mismatch: {s_rs} vs {score}"
+        return score
+
+    def fit(self, X: NDArray[Any], y: NDArray[Any] | None = None) -> MemStream:
+        """Fits all instances in ``X`` sequentially."""
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y)) is not None
+        ):
+            _kernels.sync_rust_rng(self, self._rust_engine)
+            self._rust_engine.fit_batch(np.asarray(arr, dtype=np.float64))
+            return self
+        super().fit(X, y)
+        return self
+
+    def score(self, X: NDArray[Any]) -> NDArray[np.float64]:
+        """Scores all instances in ``X`` without changing model state."""
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X)) is not None
+        ):
+            if arr.dtype == np.float32:
+                return np.asarray(self._rust_engine.score_batch_f32(arr), dtype=np.float64)
+            return np.asarray(
+                self._rust_engine.score_batch(np.asarray(arr, dtype=np.float64)), dtype=np.float64
+            )
+        return super().score(X)
+
+    def fit_score(self, X: NDArray[Any], y: NDArray[Any] | None = None) -> NDArray[np.float64]:
+        """Scores and fits all instances in ``X`` in prequential order."""
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y)) is not None
+        ):
+            _kernels.sync_rust_rng(self, self._rust_engine)
+            if arr.dtype == np.float32:
+                return np.asarray(self._rust_engine.fit_score_batch_f32(arr), dtype=np.float64)
+            return np.asarray(
+                self._rust_engine.fit_score_batch(np.asarray(arr, dtype=np.float64)),
+                dtype=np.float64,
+            )
+        return super().fit_score(X, y)
 
     def _normalize_memory(self) -> None:
         self.mean_ = self.data_.mean(axis=0)

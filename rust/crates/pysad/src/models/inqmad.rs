@@ -251,6 +251,7 @@ impl InqmadEngine {
         Ok((true, self.rho_scale * quad))
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn adapt_features(
         adapt_data: &[f32],
         n_adapt: usize,
@@ -354,7 +355,7 @@ impl InqmadEngine {
                 );
             }
 
-            for row in 0..batch_size {
+            for (row, &tgt) in target.iter().enumerate() {
                 let off = row * dim_x;
                 let mut nxs = 0.0f32;
                 let mut nys = 0.0f32;
@@ -382,7 +383,7 @@ impl InqmadEngine {
                     py[off + c] = pyn;
                     approx += pxn * pyn;
                 }
-                let err = (approx - target[row]) * scale_err;
+                let err = (approx - tgt) * scale_err;
                 let neg_err_nx = -err * inv_nx;
                 let neg_err_ny = -err * inv_ny;
                 for c in 0..dim_x {
@@ -986,7 +987,7 @@ impl StreamingDetector for InqmadEngine {
 }
 
 #[cfg(feature = "python")]
-#[pyclass(name = "InqmadEngine")]
+#[pyclass(name = "InqmadEngine", module = "pysad_kernels")]
 pub struct PyInqmadEngine {
     pub(crate) inner: InqmadEngine,
 }
@@ -995,10 +996,10 @@ pub struct PyInqmadEngine {
 #[pymethods]
 impl PyInqmadEngine {
     #[new]
-    #[pyo3(signature = (input_shape, dim_x=2000, sigma=1.0, initial_size=500, alpha=0.01, beta=0.1, learning_rate=1e-3, seed=0, mt_keys=None, mt_pos=624, mt_has_gauss=0, mt_gauss=0.0))]
+    #[pyo3(signature = (input_shape=None, dim_x=2000, sigma=1.0, initial_size=500, alpha=0.01, beta=0.1, learning_rate=1e-3, seed=0, mt_keys=None, mt_pos=624, mt_has_gauss=0, mt_gauss=0.0))]
     #[allow(clippy::too_many_arguments)]
     fn new(
-        input_shape: usize,
+        input_shape: Option<usize>,
         dim_x: usize,
         sigma: f64,
         initial_size: usize,
@@ -1011,13 +1012,18 @@ impl PyInqmadEngine {
         mt_has_gauss: i32,
         mt_gauss: f64,
     ) -> PyResult<Self> {
+        let Some(d) = input_shape else {
+            return Ok(Self {
+                inner: InqmadEngine::default(),
+            });
+        };
         let rng = match mt_keys {
             Some(keys) => Mt19937::from_state_slice(&keys, mt_pos, mt_has_gauss, mt_gauss)?,
             None => Mt19937::from_seed(seed),
         };
         Ok(Self {
             inner: InqmadEngine::new_with_rng(
-                input_shape,
+                d,
                 dim_x,
                 sigma,
                 initial_size,

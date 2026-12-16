@@ -987,7 +987,7 @@ impl StreamingDetector for FeedbackHstEngine {
 }
 
 #[cfg(feature = "python")]
-#[pyclass(name = "FeedbackHstEngine")]
+#[pyclass(name = "FeedbackHstEngine", module = "pysad_kernels")]
 pub struct PyFeedbackHstEngine {
     pub(crate) inner: FeedbackHstEngine,
 }
@@ -997,8 +997,8 @@ pub struct PyFeedbackHstEngine {
 impl PyFeedbackHstEngine {
     #[new]
     #[pyo3(signature = (
-        feature_mins,
-        feature_maxes,
+        feature_mins=None,
+        feature_maxes=None,
         window_size=250,
         num_trees=25,
         max_depth=15,
@@ -1024,8 +1024,8 @@ impl PyFeedbackHstEngine {
     ))]
     #[allow(clippy::too_many_arguments)]
     fn new(
-        feature_mins: PyReadonlyArray1<'_, f64>,
-        feature_maxes: PyReadonlyArray1<'_, f64>,
+        feature_mins: Option<PyReadonlyArray1<'_, f64>>,
+        feature_maxes: Option<PyReadonlyArray1<'_, f64>>,
         window_size: usize,
         num_trees: usize,
         max_depth: usize,
@@ -1049,6 +1049,17 @@ impl PyFeedbackHstEngine {
         mt_has_gauss: i32,
         mt_gauss: f64,
     ) -> PyResult<Self> {
+        let (Some(fmin), Some(fmax)) = (feature_mins, feature_maxes) else {
+            if feature_mins.is_none() && feature_maxes.is_none() {
+                return Ok(Self {
+                    inner: FeedbackHstEngine::default(),
+                });
+            }
+            return Err(KernelError::InvalidArgument(
+                "feature_mins and feature_maxes must both be provided".into(),
+            )
+            .into());
+        };
         let splits = match (split_atts, split_values) {
             (Some(sa), Some(sv)) => Some((
                 sa.as_array().iter().copied().collect(),
@@ -1068,8 +1079,8 @@ impl PyFeedbackHstEngine {
         };
         Ok(Self {
             inner: FeedbackHstEngine::new_with_rng(
-                feature_mins.as_slice()?,
-                feature_maxes.as_slice()?,
+                fmin.as_slice()?,
+                fmax.as_slice()?,
                 window_size,
                 num_trees,
                 max_depth,

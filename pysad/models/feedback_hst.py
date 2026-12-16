@@ -748,6 +748,9 @@ class FeedbackHST(BaseModel):
                 len(self._region_weights)
             )
 
+        # Invalidate HalfSpaceTrees cached u16 split attributes after tree replacement.
+        self._hst._split_atts_u16 = None
+
         # Reset HST's window state so it starts fresh with new trees
         self._hst.is_first_window = True
         self._hst.step = 0

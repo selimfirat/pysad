@@ -1544,7 +1544,7 @@ impl StreamingDetector for HtmEngine {
 }
 
 #[cfg(feature = "python")]
-#[pyclass(name = "HtmEngine")]
+#[pyclass(name = "HtmEngine", module = "pysad_kernels")]
 pub struct PyHtmEngine {
     pub(crate) inner: HtmEngine,
 }
@@ -1553,11 +1553,11 @@ pub struct PyHtmEngine {
 #[pymethods]
 impl PyHtmEngine {
     #[new]
-    #[pyo3(signature = (min_val, max_val, probationary_period=750, likelihood=true, num_columns=2048, num_cells_per_column=32, seed=0, mt_keys=None, mt_pos=624, mt_has_gauss=0, mt_gauss=0.0))]
+    #[pyo3(signature = (min_val=None, max_val=None, probationary_period=750, likelihood=true, num_columns=2048, num_cells_per_column=32, seed=0, mt_keys=None, mt_pos=624, mt_has_gauss=0, mt_gauss=0.0))]
     #[allow(clippy::too_many_arguments)]
     fn new(
-        min_val: f64,
-        max_val: f64,
+        min_val: Option<f64>,
+        max_val: Option<f64>,
         probationary_period: usize,
         likelihood: bool,
         num_columns: usize,
@@ -1568,14 +1568,25 @@ impl PyHtmEngine {
         mt_has_gauss: i32,
         mt_gauss: f64,
     ) -> PyResult<Self> {
+        let (Some(lo), Some(hi)) = (min_val, max_val) else {
+            if min_val.is_none() && max_val.is_none() {
+                return Ok(Self {
+                    inner: HtmEngine::default(),
+                });
+            }
+            return Err(KernelError::InvalidArgument(
+                "min_val and max_val must both be provided".into(),
+            )
+            .into());
+        };
         let rng = match mt_keys {
             Some(keys) => Mt19937::from_state_slice(&keys, mt_pos, mt_has_gauss, mt_gauss)?,
             None => Mt19937::from_seed(seed),
         };
         Ok(Self {
             inner: HtmEngine::new_with_rng(
-                min_val,
-                max_val,
+                lo,
+                hi,
                 probationary_period,
                 likelihood,
                 num_columns,

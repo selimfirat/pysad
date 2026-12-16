@@ -260,7 +260,11 @@ class HalfSpaceTrees(BaseModel):
     def _path(self, X: NDArray[np.float64]) -> NDArray[np.intp]:
         """Returns the flat index into the mass arrays of the max_depth + 1 nodes that `X` visits in each tree."""
         rust_path = _kernels.half_space_trees_path
-        if rust_path is not None and self.num_dimensions <= 65536:
+        if (
+            rust_path is not None
+            and _kernels.get_backend() != "python"
+            and self.num_dimensions <= 65536
+        ):
             x = np.asarray(X, dtype=np.float64)
             if x.ndim == 1 and x.shape[0] >= self.num_dimensions:
                 split_atts_u16 = self._split_atts_u16

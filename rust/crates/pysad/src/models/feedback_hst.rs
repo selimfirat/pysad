@@ -10,7 +10,7 @@ use crate::models::half_space_trees::{
 use crate::models::StreamingDetector;
 
 #[cfg(feature = "python")]
-use numpy::{PyArray1, PyArrayMethods, PyReadonlyArray1, PyReadonlyArray2};
+use numpy::{PyArray1, PyReadonlyArray1, PyReadonlyArray2};
 #[cfg(feature = "python")]
 use pyo3::prelude::*;
 #[cfg(feature = "python")]
@@ -1139,7 +1139,7 @@ impl PyFeedbackHstEngine {
     }
 
     fn fit_hst_batch(&mut self, py: Python<'_>, x: PyReadonlyArray2<'_, f64>) -> PyResult<()> {
-        crate::models::py_fit_batch_2d(&mut self.inner.hst, py, x)
+        crate::models::py_fit_batch_f64(py, x, |sl, n, d| self.inner.hst.fit_batch(sl, n, d))
     }
 
     fn fit_partial(&mut self, x: PyReadonlyArray1<'_, f64>) -> PyResult<()> {
@@ -1155,7 +1155,7 @@ impl PyFeedbackHstEngine {
     }
 
     fn fit_batch(&mut self, py: Python<'_>, x: PyReadonlyArray2<'_, f64>) -> PyResult<()> {
-        crate::models::py_fit_batch_2d(&mut self.inner, py, x)
+        crate::models::py_fit_batch_f64(py, x, |sl, n, d| self.inner.fit_batch(sl, n, d))
     }
 
     fn score_batch<'py>(
@@ -1163,7 +1163,7 @@ impl PyFeedbackHstEngine {
         py: Python<'py>,
         x: PyReadonlyArray2<'_, f64>,
     ) -> PyResult<Bound<'py, PyArray1<f64>>> {
-        crate::models::py_score_batch_2d(&self.inner, py, x)
+        crate::models::py_score_batch_f64(&self.inner, py, x)
     }
 
     fn fit_score_batch<'py>(
@@ -1171,7 +1171,7 @@ impl PyFeedbackHstEngine {
         py: Python<'py>,
         x: PyReadonlyArray2<'_, f64>,
     ) -> PyResult<Bound<'py, PyArray1<f64>>> {
-        crate::models::py_fit_score_batch_2d(&mut self.inner, py, x)
+        crate::models::py_fit_score_batch_f64(&mut self.inner, py, x)
     }
 
     fn score_batch_f32<'py>(
@@ -1179,7 +1179,7 @@ impl PyFeedbackHstEngine {
         py: Python<'py>,
         x: PyReadonlyArray2<'_, f32>,
     ) -> PyResult<Bound<'py, PyArray1<f64>>> {
-        crate::models::py_score_batch_2d_f32(&self.inner, py, x)
+        crate::models::py_score_batch_f32(&self.inner, py, x)
     }
 
     fn fit_score_batch_f32<'py>(
@@ -1187,7 +1187,7 @@ impl PyFeedbackHstEngine {
         py: Python<'py>,
         x: PyReadonlyArray2<'_, f32>,
     ) -> PyResult<Bound<'py, PyArray1<f64>>> {
-        crate::models::py_fit_score_batch_2d_f32(&mut self.inner, py, x)
+        crate::models::py_fit_score_batch_f32(&mut self.inner, py, x)
     }
 
     fn to_bytes<'py>(&self, py: Python<'py>) -> Bound<'py, PyBytes> {

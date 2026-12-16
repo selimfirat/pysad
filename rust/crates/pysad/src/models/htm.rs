@@ -1608,7 +1608,7 @@ impl PyHtmEngine {
     }
 
     fn fit_batch(&mut self, py: Python<'_>, x: PyReadonlyArray2<'_, f64>) -> PyResult<()> {
-        crate::models::py_fit_batch_2d(&mut self.inner, py, x)
+        crate::models::py_fit_batch_f64(py, x, |sl, n, d| self.inner.fit_batch(sl, n, d))
     }
 
     fn score_batch<'py>(
@@ -1616,7 +1616,7 @@ impl PyHtmEngine {
         py: Python<'py>,
         x: PyReadonlyArray2<'_, f64>,
     ) -> PyResult<Bound<'py, PyArray1<f64>>> {
-        crate::models::py_score_batch_2d(&self.inner, py, x)
+        crate::models::py_score_batch_f64(&self.inner, py, x)
     }
 
     fn fit_score_batch<'py>(
@@ -1624,7 +1624,7 @@ impl PyHtmEngine {
         py: Python<'py>,
         x: PyReadonlyArray2<'_, f64>,
     ) -> PyResult<Bound<'py, PyArray1<f64>>> {
-        crate::models::py_fit_score_batch_2d(&mut self.inner, py, x)
+        crate::models::py_fit_score_batch_f64(&mut self.inner, py, x)
     }
 
     fn score_batch_f32<'py>(
@@ -1632,7 +1632,7 @@ impl PyHtmEngine {
         py: Python<'py>,
         x: PyReadonlyArray2<'_, f32>,
     ) -> PyResult<Bound<'py, PyArray1<f64>>> {
-        crate::models::py_score_batch_2d_f32(&self.inner, py, x)
+        crate::models::py_score_batch_f32(&self.inner, py, x)
     }
 
     fn fit_score_batch_f32<'py>(
@@ -1640,7 +1640,7 @@ impl PyHtmEngine {
         py: Python<'py>,
         x: PyReadonlyArray2<'_, f32>,
     ) -> PyResult<Bound<'py, PyArray1<f64>>> {
-        crate::models::py_fit_score_batch_2d_f32(&mut self.inner, py, x)
+        crate::models::py_fit_score_batch_f32(&mut self.inner, py, x)
     }
 
     fn to_bytes<'py>(&self, py: Python<'py>) -> Bound<'py, PyBytes> {
@@ -1680,7 +1680,8 @@ mod tests {
     fn htm_fit_score_spatial_anomaly_and_snapshot() {
         let mut eng = HtmEngine::new(0.0, 1.0, 10, true, 64, 4, 0).unwrap();
         for i in 0..20 {
-            let s = eng.fit_score_partial(&[(i as f64) * 3600.0, 0.2]).unwrap();
+            let v = 0.2 + 0.05 * ((i % 3) as f64);
+            let s = eng.fit_score_partial(&[(i as f64) * 3600.0, v]).unwrap();
             assert!(s.is_finite());
         }
         assert_eq!(eng.score_partial(&[72000.0, 5.0]).unwrap(), 1.0);

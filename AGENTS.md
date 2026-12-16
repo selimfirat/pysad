@@ -66,9 +66,13 @@ In particular, you the agent MUST obey these rules while interacting on GitHub:
 - `pysad/transform/ensemble`: score ensemblers extending `BaseScoreEnsembler`.
 - `pysad/transform/probability_calibration`: calibrators that map scores to anomaly probabilities.
 - `pysad/transform/projection`: random and hashing projectors.
+- `pysad/explainability`: TreeSHAP feature attribution helpers for tree-based detectors.
 - `pysad/statistics`: running statistics (meters) with `update` and `remove`.
+- `pysad/transform/stream_generators`: synthetic stream wrappers for adversarial and burst evaluations.
 - `pysad/evaluation`: streaming metrics, windowed metrics, and `evaluate_stream`.
 - `pysad/utils`: streamers, sliding windows (`Window`, `RingBuffer`), dataset download (`Data`), and `fix_seed`.
+- `pysad/live`, `pysad/mcp`, `pysad/agent`: live dashboard server/CLI, Model Context Protocol server, and agent plugin assets.
+- `rust/`: Cargo workspace with `pysad` (core Rust kernels), `pysad-py` (`pysad_kernels` PyO3 extension), `pysad-c` (C/C++ bindings), and `pysad-wasm` (WebAssembly bindings).
 - `examples/`: runnable scripts. CI runs them through `pytest -m examples`.
 - `docs/`: Sphinx documentation in reStructuredText. `docs/api/` auto-discovers every public class from `pysad.*.__all__`, and `docs/refs.bib` (plus module-level `__bibtex__`) holds the cited papers.
 
@@ -94,7 +98,7 @@ In particular, you the agent MUST obey these rules while interacting on GitHub:
 - Add only established models: the paper has 20 or more citations, or appeared in 2025 or later at a CORE A* conference (for example, ICLR, ICCV, ICML, or NeurIPS), or the streaming detector has a top-three score on a public streaming benchmark such as NAB (see `docs/inclusion_criteria.rst`).
 - Run `python scripts/sync_exports.py` (also run by pre-commit) after adding or removing a public class to update its subpackage's `__init__.py` (`__all__`) and the `README.md` detector table; `docs/api/`, `docs/detectors.rst`, `benchmarks/benchmark.py`, and shared contract tests auto-discover from `__all__` (do not manually edit `docs/detectors.rst` or `README.md` detector tables).
 - Every stochastic component takes a `random_state` parameter and resolves it with `sklearn.utils.check_random_state`. `None` draws from NumPy's global random state.
-- Treat packages listed in `[project].dependencies` as required at runtime. Import them at module scope. Do not defer or guard them with function-local imports, `TYPE_CHECKING`, `try/except ImportError`, availability checks, or dynamic imports. Do not add optional extras.
+- Treat packages listed in `[project].dependencies` as required at runtime. Import them at module scope. Do not defer or guard them with function-local imports, `TYPE_CHECKING`, `try/except ImportError`, availability checks, or dynamic imports. Keep core runtime dependencies minimal; optional extras are limited to `mcp` and `kernels`.
 - Keep dependencies minimal. If a few lines of NumPy can replace a new runtime dependency, write the NumPy code.
 - Prefer autodiscovery over hardcoded lists. Find detectors, calibrators, statistics, and subpackages from `__all__`, class attributes (`_is_detector`, `_effective_input_kind()`, `_required_init_params()`), and constructor signatures. Derive user-facing keys from class names with `pysad.utils._naming`. Add an explicit entry only for a real exception, and keep it next to a comment that says why.
 - Do not keep backward compatibility. You can change defaults, signatures, and the pickle format. Do not add deprecation aliases or compatibility shims.

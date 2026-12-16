@@ -25,40 +25,7 @@ _FUSABLE_POST_ENGINES = tuple(
     )
     if cls is not None
 )
-_FUSABLE_DET_ENGINES = tuple(
-    cls
-    for cls in (
-        _kernels.LodaEngine,
-        _kernels.HalfSpaceTreesEngine,
-        _kernels.RrcfEngine,
-        _kernels.StreamKmPlusPlusEngine,
-        _kernels.ExactStormEngine,
-        _kernels.PewmaEngine,
-        _kernels.MadEngine,
-        _kernels.SadEngine,
-        _kernels.KnnCadEngine,
-        _kernels.RsHashEngine,
-        _kernels.XStreamEngine,
-        _kernels.OnlineIsolationForestEngine,
-        _kernels.DampEngine,
-        _kernels.SandEngine,
-        _kernels.ExposeEngine,
-        _kernels.SdoStreamEngine,
-        _kernels.LoopEngine,
-        _kernels.TedaEngine,
-        _kernels.MStreamEngine,
-        _kernels.IncrementalLofEngine,
-        _kernels.OnlineOcsvmEngine,
-        _kernels.MidasEngine,
-        _kernels.FluxEvEngine,
-        _kernels.DenStreamEngine,
-        _kernels.KitNetEngine,
-        _kernels.AbsadEngine,
-        _kernels.DilofEngine,
-        _kernels.MilofEngine,
-    )
-    if cls is not None
-)
+_FUSABLE_DET_ENGINES = _kernels.DETECTOR_ENGINES
 
 
 class StreamPipeline(BaseModel):

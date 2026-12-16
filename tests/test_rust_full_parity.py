@@ -1533,3 +1533,73 @@ def test_tier1_state_properties_random_none_and_pipeline() -> None:
         )
         out_py = pipe_py.fit_score(X)
         assert np.allclose(out_rs, out_py, rtol=1e-7, atol=1e-8)
+
+
+@pytest.mark.parametrize(
+    ("name", "factory"),
+    [
+        ("ThreshLEAP", lambda: ThreshLEAP(window_size=20, max_radius=1.2, num_neighbors=3)),
+        ("NETS", lambda: NETS(window_size=20, max_radius=1.2)),
+        ("MCOD", lambda: MCOD(window_size=20, max_radius=1.2, num_neighbors=2)),
+        ("CPOD", lambda: CPOD(window_size=20, max_radius=1.2)),
+        ("KELOS", lambda: KELOS(window_size=20, radius=1.2, num_neighbors=4)),
+        (
+            "STARE",
+            lambda: STARE(
+                window_size=20, slide_size=5, num_neighbors=3, cell_size=0.35, skip_threshold=0.05
+            ),
+        ),
+        ("AnyOut", lambda: AnyOut(max_height=3, decay=0.05, snapshot_interval=5)),
+        (
+            "ApproxStorm",
+            lambda: ApproxStorm(
+                window_size=20,
+                num_neighbors=2,
+                sample_fraction=0.25,
+                max_radius=1.2,
+                random_state=42,
+            ),
+        ),
+        ("D3", lambda: D3(window_size=20, sample_fraction=0.4, max_radius=0.8, random_state=42)),
+        ("OnlineKMeans", lambda: OnlineKMeans(num_clusters=3, max_centers=10, random_state=42)),
+    ],
+)
+def test_tier1_pipeline_ensemble_and_drift_fusion_parity(name: str, factory) -> None:
+    X = np.random.RandomState(31).uniform(0.0, 2.0, size=(55, 3)).astype(np.float64)
+
+    with use_backend("rust"):
+        pipe_rs = StreamPipeline(
+            preprocessors=(StandardScaler(),),
+            model=factory(),
+            postprocessors=(ZScorePostprocessor(window_size=12),),
+        )
+        assert pipe_rs._fused_engines() is not None, f"{name} pipeline was not fused"
+        s_pipe_rs = pipe_rs.fit_score(X)
+
+        ens_pair_rs = ModelEnsemble(
+            [factory(), LODA(num_bins=5, num_random_cuts=10, random_state=7)]
+        )
+        s_ens_rs = ens_pair_rs.fit_score(X)
+
+        drift_rs = DriftAdaptiveDetector(factory, threshold=50.0)
+        s_drift_rs = drift_rs.fit_score(X)
+
+    with use_backend("python"):
+        pipe_py = StreamPipeline(
+            preprocessors=(StandardScaler(),),
+            model=factory(),
+            postprocessors=(ZScorePostprocessor(window_size=12),),
+        )
+        s_pipe_py = pipe_py.fit_score(X)
+
+        ens_pair_py = ModelEnsemble(
+            [factory(), LODA(num_bins=5, num_random_cuts=10, random_state=7)]
+        )
+        s_ens_py = ens_pair_py.fit_score(X)
+
+        drift_py = DriftAdaptiveDetector(factory, threshold=50.0)
+        s_drift_py = drift_py.fit_score(X)
+
+    assert np.allclose(s_pipe_rs, s_pipe_py, rtol=1e-7, atol=1e-8), f"{name} pipeline mismatch"
+    assert np.allclose(s_ens_rs, s_ens_py, rtol=1e-7, atol=1e-8), f"{name} ensemble mismatch"
+    assert np.allclose(s_drift_rs, s_drift_py, rtol=1e-7, atol=1e-8), f"{name} drift mismatch"

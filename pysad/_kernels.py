@@ -90,6 +90,46 @@ _ORIG_LODA_NEG_LOG_DENSITIES = loda_neg_log_densities
 _ORIG_STREAMKM_LLOYD = streamkm_lloyd
 
 # Stateful Rust engine classes (version 0.2.0+)
+_DETECTOR_ENGINE_NAMES: tuple[str, ...] = (
+    "LodaEngine",
+    "HalfSpaceTreesEngine",
+    "RrcfEngine",
+    "StreamKmPlusPlusEngine",
+    "ExactStormEngine",
+    "PewmaEngine",
+    "MadEngine",
+    "SadEngine",
+    "KnnCadEngine",
+    "RsHashEngine",
+    "XStreamEngine",
+    "OnlineIsolationForestEngine",
+    "DampEngine",
+    "SandEngine",
+    "ExposeEngine",
+    "SdoStreamEngine",
+    "LoopEngine",
+    "TedaEngine",
+    "MStreamEngine",
+    "IncrementalLofEngine",
+    "OnlineOcsvmEngine",
+    "MidasEngine",
+    "FluxEvEngine",
+    "DenStreamEngine",
+    "KitNetEngine",
+    "AbsadEngine",
+    "DilofEngine",
+    "MilofEngine",
+    "ThreshLeapEngine",
+    "NetsEngine",
+    "McodEngine",
+    "CpodEngine",
+    "KelosEngine",
+    "StareEngine",
+    "AnyOutEngine",
+    "ApproxStormEngine",
+    "D3Engine",
+    "OnlineKMeansEngine",
+)
 LodaEngine = _load_kernel(_mod, "LodaEngine")
 HalfSpaceTreesEngine = _load_kernel(_mod, "HalfSpaceTreesEngine")
 RrcfEngine = _load_kernel(_mod, "RrcfEngine")
@@ -128,6 +168,9 @@ AnyOutEngine = _load_kernel(_mod, "AnyOutEngine")
 ApproxStormEngine = _load_kernel(_mod, "ApproxStormEngine")
 D3Engine = _load_kernel(_mod, "D3Engine")
 OnlineKMeansEngine = _load_kernel(_mod, "OnlineKMeansEngine")
+DETECTOR_ENGINES: tuple[Any, ...] = tuple(
+    cls for name in _DETECTOR_ENGINE_NAMES if (cls := globals().get(name)) is not None
+)
 ConformalEngine = _load_kernel(_mod, "ConformalEngine")
 DrainEngine = _load_kernel(_mod, "DrainEngine")
 OneShotStlEngine = _load_kernel(_mod, "OneShotStlEngine")

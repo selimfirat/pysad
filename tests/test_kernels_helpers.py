@@ -166,3 +166,30 @@ def test_run_multi_stream_fit_score_fallbacks() -> None:
     assert out_dummy[0].shape == (2,)
     out_inf = run_multi_stream_fit_score([ExactStorm(window_size=5, max_radius=1.0)], [s_nonfinite])
     assert out_inf[0].shape == (2,)
+
+
+def test_fusable_detector_engines_match_kernels_registry() -> None:
+    from pysad.models.stream_pipeline import _FUSABLE_DET_ENGINES
+
+    non_detector_engines = {
+        "ConformalEngine",
+        "DrainEngine",
+        "OneShotStlEngine",
+        "AveragePostprocessorEngine",
+        "MaxPostprocessorEngine",
+        "ZScorePostprocessorEngine",
+        "StandardScalerEngine",
+        "AdwinEngine",
+        "DdmEngine",
+        "EddmEngine",
+        "PageHinkleyEngine",
+        "TimeDecayedAurocEngine",
+        "WindowedAurocEngine",
+    }
+    expected_names = {
+        attr
+        for attr in vars(_kernels)
+        if attr.endswith("Engine") and attr not in non_detector_engines
+    }
+    assert set(_kernels._DETECTOR_ENGINE_NAMES) == expected_names
+    assert _FUSABLE_DET_ENGINES == _kernels.DETECTOR_ENGINES

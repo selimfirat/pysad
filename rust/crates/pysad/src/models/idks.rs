@@ -122,7 +122,7 @@ impl IdksEngine {
             )));
         }
         if x.iter().any(|v| v.is_nan()) {
-            return Err(KernelError::NanInput("IDKS does not accept NaN inputs".into()));
+            return Err(KernelError::NanInput("IDKS does not accept NaN inputs"));
         }
         Ok(())
     }

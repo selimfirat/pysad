@@ -85,7 +85,7 @@ impl MatrixProfileEngine {
     pub fn fit_scalar(&mut self, value: f64) -> KernelResult<()> {
         if value.is_nan() {
             return Err(KernelError::NanInput(
-                "MatrixProfile does not accept NaN inputs".into(),
+                "MatrixProfile does not accept NaN inputs",
             ));
         }
         self.push_value(value);
@@ -96,7 +96,7 @@ impl MatrixProfileEngine {
     pub fn score_scalar(&self, value: f64) -> KernelResult<f64> {
         if value.is_nan() {
             return Err(KernelError::NanInput(
-                "MatrixProfile does not accept NaN inputs".into(),
+                "MatrixProfile does not accept NaN inputs",
             ));
         }
         let m = self.window_length;

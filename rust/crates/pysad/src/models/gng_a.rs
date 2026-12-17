@@ -6,7 +6,7 @@ use crate::core::snapshot::{ModelTag, SnapshotReader, SnapshotWriter};
 use crate::models::StreamingDetector;
 
 #[cfg(feature = "python")]
-use numpy::{PyArray1, PyArray2, PyReadonlyArray1, PyReadonlyArray2};
+use numpy::{PyArray1, PyArray2, PyArrayMethods, PyReadonlyArray1, PyReadonlyArray2};
 #[cfg(feature = "python")]
 use pyo3::prelude::*;
 #[cfg(feature = "python")]
@@ -135,7 +135,7 @@ impl GngaEngine {
             ));
         }
         if x.iter().any(|v| v.is_nan()) {
-            return Err(KernelError::NanInput("GNGA does not accept NaN inputs".into()));
+            return Err(KernelError::NanInput("GNGA does not accept NaN inputs"));
         }
         if self.dim > 0 && x.len() != self.dim {
             return Err(KernelError::ShapeMismatch(format!(
@@ -165,8 +165,8 @@ impl GngaEngine {
         self.wins[slot * self.max_window..(slot + 1) * self.max_window].fill(neg_win);
         let cap = self.capacity;
         self.ages[slot * cap..(slot + 1) * cap].fill(-1);
-        for r in 0..cap {
-            self.ages[r * cap + slot] = -1;
+        for row in self.ages.chunks_exact_mut(cap) {
+            row[slot] = -1;
         }
         slot
     }
@@ -175,8 +175,8 @@ impl GngaEngine {
         let cap = self.capacity;
         self.active[slot] = false;
         self.ages[slot * cap..(slot + 1) * cap].fill(-1);
-        for r in 0..cap {
-            self.ages[r * cap + slot] = -1;
+        for row in self.ages.chunks_exact_mut(cap) {
+            row[slot] = -1;
         }
     }
 
@@ -460,9 +460,12 @@ impl StreamingDetector for GngaEngine {
         for (pos, &slot) in active.iter().enumerate() {
             let src = &self.positions[slot * d..(slot + 1) * d];
             let mut s = 0.0f64;
-            for j in 0..d {
-                let df = src[j] - x[j];
-                diffs[pos * d + j] = df;
+            for (df_slot, (&sv, &xv)) in diffs[pos * d..(pos + 1) * d]
+                .iter_mut()
+                .zip(src.iter().zip(x.iter()))
+            {
+                let df = sv - xv;
+                *df_slot = df;
                 s += df * df;
             }
             sq[pos] = s;

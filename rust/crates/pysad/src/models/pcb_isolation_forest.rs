@@ -4,7 +4,7 @@ use crate::core::snapshot::{ModelTag, SnapshotReader, SnapshotWriter};
 use crate::models::StreamingDetector;
 
 #[cfg(feature = "python")]
-use numpy::{PyArray1, PyArray2, PyReadonlyArray1, PyReadonlyArray2};
+use numpy::{PyArray1, PyArray2, PyArrayMethods, PyReadonlyArray1, PyReadonlyArray2};
 #[cfg(feature = "python")]
 use pyo3::prelude::*;
 #[cfg(feature = "python")]
@@ -146,7 +146,7 @@ impl PcbIsolationForestEngine {
         }
         if x.iter().any(|v| v.is_nan()) {
             return Err(KernelError::NanInput(
-                "PCBIsolationForest does not accept NaN inputs".into(),
+                "PCBIsolationForest does not accept NaN inputs",
             ));
         }
         if self.dim > 0 && x.len() != self.dim {

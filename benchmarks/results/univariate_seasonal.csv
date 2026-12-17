@@ -56,6 +56,7 @@ Detector,Standard,AUROC
 ":class:`~pysad.models.xStream`, shingles",21.3,0.572
 :class:`~pysad.models.PEWMA`,21.1,0.487
 :class:`~pysad.models.ThreshLEAP`,20.7,0.552
+":class:`~pysad.models.PCBIsolationForest`, shingles",19.4,0.556
 ":class:`~pysad.models.ZeroShotEmbeddingDetector`, shingles",18.8,0.503
 :class:`~pysad.models.SAND`,18.5,0.488
 ":class:`~pysad.models.SmartSifter`, shingles",18.4,0.520
@@ -70,16 +71,15 @@ Detector,Standard,AUROC
 ":class:`~pysad.models.ABSAD`, shingles",17.2,0.551
 :class:`~pysad.models.ChangeFinder`,17.1,0.524
 :class:`~pysad.models.DAMP`,16.8,0.490
-":class:`~pysad.models.PCBIsolationForest`, shingles",16.8,0.544
 :class:`~pysad.models.ZeroShotEmbeddingDetector`,16.4,0.499
 :class:`~pysad.models.IForestASD`,15.6,0.594
 ":class:`~pysad.models.ADeMS`, shingles",15.5,0.482
+:class:`~pysad.models.PCBIsolationForest`,14.6,0.541
 :class:`~pysad.models.Inqmad`,14.3,0.520
 ":class:`~pysad.models.CostSensitiveStreamModel`, shingles",13.4,0.435
 ":class:`~pysad.models.DILOF`, shingles",13.3,0.518
 :class:`~pysad.models.StreamingRHF`,12.7,0.495
 ":class:`~pysad.models.MiLOF`, shingles",12.4,0.509
-:class:`~pysad.models.PCBIsolationForest`,12.2,0.542
 ":class:`~pysad.models.IForestASD`, shingles",10.1,0.596
 :class:`~pysad.models.MedianAbsoluteDeviation`,8.2,0.521
 ":class:`~pysad.models.FRAHST`, shingles",8.0,0.499

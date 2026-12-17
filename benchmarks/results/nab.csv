@@ -48,7 +48,7 @@ NETS,58,4.79,1.2,8.94,17.72
 OnlineIsolationForest,58,1.86,0.25,2.68,2.4
 OnlineKMeans,58,56.83,47.56,64.54,51.65
 OnlineOneClassSVM,58,46.92,34.85,53.12,31.16
-PCBIsolationForest,58,13.16,6.15,20.18,12.22
+PCBIsolationForest,58,14.36,5.89,22.11,14.64
 RobustRandomCutForest,58,44.59,31.36,51.41,49.93
 RSForest,58,0.77,0.77,0.8,3.95
 RSHash,58,37.39,26.93,47.11,32.75
@@ -74,7 +74,7 @@ ExactStorm+shingles,58,0.8,0.8,2.04,4.64
 EXPoSE+shingles,58,38.88,28.14,45.41,26.67
 FeedbackHST+shingles,58,31.15,14.78,43.88,37.98
 FRAHST+shingles,58,11.12,9.43,14.59,8.01
-GNGA+shingles,58,40.61,33.69,44.89,30.84
+GNGA+shingles,58,40.61,33.6,44.89,30.84
 HalfSpaceTrees+shingles,58,29.18,18.69,36.04,21.4
 IDKS+shingles,58,0.29,0.1,0.48,4.5
 IForestASD+shingles,58,22.17,8.93,31.33,10.05
@@ -92,7 +92,7 @@ NETS+shingles,58,0.8,0.8,2.04,4.64
 OnlineIsolationForest+shingles,58,1.46,0.42,3.37,5.39
 OnlineKMeans+shingles,58,30.61,24.66,36.96,22.83
 OnlineOneClassSVM+shingles,58,39.4,29.97,44.96,28.95
-PCBIsolationForest+shingles,58,17.67,6.28,26.43,16.78
+PCBIsolationForest+shingles,58,17.39,3.96,27.11,19.39
 RobustRandomCutForest+shingles,58,30.26,24.58,34.47,36.51
 RSForest+shingles,58,0.85,0.85,0.85,3.93
 RSHash+shingles,58,33.98,24.6,39.61,30.29

@@ -6,16 +6,20 @@
 use pysad::core::error::{KernelError, KernelResult};
 use pysad::models::memstream::MemStreamEngine;
 use pysad::models::{
-    absad::AbsadEngine, anyout::AnyOutEngine, approx_storm::ApproxStormEngine,
-    change_finder::ChangeFinderEngine, cpod::CpodEngine,
+    absad::AbsadEngine, adems::AdemsEngine, anyout::AnyOutEngine, approx_storm::ApproxStormEngine,
+    change_finder::ChangeFinderEngine, cost_sensitive_stream::CostSensitiveStreamEngine,
+    cpod::CpodEngine,
     d3::D3Engine, damp::DampEngine, denstream::DenStreamEngine, dilof::DilofEngine,
     exact_storm::ExactStormEngine, expose::ExposeEngine, feedback_hst::FeedbackHstEngine,
-    fluxev::FluxEvEngine, gng_a::GngaEngine, half_space_trees::HalfSpaceTreesEngine, htm::HtmEngine,
-    idks::IdksEngine, incremental_lof::IncrementalLofEngine, inqmad::InqmadEngine, kelos::KelosEngine, kitnet::KitNetEngine, knn_cad::KnnCadEngine, loda::LodaEngine,
+    fluxev::FluxEvEngine, frahst::FrahstEngine, gng_a::GngaEngine,
+    half_space_trees::HalfSpaceTreesEngine, holt_winters::HoltWintersEngine, htm::HtmEngine,
+    idks::IdksEngine, incremental_lof::IncrementalLofEngine, inqmad::InqmadEngine, kelos::KelosEngine, kitnet::KitNetEngine, knn_cad::KnnCadEngine,
+    local_polynomial::LocalPolynomialEngine, loda::LodaEngine,
     loop_detector::LoopEngine, mad::MadEngine, matrix_profile::MatrixProfileEngine, mcod::McodEngine, midas::MidasEngine,
     milof::MilofEngine, mstream::MStreamEngine, nets::NetsEngine, oesnn_uad::OesnnUadEngine,
     online_isolation_forest::OnlineIsolationForestEngine, online_kmeans::OnlineKMeansEngine,
-    online_ocsvm::OnlineOcsvmEngine, pcb_isolation_forest::PcbIsolationForestEngine, pewma::PewmaEngine, rrcf::RrcfEngine,
+    online_ocsvm::OnlineOcsvmEngine, pcb_isolation_forest::PcbIsolationForestEngine, pewma::PewmaEngine,
+    relative_entropy::RelativeEntropyEngine, rrcf::RrcfEngine,
     rs_forest::RsForestEngine, rs_hash::RsHashEngine, sad::SadEngine, sand::SandEngine,
     sdostream::SdoStreamEngine,
     seasonal_esd::{EsdDirection, SeasonalEsdEngine}, sedanspot::SedanSpotEngine,
@@ -23,7 +27,7 @@ use pysad::models::{
     stream_km_plusplus::StreamKmPlusPlusEngine,
     streaming_autoregressive::StreamingAutoregressiveEngine,
     streaming_rhf::StreamingRhfEngine, teda::TedaEngine, thresh_leap::ThreshLeapEngine,
-    xstream::XStreamEngine, StreamingDetector,
+    xstream::XStreamEngine, zero_shot_embedding::ZeroShotEmbeddingEngine, StreamingDetector,
 };
 use pysad::statistics::{
     adwin::AdwinEngine,
@@ -1256,6 +1260,140 @@ impl SpectralResidual {
     }
 }
 
+wasm_detector!(LocalPolynomialDetector, LocalPolynomialEngine);
+#[wasm_bindgen]
+impl LocalPolynomialDetector {
+    #[wasm_bindgen(constructor)]
+    pub fn new(window_size: usize, degree: usize) -> Result<LocalPolynomialDetector, JsError> {
+        Ok(Self {
+            inner: LocalPolynomialEngine::new(window_size, degree).map_err(to_js_err)?,
+        })
+    }
+}
+
+wasm_detector!(ADeMS, AdemsEngine);
+#[wasm_bindgen]
+impl ADeMS {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        num_components: Option<usize>,
+        sketch_size: Option<usize>,
+        threshold: Option<f64>,
+    ) -> Result<ADeMS, JsError> {
+        Ok(Self {
+            inner: AdemsEngine::new(num_components, sketch_size, threshold).map_err(to_js_err)?,
+        })
+    }
+}
+
+wasm_detector!(FRAHST, FrahstEngine);
+#[wasm_bindgen]
+impl FRAHST {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        alpha: f64,
+        energy_low: f64,
+        energy_high: f64,
+        seed: u32,
+    ) -> Result<FRAHST, JsError> {
+        Ok(Self {
+            inner: FrahstEngine::new(alpha, energy_low, energy_high, seed).map_err(to_js_err)?,
+        })
+    }
+}
+
+wasm_detector!(RelativeEntropy, RelativeEntropyEngine);
+#[wasm_bindgen]
+impl RelativeEntropy {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        min_val: f64,
+        max_val: f64,
+        num_bins: usize,
+        window_size: usize,
+        step: usize,
+        c_th: usize,
+        alpha: f64,
+    ) -> Result<RelativeEntropy, JsError> {
+        Ok(Self {
+            inner: RelativeEntropyEngine::new(
+                min_val,
+                max_val,
+                num_bins,
+                window_size,
+                step,
+                c_th,
+                alpha,
+            )
+            .map_err(to_js_err)?,
+        })
+    }
+}
+
+wasm_detector!(HoltWinters, HoltWintersEngine);
+#[wasm_bindgen]
+impl HoltWinters {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        period: usize,
+        alpha: f64,
+        beta: f64,
+        gamma: f64,
+        delta: f64,
+        window_size: usize,
+        threshold: usize,
+    ) -> Result<HoltWinters, JsError> {
+        Ok(Self {
+            inner: HoltWintersEngine::new(
+                period,
+                alpha,
+                beta,
+                gamma,
+                delta,
+                window_size,
+                threshold,
+            )
+            .map_err(to_js_err)?,
+        })
+    }
+}
+
+wasm_detector!(CostSensitiveStreamModel, CostSensitiveStreamEngine);
+#[wasm_bindgen]
+impl CostSensitiveStreamModel {
+    #[wasm_bindgen(constructor)]
+    pub fn new(cost_ratio: f64, learning_rate: f64) -> Result<CostSensitiveStreamModel, JsError> {
+        Ok(Self {
+            inner: CostSensitiveStreamEngine::new(cost_ratio, learning_rate)
+                .map_err(to_js_err)?,
+        })
+    }
+}
+
+wasm_detector!(ZeroShotEmbeddingDetector, ZeroShotEmbeddingEngine);
+#[wasm_bindgen]
+impl ZeroShotEmbeddingDetector {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        anchors: &[f64],
+        num_anchors: usize,
+        embedding_dim: usize,
+        temperature: f64,
+        normalize: bool,
+    ) -> Result<ZeroShotEmbeddingDetector, JsError> {
+        Ok(Self {
+            inner: ZeroShotEmbeddingEngine::new(
+                anchors,
+                num_anchors,
+                embedding_dim,
+                temperature,
+                normalize,
+            )
+            .map_err(to_js_err)?,
+        })
+    }
+}
+
 // =========================================================================
 // 4 Concept Drift Detectors
 // =========================================================================
@@ -2218,6 +2356,49 @@ mod tests {
             1,
             SpectralResidualEngine::to_bytes,
             SpectralResidualEngine::from_bytes,
+        );
+        check_engine(
+            LocalPolynomialEngine::new(12, 1).unwrap(),
+            1,
+            LocalPolynomialEngine::to_bytes,
+            LocalPolynomialEngine::from_bytes,
+        );
+        check_engine(
+            AdemsEngine::new(Some(1), Some(2), None).unwrap(),
+            3,
+            AdemsEngine::to_bytes,
+            AdemsEngine::from_bytes,
+        );
+        check_engine(
+            FrahstEngine::new(0.96, 0.96, 0.98, 42).unwrap(),
+            3,
+            FrahstEngine::to_bytes,
+            FrahstEngine::from_bytes,
+        );
+        check_engine(
+            RelativeEntropyEngine::new(0.0, 1.0, 5, 5, 1, 1, 0.01).unwrap(),
+            1,
+            RelativeEntropyEngine::to_bytes,
+            RelativeEntropyEngine::from_bytes,
+        );
+        check_engine(
+            HoltWintersEngine::new(8, 0.1, 0.0035, 0.1, 2.0, 3, 1).unwrap(),
+            1,
+            HoltWintersEngine::to_bytes,
+            HoltWintersEngine::from_bytes,
+        );
+        check_engine(
+            CostSensitiveStreamEngine::new(1000.0, 0.01).unwrap(),
+            3,
+            CostSensitiveStreamEngine::to_bytes,
+            CostSensitiveStreamEngine::from_bytes,
+        );
+        check_engine(
+            ZeroShotEmbeddingEngine::new(&[1.0, 0.0, 0.0, 0.0, 1.0, 0.0], 2, 3, 1.0, true)
+                .unwrap(),
+            3,
+            ZeroShotEmbeddingEngine::to_bytes,
+            ZeroShotEmbeddingEngine::from_bytes,
         );
     }
 }

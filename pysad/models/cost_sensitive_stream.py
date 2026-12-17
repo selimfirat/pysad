@@ -5,6 +5,7 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
+from pysad import _kernels
 from pysad.core.base_model import BaseModel
 from pysad.utils.validation import _finite_float
 
@@ -50,7 +51,26 @@ class CostSensitiveStreamModel(BaseModel):
         if self.learning_rate <= 0.0:
             raise ValueError(f"learning_rate must be positive, got {self.learning_rate}.")
 
-        self.weights_: NDArray[np.float64] | None = None
+        self._py_weights: NDArray[np.float64] | None = None
+        self._rust_engine = (
+            _kernels.CostSensitiveStreamEngine(
+                cost_ratio=float(self.cost_ratio),
+                learning_rate=float(self.learning_rate),
+            )
+            if _kernels.should_use_rust(None, _kernels.CostSensitiveStreamEngine)
+            else None
+        )
+
+    @property
+    def weights_(self) -> NDArray[np.float64] | None:
+        if self._rust_engine is not None and not _kernels._verify_active:
+            w = self._rust_engine.weights()
+            return None if w is None else np.asarray(w, dtype=np.float64)
+        return self._py_weights
+
+    @weights_.setter
+    def weights_(self, value: NDArray[np.float64] | None) -> None:
+        self._py_weights = value
 
     def fit_partial(self, X: NDArray[Any], y: int | None = None) -> CostSensitiveStreamModel:
         """Updates the model with the next instance and its label.
@@ -65,6 +85,26 @@ class CostSensitiveStreamModel(BaseModel):
         Returns:
             object: The model itself.
         """
+        if y is None:
+            y_arg: int | None = None
+        elif not isinstance(y, bool) and y == 0:
+            y_arg = 0
+        elif not isinstance(y, bool) and y == 1:
+            y_arg = 1
+        elif isinstance(y, bool):
+            # In Python bool is a subclass of int, matching y == 0 / y == 1 semantics.
+            y_arg = int(y)
+        else:
+            raise ValueError(f"y must be 0, 1, or None, got {y!r}.")
+
+        if self._rust_engine is not None:
+            arr = _kernels.as_1d_f64(X)
+            self._rust_engine.fit_partial(arr, y_arg)
+            if not _kernels._verify_active:
+                return self
+        return self._fit_partial_py(X, y)
+
+    def _fit_partial_py(self, X: NDArray[Any], y: int | None = None) -> CostSensitiveStreamModel:
         if y is None or y == 0:
             signed_label = -1.0
             cost_weight = 1.0
@@ -75,12 +115,12 @@ class CostSensitiveStreamModel(BaseModel):
             raise ValueError(f"y must be 0, 1, or None, got {y!r}.")
 
         x = np.asarray(X, dtype=np.float64)
-        if self.weights_ is None:
-            self.weights_ = np.zeros(x.shape[0], dtype=np.float64)
+        if self._py_weights is None:
+            self._py_weights = np.zeros(x.shape[0], dtype=np.float64)
 
-        margin = signed_label * float(self.weights_ @ x)
+        margin = signed_label * float(self._py_weights @ x)
         if margin < 1.0:
-            self.weights_ += self.learning_rate * cost_weight * signed_label * x
+            self._py_weights += self.learning_rate * cost_weight * signed_label * x
 
         return self
 
@@ -93,8 +133,102 @@ class CostSensitiveStreamModel(BaseModel):
         Returns:
             float: The signed decision margin. Higher scores mean that the model considers the instance more anomalous.
         """
-        if self.weights_ is None:
+        if self._rust_engine is not None:
+            arr = _kernels.as_1d_f64(X)
+            s_rs = float(self._rust_engine.score_partial(arr))
+            if not _kernels._verify_active:
+                return s_rs
+            s_py = self._score_partial_py(arr)
+            assert np.isclose(s_rs, s_py, rtol=1e-7, atol=1e-8), (
+                f"CostSensitiveStreamModel verify mismatch: {s_rs} vs {s_py}"
+            )
+            return s_rs
+        return self._score_partial_py(X)
+
+    def _score_partial_py(self, X: NDArray[Any]) -> float:
+        if self._py_weights is None:
             return 0.0
 
         x = np.asarray(X, dtype=np.float64)
-        return float(self.weights_ @ x)
+        return float(self._py_weights @ x)
+
+    def fit_score_partial(self, X: NDArray[Any], y: int | None = None) -> float:
+        """Scores and fits one instance in prequential order."""
+        if self._rust_engine is not None and not _kernels._verify_active:
+            if y is None:
+                y_arg: int | None = None
+            elif y == 0:
+                y_arg = 0
+            elif y == 1:
+                y_arg = 1
+            else:
+                raise ValueError(f"y must be 0, 1, or None, got {y!r}.")
+            return float(self._rust_engine.fit_score_partial(_kernels.as_1d_f64(X), y_arg))
+        score = self.score_partial(X)
+        self.fit_partial(X, y)
+        return score
+
+    def fit(self, X: Any, y: Any = None) -> CostSensitiveStreamModel:
+        """Fits a batch of instances in order."""
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y)) is not None
+        ):
+            if y is None:
+                self._rust_engine.fit_batch(np.asarray(arr, dtype=np.float64))
+                return self
+            y_arr = np.asarray(y)
+            if (
+                y_arr.ndim == 1
+                and y_arr.dtype.kind in "iub"
+                and np.all((y_arr == 0) | (y_arr == 1))
+            ):
+                self._rust_engine.fit_batch_labeled(
+                    np.asarray(arr, dtype=np.float64),
+                    np.asarray(y_arr, dtype=np.int64),
+                )
+                return self
+        super().fit(X, y)
+        return self
+
+    def score(self, X: Any) -> NDArray[np.float64]:
+        """Scores a batch of instances without mutating state."""
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X)) is not None
+        ):
+            if arr.dtype == np.float32:
+                return np.asarray(self._rust_engine.score_batch_f32(arr), dtype=np.float64)
+            return np.asarray(
+                self._rust_engine.score_batch(np.asarray(arr, dtype=np.float64)),
+                dtype=np.float64,
+            )
+        return super().score(X)
+
+    def fit_score(self, X: Any, y: Any = None) -> NDArray[np.float64]:
+        """Scores and fits a batch of instances in prequential order."""
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y)) is not None
+        ):
+            if y is None:
+                if arr.dtype == np.float32:
+                    return np.asarray(self._rust_engine.fit_score_batch_f32(arr), dtype=np.float64)
+                return np.asarray(
+                    self._rust_engine.fit_score_batch(np.asarray(arr, dtype=np.float64)),
+                    dtype=np.float64,
+                )
+            y_arr = np.asarray(y)
+            if (
+                y_arr.ndim == 1
+                and y_arr.dtype.kind in "iub"
+                and np.all((y_arr == 0) | (y_arr == 1))
+            ):
+                return np.asarray(
+                    self._rust_engine.fit_score_batch_labeled(
+                        np.asarray(arr, dtype=np.float64),
+                        np.asarray(y_arr, dtype=np.int64),
+                    ),
+                    dtype=np.float64,
+                )
+        return super().fit_score(X, y)

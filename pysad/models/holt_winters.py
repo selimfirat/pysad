@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 from collections import deque
-from typing import ClassVar
+from typing import Any, ClassVar
 
 import numpy as np
 from numpy.typing import NDArray
 
+from pysad import _kernels
 from pysad.core.base_model import BaseModel
 from pysad.utils.validation import _finite_float, _int_at_least, check_univariate
 
@@ -104,22 +105,78 @@ class HoltWinters(BaseModel):
                 f"threshold must be at most window_size ({self.window_size}), got {self.threshold}."
             )
 
-        self.intercept_: float | None = None
-        self.slope_ = 0.0
-        self.seasonal_: NDArray[np.float64] = np.full(self.period, np.nan)
-        self.deviation_: NDArray[np.float64] = np.full(self.period, np.nan)
+        self._py_intercept: float | None = None
+        self._py_slope = 0.0
+        self._py_seasonal: NDArray[np.float64] = np.full(self.period, np.nan)
+        self._py_deviation: NDArray[np.float64] = np.full(self.period, np.nan)
         self._num_values = 0
         # Whether each of the last window_size - 1 values was a violation.
         self._violations: deque[bool] = deque(maxlen=self.window_size - 1)
+        self._rust_engine = (
+            _kernels.HoltWintersEngine(
+                period=int(self.period),
+                alpha=float(self.alpha),
+                beta=float(self.beta),
+                gamma=float(self.gamma),
+                delta=float(self.delta),
+                window_size=int(self.window_size),
+                threshold=int(self.threshold),
+            )
+            if _kernels.should_use_rust(None, _kernels.HoltWintersEngine)
+            else None
+        )
+
+    @property
+    def intercept_(self) -> float | None:
+        if self._rust_engine is not None and not _kernels._verify_active:
+            val = self._rust_engine.intercept
+            return None if val is None else float(val)
+        return self._py_intercept
+
+    @intercept_.setter
+    def intercept_(self, value: float | None) -> None:
+        self._py_intercept = value
+
+    @property
+    def slope_(self) -> float:
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return float(self._rust_engine.slope)
+        return self._py_slope
+
+    @slope_.setter
+    def slope_(self, value: float) -> None:
+        self._py_slope = float(value)
+
+    @property
+    def seasonal_(self) -> NDArray[np.float64]:
+        if self._rust_engine is not None and not _kernels._verify_active:
+            arr: NDArray[np.float64] = np.asarray(self._rust_engine.seasonal(), dtype=np.float64)
+            return arr
+        return self._py_seasonal
+
+    @seasonal_.setter
+    def seasonal_(self, value: NDArray[np.float64]) -> None:
+        self._py_seasonal = value
+
+    @property
+    def deviation_(self) -> NDArray[np.float64]:
+        if self._rust_engine is not None and not _kernels._verify_active:
+            arr: NDArray[np.float64] = np.asarray(self._rust_engine.deviation(), dtype=np.float64)
+            return arr
+        return self._py_deviation
+
+    @deviation_.setter
+    def deviation_(self, value: NDArray[np.float64]) -> None:
+        self._py_deviation = value
 
     def _forecast(self, x: float) -> tuple[float | None, bool]:
         """Returns the forecast of ``x``, None until the model forecasts, and whether ``x`` is a violation."""
-        seasonal = self.seasonal_[self._num_values % self.period]
-        if self.intercept_ is None or np.isnan(seasonal):
+        seasonal = self._py_seasonal[self._num_values % self.period]
+        if self._py_intercept is None or np.isnan(seasonal):
             return None, False
 
-        forecast = self.intercept_ + self.slope_ + seasonal
-        deviation = self.deviation_[self._num_values % self.period]
+        forecast = self._py_intercept + self._py_slope + seasonal
+        deviation = self._py_deviation[self._num_values % self.period]
         # A NaN deviation, before the model forecasts this point once, makes no violation.
         return forecast, bool(abs(x - forecast) > self.delta * deviation)
 
@@ -134,35 +191,46 @@ class HoltWinters(BaseModel):
             object: The model itself.
         """
         x = check_univariate(X, "HoltWinters")
-        if self.intercept_ is None:
-            self.intercept_ = x
+        if self._rust_engine is not None:
+            self._rust_engine.fit_scalar(x)
+            if not _kernels._verify_active:
+                return self
+        return self._fit_scalar_py(x)
+
+    def _fit_scalar_py(self, x: float) -> HoltWinters:
+        if self._py_intercept is None:
+            self._py_intercept = x
         forecast, violation = self._forecast(x)
         k = self._num_values % self.period
         if forecast is None:
-            self.seasonal_[k] = x - self.intercept_
+            self._py_seasonal[k] = x - self._py_intercept
         else:
-            previous = self.intercept_
-            self.intercept_ = self.alpha * (x - self.seasonal_[k]) + (1.0 - self.alpha) * (
-                previous + self.slope_
+            previous = self._py_intercept
+            self._py_intercept = self.alpha * (x - self._py_seasonal[k]) + (1.0 - self.alpha) * (
+                previous + self._py_slope
             )
-            self.slope_ = self.beta * (self.intercept_ - previous) + (1.0 - self.beta) * self.slope_
-            self.seasonal_[k] = (
-                self.gamma * (x - self.intercept_) + (1.0 - self.gamma) * self.seasonal_[k]
+            self._py_slope = (
+                self.beta * (self._py_intercept - previous) + (1.0 - self.beta) * self._py_slope
+            )
+            self._py_seasonal[k] = (
+                self.gamma * (x - self._py_intercept) + (1.0 - self.gamma) * self._py_seasonal[k]
             )
             error = abs(x - forecast)
-            if np.isnan(self.deviation_[k]):
-                self.deviation_[k] = error
+            if np.isnan(self._py_deviation[k]):
+                self._py_deviation[k] = error
             else:
-                self.deviation_[k] = self.gamma * error + (1.0 - self.gamma) * self.deviation_[k]
+                self._py_deviation[k] = (
+                    self.gamma * error + (1.0 - self.gamma) * self._py_deviation[k]
+                )
 
         self._violations.append(violation)
         self._num_values += 1
         offset = int(SMOOTHING_WINDOW / 2 * self.period)
         if offset > 0 and self._num_values % self.period == 0:
             # The seasonal coefficients are all set after the first period, the deviations after the second.
-            self.seasonal_ = _smooth(self.seasonal_, offset)
-            if not np.isnan(self.deviation_).any():
-                self.deviation_ = _smooth(self.deviation_, offset)
+            self._py_seasonal = _smooth(self._py_seasonal, offset)
+            if not np.isnan(self._py_deviation).any():
+                self._py_deviation = _smooth(self._py_deviation, offset)
         return self
 
     def score_partial(self, X: NDArray[np.float64]) -> float:
@@ -174,6 +242,70 @@ class HoltWinters(BaseModel):
         Returns:
             float: The number of violations among the last ``window_size`` values, ``X`` included, if it is at least ``threshold``, else 0.0.
         """
-        _, violation = self._forecast(check_univariate(X, "HoltWinters"))
+        x = check_univariate(X, "HoltWinters")
+        if self._rust_engine is not None:
+            s_rs = float(self._rust_engine.score_scalar(x))
+            if not _kernels._verify_active:
+                return s_rs
+            s_py = self._score_scalar_py(x)
+            assert np.isclose(s_rs, s_py, rtol=1e-7, atol=1e-8), (
+                f"HoltWinters verify mismatch: {s_rs} vs {s_py}"
+            )
+            return s_rs
+        return self._score_scalar_py(x)
+
+    def _score_scalar_py(self, x: float) -> float:
+        _, violation = self._forecast(x)
         num_violations = sum(self._violations) + violation
         return float(num_violations) if num_violations >= self.threshold else 0.0
+
+    def fit_score_partial(self, X: NDArray[np.float64], y: int | None = None) -> float:
+        """Scores and fits one value in prequential order."""
+        x = check_univariate(X, "HoltWinters")
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return float(self._rust_engine.fit_score_scalar(x))
+        score = self.score_partial(X)
+        self.fit_partial(X, y)
+        return score
+
+    def fit(self, X: Any, y: Any = None) -> HoltWinters:
+        """Fits a univariate batch of instances in order."""
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y, expected_cols=1))
+            is not None
+        ):
+            self._rust_engine.fit_batch(np.asarray(arr, dtype=np.float64))
+            return self
+        super().fit(X, y)
+        return self
+
+    def score(self, X: Any) -> NDArray[np.float64]:
+        """Scores a univariate batch of instances without mutating state."""
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, expected_cols=1))
+            is not None
+        ):
+            if arr.dtype == np.float32:
+                return np.asarray(self._rust_engine.score_batch_f32(arr), dtype=np.float64)
+            return np.asarray(
+                self._rust_engine.score_batch(np.asarray(arr, dtype=np.float64)),
+                dtype=np.float64,
+            )
+        return super().score(X)
+
+    def fit_score(self, X: Any, y: Any = None) -> NDArray[np.float64]:
+        """Scores and fits a univariate batch of instances in prequential order."""
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y, expected_cols=1))
+            is not None
+        ):
+            if arr.dtype == np.float32:
+                return np.asarray(self._rust_engine.fit_score_batch_f32(arr), dtype=np.float64)
+            return np.asarray(
+                self._rust_engine.fit_score_batch(np.asarray(arr, dtype=np.float64)),
+                dtype=np.float64,
+            )
+        return super().fit_score(X, y)

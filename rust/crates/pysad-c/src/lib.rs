@@ -6,16 +6,20 @@ use std::ptr;
 
 use pysad::core::error::{KernelError, KernelResult};
 use pysad::models::{
-    absad::AbsadEngine, anyout::AnyOutEngine, approx_storm::ApproxStormEngine,
-    change_finder::ChangeFinderEngine, cpod::CpodEngine,
+    absad::AbsadEngine, adems::AdemsEngine, anyout::AnyOutEngine, approx_storm::ApproxStormEngine,
+    change_finder::ChangeFinderEngine, cost_sensitive_stream::CostSensitiveStreamEngine,
+    cpod::CpodEngine,
     d3::D3Engine, damp::DampEngine, denstream::DenStreamEngine, dilof::DilofEngine,
     exact_storm::ExactStormEngine, expose::ExposeEngine, feedback_hst::FeedbackHstEngine,
-    fluxev::FluxEvEngine, gng_a::GngaEngine, half_space_trees::HalfSpaceTreesEngine, htm::HtmEngine,
-    idks::IdksEngine, incremental_lof::IncrementalLofEngine, inqmad::InqmadEngine, kelos::KelosEngine, kitnet::KitNetEngine, knn_cad::KnnCadEngine, loda::LodaEngine,
+    fluxev::FluxEvEngine, frahst::FrahstEngine, gng_a::GngaEngine,
+    half_space_trees::HalfSpaceTreesEngine, holt_winters::HoltWintersEngine, htm::HtmEngine,
+    idks::IdksEngine, incremental_lof::IncrementalLofEngine, inqmad::InqmadEngine, kelos::KelosEngine, kitnet::KitNetEngine, knn_cad::KnnCadEngine,
+    local_polynomial::LocalPolynomialEngine, loda::LodaEngine,
     loop_detector::LoopEngine, mad::MadEngine, matrix_profile::MatrixProfileEngine, mcod::McodEngine, midas::MidasEngine,
     milof::MilofEngine, mstream::MStreamEngine, nets::NetsEngine, oesnn_uad::OesnnUadEngine,
     online_isolation_forest::OnlineIsolationForestEngine, online_kmeans::OnlineKMeansEngine,
-    online_ocsvm::OnlineOcsvmEngine, pcb_isolation_forest::PcbIsolationForestEngine, pewma::PewmaEngine, rrcf::RrcfEngine,
+    online_ocsvm::OnlineOcsvmEngine, pcb_isolation_forest::PcbIsolationForestEngine, pewma::PewmaEngine,
+    relative_entropy::RelativeEntropyEngine, rrcf::RrcfEngine,
     rs_forest::RsForestEngine, rs_hash::RsHashEngine, sad::SadEngine, sand::SandEngine,
     sdostream::SdoStreamEngine,
     seasonal_esd::{EsdDirection, SeasonalEsdEngine}, sedanspot::SedanSpotEngine,
@@ -23,7 +27,7 @@ use pysad::models::{
     stream_km_plusplus::StreamKmPlusPlusEngine,
     streaming_autoregressive::StreamingAutoregressiveEngine,
     streaming_rhf::StreamingRhfEngine, teda::TedaEngine, thresh_leap::ThreshLeapEngine,
-    xstream::XStreamEngine, StreamingDetector,
+    xstream::XStreamEngine, zero_shot_embedding::ZeroShotEmbeddingEngine, StreamingDetector,
 };
 use pysad::pipeline::{DetectorSlot, EnsembleMember, PostprocessorSlot, PreprocessorSlot};
 use pysad::statistics::{
@@ -1916,6 +1920,124 @@ pub extern "C" fn pysad_detector_new_spectral_residual(
     )
 }
 
+#[no_mangle]
+pub extern "C" fn pysad_detector_new_local_polynomial(
+    window_size: usize,
+    degree: usize,
+) -> *mut PySadDetector {
+    box_detector(
+        LocalPolynomialEngine::new(window_size, degree),
+        DetectorSlot::LocalPolynomial,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_detector_new_adems(
+    num_components: i64,
+    sketch_size: i64,
+    has_threshold: bool,
+    threshold: f64,
+) -> *mut PySadDetector {
+    let nc = if num_components < 0 {
+        None
+    } else {
+        Some(num_components as usize)
+    };
+    let ss = if sketch_size < 0 {
+        None
+    } else {
+        Some(sketch_size as usize)
+    };
+    let th = if has_threshold { Some(threshold) } else { None };
+    box_detector(AdemsEngine::new(nc, ss, th), DetectorSlot::Adems)
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_detector_new_frahst(
+    alpha: f64,
+    energy_low: f64,
+    energy_high: f64,
+    seed: u32,
+) -> *mut PySadDetector {
+    box_detector(
+        FrahstEngine::new(alpha, energy_low, energy_high, seed),
+        DetectorSlot::Frahst,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_detector_new_relative_entropy(
+    min_val: f64,
+    max_val: f64,
+    num_bins: usize,
+    window_size: usize,
+    step: usize,
+    c_th: usize,
+    alpha: f64,
+) -> *mut PySadDetector {
+    box_detector(
+        RelativeEntropyEngine::new(min_val, max_val, num_bins, window_size, step, c_th, alpha),
+        DetectorSlot::RelativeEntropy,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_detector_new_holt_winters(
+    period: usize,
+    alpha: f64,
+    beta: f64,
+    gamma: f64,
+    delta: f64,
+    window_size: usize,
+    threshold: usize,
+) -> *mut PySadDetector {
+    box_detector(
+        HoltWintersEngine::new(period, alpha, beta, gamma, delta, window_size, threshold),
+        DetectorSlot::HoltWinters,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_detector_new_cost_sensitive_stream(
+    cost_ratio: f64,
+    learning_rate: f64,
+) -> *mut PySadDetector {
+    box_detector(
+        CostSensitiveStreamEngine::new(cost_ratio, learning_rate),
+        DetectorSlot::CostSensitiveStream,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_detector_new_zero_shot_embedding(
+    anchors: *const f64,
+    num_anchors: usize,
+    embedding_dim: usize,
+    temperature: f64,
+    normalize: bool,
+) -> *mut PySadDetector {
+    if anchors.is_null() {
+        set_error("Null pointer");
+        return ptr::null_mut();
+    }
+    let count = match num_anchors.checked_mul(embedding_dim) {
+        Some(n) => n,
+        None => {
+            set_error("Anchor size overflow");
+            return ptr::null_mut();
+        }
+    };
+    let sl = if count == 0 {
+        &[]
+    } else {
+        unsafe { std::slice::from_raw_parts(anchors, count) }
+    };
+    box_detector(
+        ZeroShotEmbeddingEngine::new(sl, num_anchors, embedding_dim, temperature, normalize),
+        DetectorSlot::ZeroShotEmbedding,
+    )
+}
+
 // =========================================================================
 // Unified Fused Pipeline Builder & Execution C ABI
 // =========================================================================
@@ -2675,6 +2797,29 @@ mod tests {
         assert_eq!(pysad_detector_fit_score_partial(ss, [0.0, 1.0].as_ptr(), 2, &mut s), 0);
         assert!(s.is_finite());
         pysad_detector_free(ss);
+
+        for det in [
+            pysad_detector_new_local_polynomial(12, 1),
+            pysad_detector_new_relative_entropy(0.0, 1.0, 5, 5, 1, 1, 0.01),
+            pysad_detector_new_holt_winters(8, 0.1, 0.0035, 0.1, 2.0, 3, 1),
+        ] {
+            assert!(!det.is_null());
+            assert_eq!(pysad_detector_fit_score_partial(det, [0.5].as_ptr(), 1, &mut s), 0);
+            assert!(s.is_finite());
+            pysad_detector_free(det);
+        }
+
+        verify_detector_lifecycle(pysad_detector_new_adems(1, 2, false, 0.0));
+        verify_detector_lifecycle(pysad_detector_new_frahst(0.96, 0.96, 0.98, 42));
+        verify_detector_lifecycle(pysad_detector_new_cost_sensitive_stream(1000.0, 0.01));
+        let anchors = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0];
+        verify_detector_lifecycle(pysad_detector_new_zero_shot_embedding(
+            anchors.as_ptr(),
+            2,
+            3,
+            1.0,
+            true,
+        ));
 
         pysad_clear_error();
         assert!(pysad_detector_new_online_kmeans(10, 5, 42).is_null());

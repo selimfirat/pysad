@@ -1,12 +1,13 @@
 from __future__ import annotations
 
-from typing import ClassVar, Literal
+from typing import Any, ClassVar, Literal
 
 import numpy as np
 from numpy.typing import NDArray
 from scipy.linalg import norm, solve
 from sklearn.utils import check_random_state
 
+from pysad import _kernels
 from pysad.core.base_model import BaseModel
 
 
@@ -80,49 +81,130 @@ class FRAHST(BaseModel):
         self.energy_high = energy_high
         self.random_state = random_state
         self.rng_ = check_random_state(random_state)
-        self.basis_: NDArray[np.float64] | None = None
+        self._py_basis: NDArray[np.float64] | None = None
         self.s_ = np.array([[1e-4]])
-        self.rank_ = 1
-        self.energy_ = 0.0
-        self.captured_energy_ = 0.0
-        self.count_ = 0
-        self.last_increase_ = 0
+        self._py_rank = 1
+        self._py_energy = 0.0
+        self._py_captured_energy = 0.0
+        self._py_count = 0
+        self._py_last_increase = 0
+        self._rust_engine = (
+            _kernels.FrahstEngine(
+                alpha=float(alpha),
+                energy_low=float(energy_low),
+                energy_high=float(energy_high),
+                seed=0,
+            )
+            if _kernels.should_use_rust(None, _kernels.FrahstEngine)
+            else None
+        )
+        self._rng_synced = False
+        if self._rust_engine is not None and random_state is not None:
+            self._rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(random_state))
+            self._rng_synced = True
+
+    @property
+    def basis_(self) -> NDArray[np.float64] | None:
+        if self._rust_engine is not None and not _kernels._verify_active:
+            dim = int(self._rust_engine.dim)
+            if dim == 0:
+                return None
+            rank = int(self._rust_engine.rank)
+            arr: NDArray[np.float64] = np.asarray(
+                self._rust_engine.basis(), dtype=np.float64
+            ).reshape(dim, rank)
+            return arr
+        return self._py_basis
+
+    @basis_.setter
+    def basis_(self, value: NDArray[np.float64] | None) -> None:
+        self._py_basis = value
+
+    @property
+    def rank_(self) -> int:
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return int(self._rust_engine.rank)
+        return self._py_rank
+
+    @rank_.setter
+    def rank_(self, value: int) -> None:
+        self._py_rank = int(value)
+
+    @property
+    def energy_(self) -> float:
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return float(self._rust_engine.energy)
+        return self._py_energy
+
+    @energy_.setter
+    def energy_(self, value: float) -> None:
+        self._py_energy = float(value)
+
+    @property
+    def captured_energy_(self) -> float:
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return float(self._rust_engine.captured_energy)
+        return self._py_captured_energy
+
+    @captured_energy_.setter
+    def captured_energy_(self, value: float) -> None:
+        self._py_captured_energy = float(value)
+
+    @property
+    def count_(self) -> int:
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return int(self._rust_engine.count)
+        return self._py_count
+
+    @count_.setter
+    def count_(self, value: int) -> None:
+        self._py_count = int(value)
+
+    @property
+    def last_increase_(self) -> int:
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return int(self._rust_engine.last_increase)
+        return self._py_last_increase
+
+    @last_increase_.setter
+    def last_increase_(self, value: int) -> None:
+        self._py_last_increase = int(value)
 
     def _step(
         self, X: NDArray[np.float64]
     ) -> tuple[NDArray[np.float64], NDArray[np.float64], float, float, bool]:
         """Computes Figure 1 without changing the current state."""
-        if self.basis_ is None:
+        if self._py_basis is None:
             raise RuntimeError("Basis is not initialized.")
-        Q = self.basis_
+        Q = self._py_basis
         h = Q.T.dot(X)
         energy = float(X.dot(X))
         captured = float(h.dot(h))
         residual_energy = energy - captured
         tolerance = np.sqrt(np.finfo(float).eps) * energy
         if energy == 0.0:
-            return Q, self.s_, self.energy_, self.captured_energy_, False
+            return Q, self.s_, self._py_energy, self._py_captured_energy, False
 
         S = self.alpha * self.s_ + np.outer(h, h)
         if residual_energy > tolerance:
             Q, S = self._reflect(X, Q, h, S, residual_energy)
-        energy = self.alpha * self.energy_ + energy
-        captured = self.alpha * self.captured_energy_ + captured
+        energy = self.alpha * self._py_energy + energy
+        captured = self.alpha * self._py_captured_energy + captured
 
         increase = False
-        if captured < self.energy_low * energy and self.rank_ < X.size:
+        if captured < self.energy_low * energy and self._py_rank < X.size:
             residual = X - Q.dot(Q.T.dot(X))
             # A second projection removes rounding error before normalization.
             residual -= Q.dot(Q.T.dot(residual))
             length = norm(residual)
             if length * length > tolerance:
                 Q = np.column_stack((Q, residual / length))
-                expanded = np.zeros((self.rank_ + 1, self.rank_ + 1))
+                expanded = np.zeros((self._py_rank + 1, self._py_rank + 1))
                 expanded[:-1, :-1] = S
                 expanded[-1, -1] = length * length
                 S = expanded
                 increase = True
-        elif captured > self.energy_high * energy and self.rank_ > 1:
+        elif captured > self.energy_high * energy and self._py_rank > 1:
             Q = Q[:, :-1].copy()
             S = S[:-1, :-1].copy()
         return Q, S, energy, captured, increase
@@ -158,14 +240,23 @@ class FRAHST(BaseModel):
         Returns:
             FRAHST: The updated model.
         """
-        if self.basis_ is None:
+        if self._rust_engine is not None:
+            _kernels.sync_rust_rng(self, self._rust_engine)
+            arr = _kernels.as_1d_f64(X)
+            self._rust_engine.fit_partial(arr)
+            if not _kernels._verify_active:
+                return self
+        return self._fit_partial_py(X)
+
+    def _fit_partial_py(self, X: NDArray[np.float64]) -> FRAHST:
+        if self._py_basis is None:
             basis = self.rng_.normal(size=(X.size, 1))
-            self.basis_ = basis / norm(basis)
-        self.basis_, self.s_, self.energy_, self.captured_energy_, increase = self._step(X)
-        self.rank_ = self.basis_.shape[1]
-        self.count_ += 1
+            self._py_basis = basis / norm(basis)
+        self._py_basis, self.s_, self._py_energy, self._py_captured_energy, increase = self._step(X)
+        self._py_rank = self._py_basis.shape[1]
+        self._py_count += 1
         if increase:
-            self.last_increase_ = self.count_
+            self._py_last_increase = self._py_count
         return self
 
     def score_partial(self, X: NDArray[np.float64]) -> float:
@@ -178,6 +269,72 @@ class FRAHST(BaseModel):
             float: Decision score: ``1.0`` for an unsuppressed rank increase, otherwise ``0.0``.
                 Higher scores indicate more anomalous rank behavior.
         """
-        if self.basis_ is None or self.count_ + 1 <= self.last_increase_ + 1:
+        if self._rust_engine is not None:
+            arr = _kernels.as_1d_f64(X)
+            s_rs = float(self._rust_engine.score_partial(arr))
+            if not _kernels._verify_active:
+                return s_rs
+            s_py = self._score_partial_py(arr)
+            assert np.isclose(s_rs, s_py, rtol=1e-7, atol=1e-8), (
+                f"FRAHST verify mismatch: {s_rs} vs {s_py}"
+            )
+            return s_rs
+        return self._score_partial_py(X)
+
+    def _score_partial_py(self, X: NDArray[np.float64]) -> float:
+        if self._py_basis is None or self._py_count + 1 <= self._py_last_increase + 1:
             return 0.0
         return float(self._step(X)[-1])
+
+    def fit_score_partial(self, X: NDArray[np.float64], y: int | None = None) -> float:
+        """Scores and fits one instance in prequential order."""
+        if self._rust_engine is not None and not _kernels._verify_active:
+            _kernels.sync_rust_rng(self, self._rust_engine)
+            return float(self._rust_engine.fit_score_partial(_kernels.as_1d_f64(X)))
+        score = self.score_partial(X)
+        self.fit_partial(X, y)
+        return score
+
+    def fit(self, X: Any, y: Any = None) -> FRAHST:
+        """Fits a batch of instances in order."""
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y, require_finite=True))
+            is not None
+        ):
+            _kernels.sync_rust_rng(self, self._rust_engine)
+            self._rust_engine.fit_batch(np.asarray(arr, dtype=np.float64))
+            return self
+        super().fit(X, y)
+        return self
+
+    def score(self, X: Any) -> NDArray[np.float64]:
+        """Scores a batch of instances without mutating state."""
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, require_finite=True))
+            is not None
+        ):
+            if arr.dtype == np.float32:
+                return np.asarray(self._rust_engine.score_batch_f32(arr), dtype=np.float64)
+            return np.asarray(
+                self._rust_engine.score_batch(np.asarray(arr, dtype=np.float64)),
+                dtype=np.float64,
+            )
+        return super().score(X)
+
+    def fit_score(self, X: Any, y: Any = None) -> NDArray[np.float64]:
+        """Scores and fits a batch of instances in prequential order."""
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y, require_finite=True))
+            is not None
+        ):
+            _kernels.sync_rust_rng(self, self._rust_engine)
+            if arr.dtype == np.float32:
+                return np.asarray(self._rust_engine.fit_score_batch_f32(arr), dtype=np.float64)
+            return np.asarray(
+                self._rust_engine.fit_score_batch(np.asarray(arr, dtype=np.float64)),
+                dtype=np.float64,
+            )
+        return super().fit_score(X, y)

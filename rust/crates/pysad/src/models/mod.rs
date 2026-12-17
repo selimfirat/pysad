@@ -6,10 +6,12 @@ use numpy::{IntoPyArray, PyArray1, PyReadonlyArray1, PyReadonlyArray2};
 use pyo3::prelude::*;
 
 pub mod absad;
+pub mod adems;
 pub mod anyout;
 pub mod approx_storm;
 pub mod change_finder;
 pub mod cpod;
+pub mod cost_sensitive_stream;
 pub mod d3;
 pub mod damp;
 pub mod denstream;
@@ -18,8 +20,10 @@ pub mod exact_storm;
 pub mod expose;
 pub mod feedback_hst;
 pub mod fluxev;
+pub mod frahst;
 pub mod gng_a;
 pub mod half_space_trees;
+pub mod holt_winters;
 pub mod htm;
 pub mod idks;
 pub mod incremental_lof;
@@ -27,6 +31,7 @@ pub mod inqmad;
 pub mod kelos;
 pub mod kitnet;
 pub mod knn_cad;
+pub mod local_polynomial;
 pub mod loda;
 pub mod loop_detector;
 pub mod mad;
@@ -43,6 +48,7 @@ pub mod online_kmeans;
 pub mod online_ocsvm;
 pub mod pcb_isolation_forest;
 pub mod pewma;
+pub mod relative_entropy;
 pub mod rrcf;
 pub mod rs_forest;
 pub mod rs_hash;
@@ -61,6 +67,7 @@ pub mod streaming_rhf;
 pub mod teda;
 pub mod thresh_leap;
 pub mod xstream;
+pub mod zero_shot_embedding;
 
 /// Common trait implemented by all stateful streaming anomaly detectors.
 pub trait StreamingDetector: Send + Sync {

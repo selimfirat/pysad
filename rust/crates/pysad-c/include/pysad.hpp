@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -283,6 +284,34 @@ public:
 
     static Detector spectral_residual(size_t window_size = 64, size_t filter_size = 3, size_t num_average_points = 21, size_t num_estimated_points = 5, size_t num_gradient_points = 5) {
         return Detector(detail::check_ptr(::pysad_detector_new_spectral_residual(window_size, filter_size, num_average_points, num_estimated_points, num_gradient_points), "Failed to create SpectralResidual"));
+    }
+
+    static Detector local_polynomial(size_t window_size = 50, size_t degree = 1) {
+        return Detector(detail::check_ptr(::pysad_detector_new_local_polynomial(window_size, degree), "Failed to create LocalPolynomialDetector"));
+    }
+
+    static Detector adems(int64_t num_components = -1, int64_t sketch_size = -1, std::optional<double> threshold = std::nullopt) {
+        return Detector(detail::check_ptr(::pysad_detector_new_adems(num_components, sketch_size, threshold.has_value(), threshold.value_or(0.0)), "Failed to create ADeMS"));
+    }
+
+    static Detector frahst(double alpha = 0.96, double energy_low = 0.96, double energy_high = 0.98, uint32_t seed = 0) {
+        return Detector(detail::check_ptr(::pysad_detector_new_frahst(alpha, energy_low, energy_high, seed), "Failed to create FRAHST"));
+    }
+
+    static Detector relative_entropy(double min_val, double max_val, size_t num_bins = 5, size_t window_size = 52, size_t step = 1, size_t c_th = 1, double alpha = 0.01) {
+        return Detector(detail::check_ptr(::pysad_detector_new_relative_entropy(min_val, max_val, num_bins, window_size, step, c_th, alpha), "Failed to create RelativeEntropy"));
+    }
+
+    static Detector holt_winters(size_t period, double alpha = 0.1, double beta = 0.0035, double gamma = 0.1, double delta = 2.0, size_t window_size = 9, size_t threshold = 7) {
+        return Detector(detail::check_ptr(::pysad_detector_new_holt_winters(period, alpha, beta, gamma, delta, window_size, threshold), "Failed to create HoltWinters"));
+    }
+
+    static Detector cost_sensitive_stream(double cost_ratio = 1000.0, double learning_rate = 0.01) {
+        return Detector(detail::check_ptr(::pysad_detector_new_cost_sensitive_stream(cost_ratio, learning_rate), "Failed to create CostSensitiveStreamModel"));
+    }
+
+    static Detector zero_shot_embedding(std::span<const double> anchors, size_t num_anchors, size_t embedding_dim, double temperature = 1.0, bool normalize = true) {
+        return Detector(detail::check_ptr(::pysad_detector_new_zero_shot_embedding(anchors.data(), num_anchors, embedding_dim, temperature, normalize), "Failed to create ZeroShotEmbeddingDetector"));
     }
 
     void fit_partial(std::span<const double> x) {
@@ -658,6 +687,48 @@ class SpectralResidual : public Detector {
 public:
     explicit SpectralResidual(size_t window_size = 64, size_t filter_size = 3, size_t num_average_points = 21, size_t num_estimated_points = 5, size_t num_gradient_points = 5)
         : Detector(Detector::spectral_residual(window_size, filter_size, num_average_points, num_estimated_points, num_gradient_points)) {}
+};
+
+class LocalPolynomialDetector : public Detector {
+public:
+    explicit LocalPolynomialDetector(size_t window_size = 50, size_t degree = 1)
+        : Detector(Detector::local_polynomial(window_size, degree)) {}
+};
+
+class ADeMS : public Detector {
+public:
+    explicit ADeMS(int64_t num_components = -1, int64_t sketch_size = -1, std::optional<double> threshold = std::nullopt)
+        : Detector(Detector::adems(num_components, sketch_size, threshold)) {}
+};
+
+class FRAHST : public Detector {
+public:
+    explicit FRAHST(double alpha = 0.96, double energy_low = 0.96, double energy_high = 0.98, uint32_t seed = 0)
+        : Detector(Detector::frahst(alpha, energy_low, energy_high, seed)) {}
+};
+
+class RelativeEntropy : public Detector {
+public:
+    RelativeEntropy(double min_val, double max_val, size_t num_bins = 5, size_t window_size = 52, size_t step = 1, size_t c_th = 1, double alpha = 0.01)
+        : Detector(Detector::relative_entropy(min_val, max_val, num_bins, window_size, step, c_th, alpha)) {}
+};
+
+class HoltWinters : public Detector {
+public:
+    explicit HoltWinters(size_t period, double alpha = 0.1, double beta = 0.0035, double gamma = 0.1, double delta = 2.0, size_t window_size = 9, size_t threshold = 7)
+        : Detector(Detector::holt_winters(period, alpha, beta, gamma, delta, window_size, threshold)) {}
+};
+
+class CostSensitiveStreamModel : public Detector {
+public:
+    explicit CostSensitiveStreamModel(double cost_ratio = 1000.0, double learning_rate = 0.01)
+        : Detector(Detector::cost_sensitive_stream(cost_ratio, learning_rate)) {}
+};
+
+class ZeroShotEmbeddingDetector : public Detector {
+public:
+    ZeroShotEmbeddingDetector(std::span<const double> anchors, size_t num_anchors, size_t embedding_dim, double temperature = 1.0, bool normalize = true)
+        : Detector(Detector::zero_shot_embedding(anchors, num_anchors, embedding_dim, temperature, normalize)) {}
 };
 
 // Drift Meters, Postprocessors, and Metrics RAII wrappers

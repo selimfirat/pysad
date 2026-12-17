@@ -285,15 +285,15 @@ impl ZScorePostprocessorEngine {
 
     #[inline]
     pub fn fit_scalar(&mut self, score: f64) {
+        self.update_variance(score);
         if let Some(w) = self.window_size {
-            if self.window.len() == w {
+            self.window.push_back(score);
+            if self.window.len() > w {
                 if let Some(old) = self.window.pop_front() {
                     self.remove_variance(old);
                 }
             }
-            self.window.push_back(score);
         }
-        self.update_variance(score);
         self.num_seen += 1;
     }
 

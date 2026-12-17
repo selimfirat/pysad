@@ -76,6 +76,13 @@ pub enum ModelTag {
     ChangeFinder = 66,
     StreamingAutoregressive = 67,
     SpectralResidual = 68,
+    LocalPolynomial = 69,
+    Adems = 70,
+    Frahst = 71,
+    RelativeEntropy = 72,
+    HoltWinters = 73,
+    CostSensitiveStream = 74,
+    ZeroShotEmbedding = 75,
     FusedPipeline = 100,
 }
 

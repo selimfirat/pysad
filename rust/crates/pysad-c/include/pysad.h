@@ -193,6 +193,13 @@ PySadDetector* pysad_detector_new_sedanspot(size_t sample_size, size_t tick_size
 PySadDetector* pysad_detector_new_change_finder(size_t order, double discount, size_t window_size, bool change_point);
 PySadDetector* pysad_detector_new_streaming_autoregressive(size_t order, double discount);
 PySadDetector* pysad_detector_new_spectral_residual(size_t window_size, size_t filter_size, size_t num_average_points, size_t num_estimated_points, size_t num_gradient_points);
+PySadDetector* pysad_detector_new_local_polynomial(size_t window_size, size_t degree);
+PySadDetector* pysad_detector_new_adems(int64_t num_components, int64_t sketch_size, bool has_threshold, double threshold);
+PySadDetector* pysad_detector_new_frahst(double alpha, double energy_low, double energy_high, uint32_t seed);
+PySadDetector* pysad_detector_new_relative_entropy(double min_val, double max_val, size_t num_bins, size_t window_size, size_t step, size_t c_th, double alpha);
+PySadDetector* pysad_detector_new_holt_winters(size_t period, double alpha, double beta, double gamma, double delta, size_t window_size, size_t threshold);
+PySadDetector* pysad_detector_new_cost_sensitive_stream(double cost_ratio, double learning_rate);
+PySadDetector* pysad_detector_new_zero_shot_embedding(const double* anchors, size_t num_anchors, size_t embedding_dim, double temperature, bool normalize);
 
 PySadPipelineBuilder* pysad_pipeline_builder_new(void);
 void pysad_pipeline_builder_free(PySadPipelineBuilder* ptr);

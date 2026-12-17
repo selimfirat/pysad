@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+from typing import Any
+
 import numpy as np
 from numpy.typing import NDArray
 
+from pysad import _kernels
 from pysad.core.base_model import BaseModel
 from pysad.utils.validation import _int_at_least, check_univariate
 from pysad.utils.window import RingBuffer
@@ -79,6 +82,14 @@ class LocalPolynomialDetector(BaseModel):
 
         self._window = RingBuffer(self.window_size)
         self._coeffs: NDArray[np.float64] | None = None
+        self._rust_engine = (
+            _kernels.LocalPolynomialEngine(
+                window_size=int(self.window_size),
+                degree=int(self.degree),
+            )
+            if _kernels.should_use_rust(None, _kernels.LocalPolynomialEngine)
+            else None
+        )
 
     def _fit_polynomial(self) -> None:
         """Fits a polynomial to the current window using least squares.
@@ -124,6 +135,10 @@ class LocalPolynomialDetector(BaseModel):
             object: The model itself.
         """
         x = check_univariate(X, "LocalPolynomialDetector")
+        if self._rust_engine is not None:
+            self._rust_engine.fit_scalar(x)
+            if not _kernels._verify_active:
+                return self
         self._window.append(x)
         self._fit_polynomial()
         return self
@@ -143,6 +158,18 @@ class LocalPolynomialDetector(BaseModel):
                 represent more anomalous instances.
         """
         x = check_univariate(X, "LocalPolynomialDetector")
+        if self._rust_engine is not None:
+            s_rs = float(self._rust_engine.score_scalar(x))
+            if not _kernels._verify_active:
+                return s_rs
+            s_py = self._score_scalar_py(x)
+            assert np.isclose(s_rs, s_py, rtol=1e-7, atol=1e-8), (
+                f"LocalPolynomialDetector verify mismatch: {s_rs} vs {s_py}"
+            )
+            return s_rs
+        return self._score_scalar_py(x)
+
+    def _score_scalar_py(self, x: float) -> float:
         if self._window.count < self.degree + 2 or self._coeffs is None:
             return 0.0
 
@@ -150,3 +177,54 @@ class LocalPolynomialDetector(BaseModel):
         pred = self._predict(last_value)
         error = x - pred
         return float(error * error)
+
+    def fit_score_partial(self, X: NDArray[np.float64], y: int | None = None) -> float:
+        """Scores and fits one value in prequential order."""
+        x = check_univariate(X, "LocalPolynomialDetector")
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return float(self._rust_engine.fit_score_scalar(x))
+        score = self.score_partial(X)
+        self.fit_partial(X, y)
+        return score
+
+    def fit(self, X: Any, y: Any = None) -> LocalPolynomialDetector:
+        """Fits a univariate batch of instances in order."""
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y, expected_cols=1))
+            is not None
+        ):
+            self._rust_engine.fit_batch(np.asarray(arr, dtype=np.float64))
+            return self
+        super().fit(X, y)
+        return self
+
+    def score(self, X: Any) -> NDArray[np.float64]:
+        """Scores a univariate batch of instances without mutating state."""
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, expected_cols=1))
+            is not None
+        ):
+            if arr.dtype == np.float32:
+                return np.asarray(self._rust_engine.score_batch_f32(arr), dtype=np.float64)
+            return np.asarray(
+                self._rust_engine.score_batch(np.asarray(arr, dtype=np.float64)),
+                dtype=np.float64,
+            )
+        return super().score(X)
+
+    def fit_score(self, X: Any, y: Any = None) -> NDArray[np.float64]:
+        """Scores and fits a univariate batch of instances in prequential order."""
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y, expected_cols=1))
+            is not None
+        ):
+            if arr.dtype == np.float32:
+                return np.asarray(self._rust_engine.fit_score_batch_f32(arr), dtype=np.float64)
+            return np.asarray(
+                self._rust_engine.fit_score_batch(np.asarray(arr, dtype=np.float64)),
+                dtype=np.float64,
+            )
+        return super().fit_score(X, y)

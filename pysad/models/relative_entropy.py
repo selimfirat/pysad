@@ -9,6 +9,7 @@ from numpy.typing import NDArray
 from scipy import stats
 from scipy.special import rel_entr
 
+from pysad import _kernels
 from pysad.core.base_model import BaseModel
 from pysad.utils.validation import _finite_float, _int_at_least, check_univariate
 
@@ -69,10 +70,10 @@ class RelativeEntropy(BaseModel):
 
         # The last `window_size` values of the metric on which anomaly needs to be detected: the
         # values of the current window, which are the only ones the model reads
-        self.util: deque[float] = deque(maxlen=window_size)
+        self._py_util: deque[float] = deque(maxlen=window_size)
 
         # Number of values fitted so far, i.e. the position in the stream of the last value in util
-        self.num_fitted = 0
+        self._py_num_fitted = 0
 
         # Number of bins into which util is to be quantized, stored as a Python int even when
         # given as a NumPy integer
@@ -94,22 +95,90 @@ class RelativeEntropy(BaseModel):
         self.T = stats.chi2.isf(self.alpha, self.N_bins - 1)
 
         # Tracks the current number of null hypothesis
-        self.m = 0
+        self._py_m = 0
 
         # Width of each quantization bucket (unrelated to `step`)
         self.stepSize = (max_val - min_val) / self.N_bins
 
         # Rows are the empirical frequencies of the learned hypotheses. Grows by one row
         # whenever a new hypothesis is added.
-        self.P = np.empty((0, self.N_bins))
+        self._py_P: NDArray[np.float64] = np.empty((0, self.N_bins))
 
         # List where c[i] tracks the number of windows that agree with P[i]
-        self.c: list[int] = []
+        self._py_c: list[int] = []
 
         # Rarity threshold (Fig. 1, step 4e): a window that agrees with P[i] is anomalous unless
         # c[i], counting that window, exceeds c_th. Counts start at 1, so c_th = 1 (the default,
         # as in NAB) never flags a window that agrees with a hypothesis.
         self.c_th = c_th
+
+        self._rust_engine = (
+            _kernels.RelativeEntropyEngine(
+                min_val=float(self.min_val),
+                max_val=float(self.max_val),
+                num_bins=int(self.N_bins),
+                window_size=int(self.W),
+                step=int(self.step),
+                c_th=int(self.c_th),
+                alpha=float(self.alpha),
+            )
+            if _kernels.should_use_rust(None, _kernels.RelativeEntropyEngine)
+            else None
+        )
+
+    @property
+    def util(self) -> deque[float]:
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return deque(self._rust_engine.util(), maxlen=self.W)
+        return self._py_util
+
+    @util.setter
+    def util(self, value: deque[float]) -> None:
+        self._py_util = value
+
+    @property
+    def num_fitted(self) -> int:
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return int(self._rust_engine.num_fitted)
+        return self._py_num_fitted
+
+    @num_fitted.setter
+    def num_fitted(self, value: int) -> None:
+        self._py_num_fitted = int(value)
+
+    @property
+    def m(self) -> int:
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return int(self._rust_engine.m)
+        return self._py_m
+
+    @m.setter
+    def m(self, value: int) -> None:
+        self._py_m = int(value)
+
+    @property
+    def P(self) -> NDArray[np.float64]:
+        if self._rust_engine is not None and not _kernels._verify_active:
+            m_val = int(self._rust_engine.m)
+            arr: NDArray[np.float64] = np.asarray(
+                self._rust_engine.hypotheses(), dtype=np.float64
+            ).reshape(m_val, self.N_bins)
+            return arr
+        return self._py_P
+
+    @P.setter
+    def P(self, value: NDArray[np.float64]) -> None:
+        self._py_P = value
+
+    @property
+    def c(self) -> list[int]:
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return list(self._rust_engine.counts())
+        return self._py_c
+
+    @c.setter
+    def c(self, value: list[int]) -> None:
+        self._py_c = value
 
     def fit_partial(self, X: NDArray[Any], y: int | None = None) -> RelativeEntropy:
         """Updates the model with the next instance. It appends `X` to the window buffer, which keeps only the last `window_size` values, and, when `X` closes a window (the window is full and ends `step` values after the previous tested window, counting from the first full window), either learns it as the first hypothesis or updates the agreeing hypothesis's count, adding it as a new hypothesis otherwise. Values that don't close a window are only appended to the window buffer; the learned hypotheses and counts are unchanged.
@@ -125,11 +194,18 @@ class RelativeEntropy(BaseModel):
             ValueError: If `X` holds more than one value or is NaN. The model is left unchanged.
         """
         x = self._value(X)
-        self.util.append(x)
-        self.num_fitted += 1
+        if self._rust_engine is not None:
+            self._rust_engine.fit_scalar(x)
+            if not _kernels._verify_active:
+                return self
+        return self._fit_scalar_py(x)
 
-        if self.stepSize != 0.0 and self._closes_window(self.num_fitted):
-            P_hat, index = self._window_index(self.util)
+    def _fit_scalar_py(self, x: float) -> RelativeEntropy:
+        self._py_util.append(x)
+        self._py_num_fitted += 1
+
+        if self.stepSize != 0.0 and self._closes_window(self._py_num_fitted):
+            P_hat, index = self._window_index(self._py_util)
             self._fit_window(P_hat, index)
 
         return self
@@ -150,12 +226,25 @@ class RelativeEntropy(BaseModel):
                 Higher scores indicate more anomalous windows (agreeing with fewer hypotheses).
         """
         x = self._value(X)
+        if self._rust_engine is not None:
+            s_rs = float(self._rust_engine.score_scalar(x))
+            if not _kernels._verify_active:
+                return s_rs
+            s_py = self._score_scalar_py(x)
+            assert s_rs == s_py, f"RelativeEntropy verify mismatch: {s_rs} vs {s_py}"
+            return s_rs
+        return self._score_scalar_py(x)
 
-        if self.stepSize == 0.0 or not self._closes_window(self.num_fitted + 1) or self.m == 0:
+    def _score_scalar_py(self, x: float) -> float:
+        if (
+            self.stepSize == 0.0
+            or not self._closes_window(self._py_num_fitted + 1)
+            or self._py_m == 0
+        ):
             return 0.0
 
-        start = max(0, len(self.util) - self.W + 1)
-        window = list(self.util)[start:] + [x]
+        start = max(0, len(self._py_util) - self.W + 1)
+        window = list(self._py_util)[start:] + [x]
 
         _, index = self._window_index(window)
 
@@ -175,20 +264,71 @@ class RelativeEntropy(BaseModel):
             ValueError: If `X` holds more than one value or is NaN. The model is left unchanged.
         """
         x = self._value(X)
-        self.util.append(x)
-        self.num_fitted += 1
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return float(self._rust_engine.fit_score_scalar(x))
 
-        if self.stepSize == 0.0 or not self._closes_window(self.num_fitted):
+        self._py_util.append(x)
+        self._py_num_fitted += 1
+
+        if self.stepSize == 0.0 or not self._closes_window(self._py_num_fitted):
+            if self._rust_engine is not None:
+                s_rs = float(self._rust_engine.fit_score_scalar(x))
+                assert s_rs == 0.0
             return 0.0
 
         # Computed once and shared: the score reads `index` before `_fit_window` changes
         # `self.P`/`self.c`/`self.m`, matching the score-then-fit order of `score_partial`
         # followed by `fit_partial`.
-        P_hat, index = self._window_index(self.util)
-        score = 0.0 if self.m == 0 else self._score_window(index)
+        P_hat, index = self._window_index(self._py_util)
+        score = 0.0 if self._py_m == 0 else self._score_window(index)
         self._fit_window(P_hat, index)
+        if self._rust_engine is not None:
+            s_rs = float(self._rust_engine.fit_score_scalar(x))
+            assert s_rs == score, f"RelativeEntropy verify mismatch: {s_rs} vs {score}"
 
         return score
+
+    def fit(self, X: Any, y: Any = None) -> RelativeEntropy:
+        """Fits a univariate batch of instances in order."""
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y, expected_cols=1))
+            is not None
+        ):
+            self._rust_engine.fit_batch(np.asarray(arr, dtype=np.float64))
+            return self
+        super().fit(X, y)
+        return self
+
+    def score(self, X: Any) -> NDArray[np.float64]:
+        """Scores a univariate batch of instances without mutating state."""
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, expected_cols=1))
+            is not None
+        ):
+            if arr.dtype == np.float32:
+                return np.asarray(self._rust_engine.score_batch_f32(arr), dtype=np.float64)
+            return np.asarray(
+                self._rust_engine.score_batch(np.asarray(arr, dtype=np.float64)),
+                dtype=np.float64,
+            )
+        return super().score(X)
+
+    def fit_score(self, X: Any, y: Any = None) -> NDArray[np.float64]:
+        """Scores and fits a univariate batch of instances in prequential order."""
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y, expected_cols=1))
+            is not None
+        ):
+            if arr.dtype == np.float32:
+                return np.asarray(self._rust_engine.fit_score_batch_f32(arr), dtype=np.float64)
+            return np.asarray(
+                self._rust_engine.fit_score_batch(np.asarray(arr, dtype=np.float64)),
+                dtype=np.float64,
+            )
+        return super().fit_score(X, y)
 
     @staticmethod
     def _value(X: NDArray[Any]) -> float:
@@ -241,7 +381,7 @@ class RelativeEntropy(BaseModel):
 
         # Fig. 1 increments c_i and then calls the window non-anomalous if c_i > c_th; the score
         # is read before `_fit_window` increments, hence the + 1.
-        return 1.0 if self.c[index] + 1 <= self.c_th else 0.0
+        return 1.0 if self._py_c[index] + 1 <= self.c_th else 0.0
 
     def _fit_window(self, P_hat: NDArray[Any], index: int) -> None:
         """Fits a window from its histogram and the index of the hypothesis it agrees with: updates
@@ -253,7 +393,7 @@ class RelativeEntropy(BaseModel):
             index (int): The return value of `_get_agreement_hypothesis` for the window.
         """
         if index != -1:
-            self.c[index] += 1
+            self._py_c[index] += 1
         else:
             self._add_hypothesis(P_hat)
 
@@ -263,9 +403,9 @@ class RelativeEntropy(BaseModel):
         Args:
             P_hat (np.float64 array of shape (N_bins,)): The empirical frequencies of the window.
         """
-        self.P = np.vstack([self.P, P_hat])
-        self.c.append(1)
-        self.m += 1
+        self._py_P = np.vstack([self._py_P, P_hat])
+        self._py_c.append(1)
+        self._py_m += 1
 
     def _histogram(self, window: Sequence[float]) -> NDArray[Any]:
         """Computes the empirical frequency histogram `P_hat` of a window.
@@ -302,12 +442,12 @@ class RelativeEntropy(BaseModel):
         @return index   (int)   Index of the hypothesis with the minimum test
                                 statistic.
         """
-        if self.m == 0:
+        if self._py_m == 0:
             return -1
 
         # Keep stats.entropy's normalization without its general input handling.
         p = P_hat / P_hat.sum()
-        q = self.P / self.P.sum(axis=1, keepdims=True)
+        q = self._py_P / self._py_P.sum(axis=1, keepdims=True)
         entropies = 2 * self.W * rel_entr(p, q).sum(axis=1)
         index = int(entropies.argmin())
         return index if entropies[index] < self.T else -1

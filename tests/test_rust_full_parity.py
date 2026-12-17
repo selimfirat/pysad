@@ -20,6 +20,7 @@ from pysad.models import (
     D3,
     DAMP,
     DILOF,
+    FRAHST,
     GNGA,
     HTM,
     IDKS,
@@ -33,9 +34,11 @@ from pysad.models import (
     SAND,
     STARE,
     TEDA,
+    ADeMS,
     AnyOut,
     ApproxStorm,
     ChangeFinder,
+    CostSensitiveStreamModel,
     DenStream,
     DriftAdaptiveDetector,
     ExactStorm,
@@ -43,10 +46,12 @@ from pysad.models import (
     FeedbackHST,
     FluxEV,
     HalfSpaceTrees,
+    HoltWinters,
     IncrementalLOF,
     Inqmad,
     KitNet,
     LocalOutlierProbability,
+    LocalPolynomialDetector,
     MatrixProfile,
     MedianAbsoluteDeviation,
     MemStream,
@@ -58,6 +63,7 @@ from pysad.models import (
     OnlineKMeans,
     OnlineOneClassSVM,
     PCBIsolationForest,
+    RelativeEntropy,
     RobustRandomCutForest,
     RSForest,
     RSHash,
@@ -73,6 +79,7 @@ from pysad.models import (
     StreamKMPlusPlus,
     StreamPipeline,
     ThreshLEAP,
+    ZeroShotEmbeddingDetector,
     xStream,
 )
 from pysad.statistics import ADWINMeter, DDMMeter, EDDMMeter, PageHinkleyMeter
@@ -2403,6 +2410,207 @@ def test_wave_d_snapshot_roundtrip_and_corruption() -> None:
     for cls, factory in engines:
         eng = factory()
         pts = X_edge if cls is _kernels.SedanSpotEngine else X_uni
+        eng.fit_score_batch(pts)
+        probe = pts[-1]
+        snap = eng.to_bytes()
+        restored = cls.from_bytes(snap)
+        assert restored.score_partial(probe) == pytest.approx(eng.score_partial(probe), abs=1e-12)
+        bad = bytearray(snap)
+        bad[-1] ^= 0xFF
+        with pytest.raises(ValueError):
+            cls.from_bytes(bytes(bad))
+
+
+_WAVE_E_SKIP = pytest.mark.skipif(
+    _kernels.LocalPolynomialEngine is None,
+    reason="Wave E native engines require compiled pysad_kernels",
+)
+
+_WAVE_E_ANCHORS = np.array([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]], dtype=np.float64)
+
+
+@_WAVE_E_SKIP
+@pytest.mark.parametrize(
+    ("name", "factory", "stream_kind"),
+    [
+        (
+            "LocalPolynomialDetector-deg1",
+            lambda: LocalPolynomialDetector(window_size=12, degree=1),
+            "univariate",
+        ),
+        (
+            "LocalPolynomialDetector-deg2",
+            lambda: LocalPolynomialDetector(window_size=15, degree=2),
+            "univariate",
+        ),
+        ("ADeMS", lambda: ADeMS(num_components=1, sketch_size=2), "multivariate"),
+        ("FRAHST", lambda: FRAHST(random_state=42), "multivariate"),
+        (
+            "RelativeEntropy",
+            lambda: RelativeEntropy(min_val=-2.0, max_val=8.0, num_bins=5, window_size=6, step=1),
+            "univariate",
+        ),
+        (
+            "RelativeEntropy-step",
+            lambda: RelativeEntropy(min_val=-2.0, max_val=8.0, num_bins=5, window_size=6, step=3),
+            "univariate",
+        ),
+        (
+            "HoltWinters",
+            lambda: HoltWinters(period=8, window_size=3, threshold=1),
+            "univariate",
+        ),
+        (
+            "CostSensitiveStreamModel",
+            lambda: CostSensitiveStreamModel(cost_ratio=10.0, learning_rate=0.05),
+            "multivariate",
+        ),
+        (
+            "ZeroShotEmbeddingDetector",
+            lambda: ZeroShotEmbeddingDetector(semantic_anchors=_WAVE_E_ANCHORS, temperature=0.5),
+            "multivariate",
+        ),
+    ],
+)
+def test_wave_e_rust_python_parity(name: str, factory, stream_kind: str) -> None:
+    if stream_kind == "univariate":
+        raw = np.sin(np.arange(55) * 0.5) + 0.05 * np.random.RandomState(11).normal(size=55)
+        raw[35] = 6.0
+        X = raw.reshape(-1, 1).astype(np.float64)
+    else:
+        rng = np.random.RandomState(23)
+        X = rng.normal(0.0, 0.5, size=(55, 3)).astype(np.float64)
+        X[35:] += 4.0
+    X_f32 = X.astype(np.float32)
+
+    with use_backend("python"):
+        m_py = factory()
+        s_py = np.array([m_py.fit_score_partial(x) for x in X], dtype=np.float64)
+        pre_py = factory().score_partial(X[0])
+
+    with use_backend("rust"):
+        pre_rs = factory().score_partial(X[0])
+        m_rs = factory()
+        s_rs = np.array([m_rs.fit_score_partial(x) for x in X], dtype=np.float64)
+        s_batch = factory().fit_score(X)
+        s_f32 = factory().fit_score(X_f32)
+        m_split = factory()
+        s_split = []
+        for x in X[:28]:
+            s_split.append(m_split.score_partial(x))
+            m_split.fit_partial(x)
+
+        assert abs(pre_py - pre_rs) <= 1e-12, f"{name} initial score_partial mismatch"
+        assert np.allclose(s_py, s_rs, rtol=1e-7, atol=1e-8), f"{name} partial mismatch"
+        assert np.allclose(s_py, s_batch, rtol=1e-7, atol=1e-8), f"{name} batch mismatch"
+        assert s_f32.shape == (len(X),) and np.all(np.isfinite(s_f32))
+        assert np.allclose(s_py[:28], np.array(s_split), rtol=1e-7, atol=1e-8)
+
+        restored = pickle.loads(pickle.dumps(m_split))
+        for x in X[28:40]:
+            assert abs(m_split.score_partial(x) - restored.score_partial(x)) <= 1e-11
+            assert abs(m_split.fit_score_partial(x) - restored.fit_score_partial(x)) <= 1e-11
+
+        pipe_rs = StreamPipeline(
+            preprocessors=(),
+            model=factory(),
+            postprocessors=(ZScorePostprocessor(window_size=10),),
+        )
+        assert pipe_rs._fused_engines() is not None
+        s_pipe_rs = pipe_rs.fit_score(X)
+
+    with use_backend("python"):
+        pipe_py = StreamPipeline(
+            preprocessors=(),
+            model=factory(),
+            postprocessors=(ZScorePostprocessor(window_size=10),),
+        )
+        s_pipe_py = pipe_py.fit_score(X)
+    assert np.allclose(s_pipe_py, s_pipe_rs, rtol=1e-7, atol=1e-8)
+
+    with use_backend("verify"):
+        s_ver = factory().fit_score(X)
+        assert np.allclose(s_py, s_ver, rtol=1e-7, atol=1e-8)
+
+
+@_WAVE_E_SKIP
+def test_wave_e_labeled_initial_and_decision_parity() -> None:
+    rng = np.random.RandomState(19)
+    X_mv = rng.normal(0.0, 0.4, size=(40, 3)).astype(np.float64)
+    y_bin = (np.arange(40) % 7 == 0).astype(np.int32)
+    X_mv[y_bin == 1] += 3.0
+    X_uni = np.tile(np.sin(np.linspace(0.0, 2.0 * np.pi, 8, endpoint=False)), 4).reshape(-1, 1)
+    X_uni[28] = 8.0
+    init_X = np.tile([1.0, 0.0, 0.0], (8, 1))
+
+    with use_backend("python"):
+        cs_py = CostSensitiveStreamModel(cost_ratio=20.0, learning_rate=0.05)
+        cs_scores_py = cs_py.fit_score(X_mv, y_bin)
+        ad_py = ADeMS(num_components=1, sketch_size=2, threshold=0.5, initial_X=init_X)
+        ad_scores_py = ad_py.fit_score(X_mv)
+        hw_py = HoltWinters(period=8, window_size=2, threshold=1)
+        hw_preds_py = hw_py.fit_predict(X_uni)
+        fr_py = FRAHST(random_state=5)
+        fr_preds_py = fr_py.fit_predict(X_mv)
+        re_py = RelativeEntropy(min_val=-2.0, max_val=9.0, window_size=6)
+        re_preds_py = re_py.fit_predict(X_uni)
+
+    with use_backend("rust"):
+        cs_rs = CostSensitiveStreamModel(cost_ratio=20.0, learning_rate=0.05)
+        cs_scores_rs = cs_rs.fit_score(X_mv, y_bin)
+        ad_rs = ADeMS(num_components=1, sketch_size=2, threshold=0.5, initial_X=init_X)
+        ad_scores_rs = ad_rs.fit_score(X_mv)
+        hw_rs = HoltWinters(period=8, window_size=2, threshold=1)
+        hw_preds_rs = hw_rs.fit_predict(X_uni)
+        fr_rs = FRAHST(random_state=5)
+        fr_preds_rs = fr_rs.fit_predict(X_mv)
+        re_rs = RelativeEntropy(min_val=-2.0, max_val=9.0, window_size=6)
+        re_preds_rs = re_rs.fit_predict(X_uni)
+
+    np.testing.assert_allclose(cs_scores_py, cs_scores_rs, rtol=1e-10, atol=1e-12)
+    np.testing.assert_allclose(ad_scores_py, ad_scores_rs, rtol=1e-7, atol=1e-8)
+    np.testing.assert_array_equal(hw_preds_py, hw_preds_rs)
+    np.testing.assert_array_equal(fr_preds_py, fr_preds_rs)
+    np.testing.assert_array_equal(re_preds_py, re_preds_rs)
+
+
+@_WAVE_E_SKIP
+def test_wave_e_snapshot_roundtrip_and_corruption() -> None:
+    engines = [
+        (_kernels.LocalPolynomialEngine, lambda: _kernels.LocalPolynomialEngine(12, 1)),
+        (_kernels.AdemsEngine, lambda: _kernels.AdemsEngine(1, 2, None)),
+        (_kernels.FrahstEngine, lambda: _kernels.FrahstEngine(0.96, 0.96, 0.98, 42)),
+        (
+            _kernels.RelativeEntropyEngine,
+            lambda: _kernels.RelativeEntropyEngine(-2.0, 8.0, 5, 6, 1, 1, 0.01),
+        ),
+        (
+            _kernels.HoltWintersEngine,
+            lambda: _kernels.HoltWintersEngine(8, 0.1, 0.0035, 0.1, 2.0, 3, 1),
+        ),
+        (
+            _kernels.CostSensitiveStreamEngine,
+            lambda: _kernels.CostSensitiveStreamEngine(10.0, 0.05),
+        ),
+        (
+            _kernels.ZeroShotEmbeddingEngine,
+            lambda: _kernels.ZeroShotEmbeddingEngine(_WAVE_E_ANCHORS, 1.0, True),
+        ),
+    ]
+    X_uni = np.random.RandomState(5).normal(0.5, 0.3, size=(20, 1)).astype(np.float64)
+    X_mv = np.random.RandomState(5).normal(0.5, 0.3, size=(20, 3)).astype(np.float64)
+    for cls, factory in engines:
+        eng = factory()
+        pts = (
+            X_uni
+            if cls
+            in (
+                _kernels.LocalPolynomialEngine,
+                _kernels.RelativeEntropyEngine,
+                _kernels.HoltWintersEngine,
+            )
+            else X_mv
+        )
         eng.fit_score_batch(pts)
         probe = pts[-1]
         snap = eng.to_bytes()

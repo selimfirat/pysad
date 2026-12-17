@@ -64,6 +64,13 @@ fn pysad_kernels(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<pysad::models::change_finder::PyChangeFinderEngine>()?;
     module.add_class::<pysad::models::streaming_autoregressive::PyStreamingAutoregressiveEngine>()?;
     module.add_class::<pysad::models::spectral_residual::PySpectralResidualEngine>()?;
+    module.add_class::<pysad::models::local_polynomial::PyLocalPolynomialEngine>()?;
+    module.add_class::<pysad::models::adems::PyAdemsEngine>()?;
+    module.add_class::<pysad::models::frahst::PyFrahstEngine>()?;
+    module.add_class::<pysad::models::relative_entropy::PyRelativeEntropyEngine>()?;
+    module.add_class::<pysad::models::holt_winters::PyHoltWintersEngine>()?;
+    module.add_class::<pysad::models::cost_sensitive_stream::PyCostSensitiveStreamEngine>()?;
+    module.add_class::<pysad::models::zero_shot_embedding::PyZeroShotEmbeddingEngine>()?;
     module.add_class::<pysad::transforms::conformal::PyConformalEngine>()?;
     module.add_class::<pysad::transforms::drain::PyDrainEngine>()?;
     module.add_class::<pysad::transforms::one_shot_stl::PyOneShotStlEngine>()?;

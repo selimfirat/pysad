@@ -236,3 +236,50 @@ def test_model_ensemble_nested_fit_score_fallback_matches_partial_loop():
         batch_ens.score(X[15:]),
         [stream_ens.score_partial(x) for x in X[15:]],
     )
+
+
+def test_model_ensemble_fused_combiners_and_weighted_average_validation() -> None:
+    from pysad.transform.ensemble import (
+        AverageScoreEnsembler,
+        MaximumScoreEnsembler,
+        MedianScoreEnsembler,
+    )
+
+    X = np.random.RandomState(13).rand(30, 3)
+
+    for ensembler_cls, combine_fn in (
+        (MaximumScoreEnsembler, lambda m: m.max(axis=1)),
+        (MedianScoreEnsembler, lambda m: np.median(m, axis=1)),
+    ):
+        ens_fit = ModelEnsemble(
+            [LODA(random_state=0), LODA(random_state=1)], ensembler=ensembler_cls()
+        )
+        m0_ref, m1_ref = LODA(random_state=0), LODA(random_state=1)
+        expected_fit_score = combine_fn(np.column_stack([m0_ref.fit_score(X), m1_ref.fit_score(X)]))
+        np.testing.assert_allclose(ens_fit.fit_score(X), expected_fit_score)
+        expected_score = combine_fn(np.column_stack([m0_ref.score(X), m1_ref.score(X)]))
+        np.testing.assert_allclose(ens_fit.score(X), expected_score)
+
+    weights = np.array([0.25, 0.75], dtype=np.float64)
+    w_ens = ModelEnsemble(
+        [LODA(random_state=0), LODA(random_state=1)],
+        ensembler=AverageScoreEnsembler(estimator_weights=weights),
+    )
+    m0_w, m1_w = LODA(random_state=0), LODA(random_state=1)
+    expected_w = 0.25 * m0_w.fit_score(X) + 0.75 * m1_w.fit_score(X)
+    np.testing.assert_allclose(w_ens.fit_score(X), expected_w)
+    np.testing.assert_allclose(w_ens.score(X), 0.25 * m0_w.score(X) + 0.75 * m1_w.score(X))
+
+    for bad_weights in (
+        np.array([0.5, 0.3, 0.2]),
+        np.array([1.0, np.nan]),
+        np.array([0.0, 0.0]),
+    ):
+        bad_ens = ModelEnsemble(
+            [LODA(random_state=0), LODA(random_state=1)],
+            ensembler=AverageScoreEnsembler(estimator_weights=bad_weights),
+        )
+        with pytest.raises(ValueError):
+            bad_ens.score(X[:5])
+        with pytest.raises(ValueError):
+            bad_ens.fit_score(X[:5])

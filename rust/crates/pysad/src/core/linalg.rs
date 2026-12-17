@@ -463,3 +463,134 @@ unsafe fn sq_dist_f32_neon(a: &[f32], b: &[f32]) -> f32 {
     }
     total
 }
+
+/// Minimum-norm least-squares solution to a symmetric linear system `A x = b` (`A` is `n x n` row-major),
+/// matching `numpy.linalg.lstsq(A, b, rcond=None)[0]` via symmetric Jacobi eigendecomposition.
+pub fn solve_symmetric_lstsq(mat: &[f64], rhs: &[f64], n: usize) -> Vec<f64> {
+    debug_assert_eq!(mat.len(), n * n);
+    debug_assert_eq!(rhs.len(), n);
+    if n == 0 {
+        return Vec::new();
+    }
+    if n == 1 {
+        return vec![if mat[0] == 0.0 { 0.0 } else { rhs[0] / mat[0] }];
+    }
+
+    let mut a = mat.to_vec();
+    let mut v = vec![0.0f64; n * n];
+    for i in 0..n {
+        v[i * n + i] = 1.0;
+    }
+
+    for _sweep in 0..64 {
+        let mut max_off = 0.0f64;
+        for p in 0..(n - 1) {
+            for q in (p + 1)..n {
+                let apq = a[p * n + q].abs();
+                if apq > max_off {
+                    max_off = apq;
+                }
+            }
+        }
+        let mut diag_scale = 0.0f64;
+        for i in 0..n {
+            diag_scale = diag_scale.max(a[i * n + i].abs());
+        }
+        if max_off <= 1e-15 * diag_scale.max(1e-300) {
+            break;
+        }
+
+        for p in 0..(n - 1) {
+            for q in (p + 1)..n {
+                let apq = a[p * n + q];
+                if apq.abs() <= 1e-16 * diag_scale.max(1e-300) {
+                    continue;
+                }
+                let app = a[p * n + p];
+                let aqq = a[q * n + q];
+                let tau = (aqq - app) / (2.0 * apq);
+                let t = if tau >= 0.0 {
+                    1.0 / (tau + (1.0 + tau * tau).sqrt())
+                } else {
+                    -1.0 / (-tau + (1.0 + tau * tau).sqrt())
+                };
+                let c = 1.0 / (1.0 + t * t).sqrt();
+                let s = t * c;
+
+                a[p * n + p] = app - t * apq;
+                a[q * n + q] = aqq + t * apq;
+                a[p * n + q] = 0.0;
+                a[q * n + p] = 0.0;
+
+                for r in 0..n {
+                    if r == p || r == q {
+                        continue;
+                    }
+                    let arp = a[r * n + p];
+                    let arq = a[r * n + q];
+                    let new_rp = c * arp - s * arq;
+                    let new_rq = s * arp + c * arq;
+                    a[r * n + p] = new_rp;
+                    a[p * n + r] = new_rp;
+                    a[r * n + q] = new_rq;
+                    a[q * n + r] = new_rq;
+                }
+
+                for r in 0..n {
+                    let vrp = v[r * n + p];
+                    let vrq = v[r * n + q];
+                    v[r * n + p] = c * vrp - s * vrq;
+                    v[r * n + q] = s * vrp + c * vrq;
+                }
+            }
+        }
+    }
+
+    let mut max_ev = 0.0f64;
+    for i in 0..n {
+        max_ev = max_ev.max(a[i * n + i].abs());
+    }
+    let cutoff = (n as f64) * f64::EPSILON * max_ev;
+    let mut out = vec![0.0f64; n];
+    if max_ev == 0.0 {
+        return out;
+    }
+
+    for k in 0..n {
+        let lam = a[k * n + k];
+        if lam.abs() <= cutoff {
+            continue;
+        }
+        let mut q_dot_b = 0.0f64;
+        for (r, &b_r) in rhs.iter().enumerate() {
+            q_dot_b += v[r * n + k] * b_r;
+        }
+        let scale = q_dot_b / lam;
+        for (r, slot) in out.iter_mut().enumerate() {
+            *slot += scale * v[r * n + k];
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::solve_symmetric_lstsq;
+
+    #[test]
+    fn symmetric_lstsq_full_rank_singular_and_zero() {
+        // Full-rank 2x2: [[2, 1], [1, 2]] x = [3, 3] -> [1, 1]
+        let x1 = solve_symmetric_lstsq(&[2.0, 1.0, 1.0, 2.0], &[3.0, 3.0], 2);
+        assert!((x1[0] - 1.0).abs() < 1e-12);
+        assert!((x1[1] - 1.0).abs() < 1e-12);
+
+        // Rank-1 singular 2x2: [[1, 1], [1, 1]] x = [2, 2] -> min-norm [1, 1]
+        let x2 = solve_symmetric_lstsq(&[1.0, 1.0, 1.0, 1.0], &[2.0, 2.0], 2);
+        assert!((x2[0] - 1.0).abs() < 1e-12);
+        assert!((x2[1] - 1.0).abs() < 1e-12);
+
+        // All-zero matrix -> [0, 0, 0]
+        let x3 = solve_symmetric_lstsq(&[0.0; 9], &[1.0, 2.0, 3.0], 3);
+        assert_eq!(x3, vec![0.0, 0.0, 0.0]);
+    }
+}

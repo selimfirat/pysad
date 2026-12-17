@@ -49,7 +49,7 @@ class MatrixProfile(BaseModel):
             minimum=self.window_length + self.exclusion_zone,
         )
 
-        self._py_values = np.zeros(self.history_size)
+        self._py_values: NDArray[np.float64] = np.zeros(self.history_size)
         self._py_num_values = 0
         self._rust_engine = (
             _kernels.MatrixProfileEngine(

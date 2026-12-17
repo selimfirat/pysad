@@ -11,6 +11,7 @@ use crate::statistics::page_hinkley::PyPageHinkleyEngine;
 use crate::models::absad::AbsadEngine;
 use crate::models::anyout::AnyOutEngine;
 use crate::models::approx_storm::ApproxStormEngine;
+use crate::models::change_finder::ChangeFinderEngine;
 use crate::models::cpod::CpodEngine;
 use crate::models::d3::D3Engine;
 use crate::models::damp::DampEngine;
@@ -39,6 +40,7 @@ use crate::models::midas::MidasEngine;
 use crate::models::milof::MilofEngine;
 use crate::models::mstream::MStreamEngine;
 use crate::models::nets::NetsEngine;
+use crate::models::oesnn_uad::OesnnUadEngine;
 use crate::models::online_isolation_forest::OnlineIsolationForestEngine;
 use crate::models::online_kmeans::OnlineKMeansEngine;
 use crate::models::online_ocsvm::OnlineOcsvmEngine;
@@ -51,9 +53,12 @@ use crate::models::sad::SadEngine;
 use crate::models::sand::SandEngine;
 use crate::models::sdostream::SdoStreamEngine;
 use crate::models::seasonal_esd::SeasonalEsdEngine;
+use crate::models::sedanspot::SedanSpotEngine;
 use crate::models::smart_sifter::SmartSifterEngine;
+use crate::models::spectral_residual::SpectralResidualEngine;
 use crate::models::stare::StareEngine;
 use crate::models::stream_km_plusplus::StreamKmPlusPlusEngine;
+use crate::models::streaming_autoregressive::StreamingAutoregressiveEngine;
 use crate::models::streaming_rhf::StreamingRhfEngine;
 use crate::models::teda::TedaEngine;
 use crate::models::thresh_leap::ThreshLeapEngine;
@@ -69,22 +74,23 @@ use crate::transforms::standard_scaler::StandardScalerEngine;
 #[cfg(feature = "python")]
 use crate::models::{
     absad::PyAbsadEngine, anyout::PyAnyOutEngine, approx_storm::PyApproxStormEngine,
-    cpod::PyCpodEngine, d3::PyD3Engine, damp::PyDampEngine, denstream::PyDenStreamEngine,
-    dilof::PyDilofEngine, exact_storm::PyExactStormEngine, expose::PyExposeEngine,
-    fluxev::PyFluxEvEngine, feedback_hst::PyFeedbackHstEngine, gng_a::PyGngaEngine,
-    half_space_trees::PyHalfSpaceTreesEngine, htm::PyHtmEngine, idks::PyIdksEngine,
-    incremental_lof::PyIncrementalLofEngine, inqmad::PyInqmadEngine, kelos::PyKelosEngine, kitnet::PyKitNetEngine,
-    knn_cad::PyKnnCadEngine, loda::PyLodaEngine, loop_detector::PyLoopEngine, mad::PyMadEngine,
-    matrix_profile::PyMatrixProfileEngine,
+    change_finder::PyChangeFinderEngine, cpod::PyCpodEngine, d3::PyD3Engine, damp::PyDampEngine,
+    denstream::PyDenStreamEngine, dilof::PyDilofEngine, exact_storm::PyExactStormEngine,
+    expose::PyExposeEngine, feedback_hst::PyFeedbackHstEngine, fluxev::PyFluxEvEngine,
+    gng_a::PyGngaEngine, half_space_trees::PyHalfSpaceTreesEngine, htm::PyHtmEngine,
+    idks::PyIdksEngine, incremental_lof::PyIncrementalLofEngine, inqmad::PyInqmadEngine,
+    kelos::PyKelosEngine, kitnet::PyKitNetEngine, knn_cad::PyKnnCadEngine, loda::PyLodaEngine,
+    loop_detector::PyLoopEngine, mad::PyMadEngine, matrix_profile::PyMatrixProfileEngine,
     mcod::PyMcodEngine, memstream::PyMemStreamEngine, midas::PyMidasEngine, milof::PyMilofEngine,
-    mstream::PyMStreamEngine, nets::PyNetsEngine,
+    mstream::PyMStreamEngine, nets::PyNetsEngine, oesnn_uad::PyOesnnUadEngine,
     online_isolation_forest::PyOnlineIsolationForestEngine, online_kmeans::PyOnlineKMeansEngine,
     online_ocsvm::PyOnlineOcsvmEngine, pcb_isolation_forest::PyPcbIsolationForestEngine,
-    pewma::PyPewmaEngine, rrcf::PyRrcfEngine,
-    rs_forest::PyRsForestEngine, rs_hash::PyRsHashEngine, sad::PySadEngine, sand::PySandEngine,
-    sdostream::PySdoStreamEngine, seasonal_esd::PySeasonalEsdEngine,
-    smart_sifter::PySmartSifterEngine, stare::PyStareEngine,
-    stream_km_plusplus::PyStreamKmPlusPlusEngine, streaming_rhf::PyStreamingRhfEngine,
+    pewma::PyPewmaEngine, rrcf::PyRrcfEngine, rs_forest::PyRsForestEngine, rs_hash::PyRsHashEngine,
+    sad::PySadEngine, sand::PySandEngine, sdostream::PySdoStreamEngine,
+    seasonal_esd::PySeasonalEsdEngine, sedanspot::PySedanSpotEngine,
+    smart_sifter::PySmartSifterEngine, spectral_residual::PySpectralResidualEngine,
+    stare::PyStareEngine, stream_km_plusplus::PyStreamKmPlusPlusEngine,
+    streaming_autoregressive::PyStreamingAutoregressiveEngine, streaming_rhf::PyStreamingRhfEngine,
     teda::PyTedaEngine, thresh_leap::PyThreshLeapEngine, xstream::PyXStreamEngine,
 };
 #[cfg(feature = "python")]
@@ -226,6 +232,11 @@ pub enum DetectorSlot {
     Idks(IdksEngine),
     MatrixProfile(MatrixProfileEngine),
     PcbIsolationForest(PcbIsolationForestEngine),
+    OesnnUad(OesnnUadEngine),
+    SedanSpot(SedanSpotEngine),
+    ChangeFinder(ChangeFinderEngine),
+    StreamingAutoregressive(StreamingAutoregressiveEngine),
+    SpectralResidual(SpectralResidualEngine),
 }
 
 macro_rules! dispatch_detector {
@@ -281,6 +292,11 @@ macro_rules! dispatch_detector {
             DetectorSlot::Idks($e) => $body,
             DetectorSlot::MatrixProfile($e) => $body,
             DetectorSlot::PcbIsolationForest($e) => $body,
+            DetectorSlot::OesnnUad($e) => $body,
+            DetectorSlot::SedanSpot($e) => $body,
+            DetectorSlot::ChangeFinder($e) => $body,
+            DetectorSlot::StreamingAutoregressive($e) => $body,
+            DetectorSlot::SpectralResidual($e) => $body,
         }
     };
 }
@@ -467,6 +483,11 @@ fn take_detector(obj: &Bound<'_, PyAny>) -> PyResult<DetectorSlot> {
     try_take!(PyIdksEngine, Idks);
     try_take!(PyMatrixProfileEngine, MatrixProfile);
     try_take!(PyPcbIsolationForestEngine, PcbIsolationForest);
+    try_take!(PyOesnnUadEngine, OesnnUad);
+    try_take!(PySedanSpotEngine, SedanSpot);
+    try_take!(PyChangeFinderEngine, ChangeFinder);
+    try_take!(PyStreamingAutoregressiveEngine, StreamingAutoregressive);
+    try_take!(PySpectralResidualEngine, SpectralResidual);
     Err(KernelError::InvalidArgument("Unsupported detector engine".into()).into())
 }
 
@@ -528,6 +549,11 @@ fn put_detector(obj: &Bound<'_, PyAny>, slot: DetectorSlot) -> PyResult<()> {
         DetectorSlot::Idks(e) => try_put!(PyIdksEngine, e),
         DetectorSlot::MatrixProfile(e) => try_put!(PyMatrixProfileEngine, e),
         DetectorSlot::PcbIsolationForest(e) => try_put!(PyPcbIsolationForestEngine, e),
+        DetectorSlot::OesnnUad(e) => try_put!(PyOesnnUadEngine, e),
+        DetectorSlot::SedanSpot(e) => try_put!(PySedanSpotEngine, e),
+        DetectorSlot::ChangeFinder(e) => try_put!(PyChangeFinderEngine, e),
+        DetectorSlot::StreamingAutoregressive(e) => try_put!(PyStreamingAutoregressiveEngine, e),
+        DetectorSlot::SpectralResidual(e) => try_put!(PySpectralResidualEngine, e),
     }
     Ok(())
 }

@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 from collections import deque
+from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
 
+from pysad import _kernels
 from pysad.core.base_model import BaseModel
 from pysad.models._sdar import _SDAR
 from pysad.models._sdar import VARIANCE_REGULARIZATION as VARIANCE_REGULARIZATION
@@ -102,6 +104,16 @@ class ChangeFinder(BaseModel):
         # The last window_size - 1 scores of each stage, which a moving average adds to the newest score.
         self._outlier_scores: deque[float] = deque(maxlen=self.window_size - 1)
         self._change_scores: deque[float] = deque(maxlen=self.window_size - 1)
+        self._rust_engine = (
+            _kernels.ChangeFinderEngine(
+                order=int(self.order),
+                discount=float(self.discount),
+                window_size=int(self.window_size),
+                change_point=bool(self.change_point),
+            )
+            if _kernels.should_use_rust(None, _kernels.ChangeFinderEngine)
+            else None
+        )
 
     def _losses(self, x: float) -> tuple[float | None, float | None, float | None]:
         """Returns the outlier score of ``x``, its moving average and the log loss of the average under the second model, each None until it is defined."""
@@ -137,6 +149,13 @@ class ChangeFinder(BaseModel):
             object: The model itself.
         """
         x = check_univariate(X, "ChangeFinder")
+        if self._rust_engine is not None:
+            self._rust_engine.fit_scalar(x)
+            if not _kernels._verify_active:
+                return self
+        return self._fit_scalar_py(x)
+
+    def _fit_scalar_py(self, x: float) -> ChangeFinder:
         outlier, smoothed, change = self._losses(x)
         self._outlier_model.update(x)
         if outlier is not None:
@@ -170,9 +189,73 @@ class ChangeFinder(BaseModel):
             float: The change point score of ``X``, or its outlier score if
                 ``change_point`` is False.
         """
-        outlier, _, change = self._losses(check_univariate(X, "ChangeFinder"))
+        x = check_univariate(X, "ChangeFinder")
+        if self._rust_engine is not None:
+            s_rs = float(self._rust_engine.score_scalar(x))
+            if not _kernels._verify_active:
+                return s_rs
+            s_py = self._score_scalar_py(x)
+            assert np.isclose(s_rs, s_py, rtol=1e-7, atol=1e-8), (
+                f"ChangeFinder verify mismatch: {s_rs} vs {s_py}"
+            )
+            return s_rs
+        return self._score_scalar_py(x)
+
+    def _score_scalar_py(self, x: float) -> float:
+        outlier, _, change = self._losses(x)
         if not self.change_point:
             return 0.0 if outlier is None else outlier
         if change is None or len(self._change_scores) < self.window_size - 1:
             return 0.0
         return (sum(self._change_scores) + change) / self.window_size
+
+    def fit_score_partial(self, X: NDArray[np.float64], y: int | None = None) -> float:
+        """Scores and fits one value in prequential order."""
+        x = check_univariate(X, "ChangeFinder")
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return float(self._rust_engine.fit_score_scalar(x))
+        score = self.score_partial(X)
+        self.fit_partial(X, y)
+        return score
+
+    def fit(self, X: Any, y: Any = None) -> ChangeFinder:
+        """Fits a univariate batch of instances in order."""
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y, expected_cols=1))
+            is not None
+        ):
+            self._rust_engine.fit_batch(np.asarray(arr, dtype=np.float64))
+            return self
+        super().fit(X, y)
+        return self
+
+    def score(self, X: Any) -> NDArray[np.float64]:
+        """Scores a univariate batch of instances without mutating state."""
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, expected_cols=1))
+            is not None
+        ):
+            if arr.dtype == np.float32:
+                return np.asarray(self._rust_engine.score_batch_f32(arr), dtype=np.float64)
+            return np.asarray(
+                self._rust_engine.score_batch(np.asarray(arr, dtype=np.float64)),
+                dtype=np.float64,
+            )
+        return super().score(X)
+
+    def fit_score(self, X: Any, y: Any = None) -> NDArray[np.float64]:
+        """Scores and fits a univariate batch of instances in prequential order."""
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y, expected_cols=1))
+            is not None
+        ):
+            if arr.dtype == np.float32:
+                return np.asarray(self._rust_engine.fit_score_batch_f32(arr), dtype=np.float64)
+            return np.asarray(
+                self._rust_engine.fit_score_batch(np.asarray(arr, dtype=np.float64)),
+                dtype=np.float64,
+            )
+        return super().fit_score(X, y)

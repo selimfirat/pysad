@@ -71,6 +71,11 @@ pub enum ModelTag {
     Idks = 61,
     MatrixProfile = 62,
     PcbIsolationForest = 63,
+    OesnnUad = 64,
+    SedanSpot = 65,
+    ChangeFinder = 66,
+    StreamingAutoregressive = 67,
+    SpectralResidual = 68,
     FusedPipeline = 100,
 }
 

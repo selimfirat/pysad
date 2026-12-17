@@ -265,6 +265,26 @@ public:
         return Detector(detail::check_ptr(::pysad_detector_new_pcb_isolation_forest(num_trees, window_size, stat_size, alpha, seed), "Failed to create PCBIsolationForest"));
     }
 
+    static Detector oesnn_uad(size_t window_size = 100, size_t num_input_neurons = 10, size_t num_output_neurons = 50, double sim = 0.17, double mod_factor = 0.6, double c = 0.6, double xi = 0.9, double epsilon = 4.0, uint32_t seed = 0) {
+        return Detector(detail::check_ptr(::pysad_detector_new_oesnn_uad(window_size, num_input_neurons, num_output_neurons, sim, mod_factor, c, xi, epsilon, seed), "Failed to create OeSNNUAD"));
+    }
+
+    static Detector sedanspot(size_t sample_size = 50, size_t tick_size = 1, size_t num_walks = 10, double restart_prob = 0.15, uint32_t seed = 0) {
+        return Detector(detail::check_ptr(::pysad_detector_new_sedanspot(sample_size, tick_size, num_walks, restart_prob, seed), "Failed to create SedanSpot"));
+    }
+
+    static Detector change_finder(size_t order = 1, double discount = 0.01, size_t window_size = 5, bool change_point = true) {
+        return Detector(detail::check_ptr(::pysad_detector_new_change_finder(order, discount, window_size, change_point), "Failed to create ChangeFinder"));
+    }
+
+    static Detector streaming_autoregressive(size_t order = 1, double discount = 0.01) {
+        return Detector(detail::check_ptr(::pysad_detector_new_streaming_autoregressive(order, discount), "Failed to create StreamingAutoregressiveDetector"));
+    }
+
+    static Detector spectral_residual(size_t window_size = 64, size_t filter_size = 3, size_t num_average_points = 21, size_t num_estimated_points = 5, size_t num_gradient_points = 5) {
+        return Detector(detail::check_ptr(::pysad_detector_new_spectral_residual(window_size, filter_size, num_average_points, num_estimated_points, num_gradient_points), "Failed to create SpectralResidual"));
+    }
+
     void fit_partial(std::span<const double> x) {
         detail::check_rc(::pysad_detector_fit_partial(handle_.get(), x.data(), x.size()), "fit_partial failed");
     }
@@ -608,6 +628,36 @@ class PCBIsolationForest : public Detector {
 public:
     explicit PCBIsolationForest(size_t num_trees = 100, size_t window_size = 200, size_t stat_size = 30, double alpha = 0.01, uint32_t seed = 0)
         : Detector(Detector::pcb_isolation_forest(num_trees, window_size, stat_size, alpha, seed)) {}
+};
+
+class OeSNNUAD : public Detector {
+public:
+    explicit OeSNNUAD(size_t window_size = 100, size_t num_input_neurons = 10, size_t num_output_neurons = 50, double sim = 0.17, double mod_factor = 0.6, double c = 0.6, double xi = 0.9, double epsilon = 4.0, uint32_t seed = 0)
+        : Detector(Detector::oesnn_uad(window_size, num_input_neurons, num_output_neurons, sim, mod_factor, c, xi, epsilon, seed)) {}
+};
+
+class SedanSpot : public Detector {
+public:
+    explicit SedanSpot(size_t sample_size = 50, size_t tick_size = 1, size_t num_walks = 10, double restart_prob = 0.15, uint32_t seed = 0)
+        : Detector(Detector::sedanspot(sample_size, tick_size, num_walks, restart_prob, seed)) {}
+};
+
+class ChangeFinder : public Detector {
+public:
+    explicit ChangeFinder(size_t order = 1, double discount = 0.01, size_t window_size = 5, bool change_point = true)
+        : Detector(Detector::change_finder(order, discount, window_size, change_point)) {}
+};
+
+class StreamingAutoregressiveDetector : public Detector {
+public:
+    explicit StreamingAutoregressiveDetector(size_t order = 1, double discount = 0.01)
+        : Detector(Detector::streaming_autoregressive(order, discount)) {}
+};
+
+class SpectralResidual : public Detector {
+public:
+    explicit SpectralResidual(size_t window_size = 64, size_t filter_size = 3, size_t num_average_points = 21, size_t num_estimated_points = 5, size_t num_gradient_points = 5)
+        : Detector(Detector::spectral_residual(window_size, filter_size, num_average_points, num_estimated_points, num_gradient_points)) {}
 };
 
 // Drift Meters, Postprocessors, and Metrics RAII wrappers

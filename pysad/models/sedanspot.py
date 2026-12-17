@@ -1,11 +1,12 @@
 from __future__ import annotations
 
-from typing import ClassVar, Literal
+from typing import Any, ClassVar, Literal
 
 import numpy as np
 from numpy.typing import NDArray
 from sklearn.utils import check_random_state
 
+from pysad import _kernels
 from pysad.core.base_model import BaseModel
 from pysad.utils.validation import _finite_float, _int_at_least
 
@@ -91,10 +92,46 @@ class SedanSpot(BaseModel):
         if not 0.0 < self.restart_prob < 1.0:
             raise ValueError(f"restart_prob must be in (0, 1), got {self.restart_prob}.")
         self.random_state = random_state
-        self.num_fitted_ = 0
+        self._py_num_fitted = 0
+        self._py_reservoir: list[tuple[int, int, int]] = []
         self._rng: np.random.RandomState | None = (
             None if random_state is None else check_random_state(random_state)
         )
+        self._rust_engine = (
+            _kernels.SedanSpotEngine(
+                sample_size=int(self.sample_size),
+                tick_size=int(self.tick_size),
+                num_walks=int(self.num_walks),
+                restart_prob=float(self.restart_prob),
+                seed=0,
+            )
+            if _kernels.should_use_rust(None, _kernels.SedanSpotEngine)
+            else None
+        )
+        self._rng_synced = False
+        if self._rust_engine is not None and random_state is not None:
+            self._rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(random_state))
+            self._rng_synced = True
+
+    @property
+    def num_fitted_(self) -> int:
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return int(self._rust_engine.num_fitted)
+        return self._py_num_fitted
+
+    @num_fitted_.setter
+    def num_fitted_(self, value: int) -> None:
+        self._py_num_fitted = int(value)
+
+    @property
+    def reservoir_(self) -> list[tuple[int, int, int]]:
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return list(self._rust_engine.reservoir())
+        return self._py_reservoir
+
+    @reservoir_.setter
+    def reservoir_(self, value: list[tuple[int, int, int]]) -> None:
+        self._py_reservoir = list(value)
 
     def fit_partial(self, X: NDArray[np.float64], y: int | None = None) -> SedanSpot:
         """Adds the next edge to the bounded reservoir sample.
@@ -109,21 +146,28 @@ class SedanSpot(BaseModel):
         Returns:
             object: The model itself.
         """
+        if self._rust_engine is not None:
+            _kernels.sync_rust_rng(self, self._rust_engine)
+            arr = _kernels.as_1d_f64(X)
+            self._rust_engine.fit_partial(arr)
+            if not _kernels._verify_active:
+                return self
+        return self._fit_partial_py(X)
+
+    def _fit_partial_py(self, X: NDArray[np.float64]) -> SedanSpot:
         if X.shape[0] != 2:
             raise ValueError(
                 f"SedanSpot takes each edge as [source, destination], got {X.shape[0]} values."
             )
-        if self.num_fitted_ == 0:
-            self.reservoir_: list[tuple[int, int, int]] = []
-        edge = (int(X[0]), int(X[1]), self.num_fitted_ // self.tick_size)
-        if len(self.reservoir_) < self.sample_size:
-            self.reservoir_.append(edge)
+        edge = (int(X[0]), int(X[1]), self._py_num_fitted // self.tick_size)
+        if len(self._py_reservoir) < self.sample_size:
+            self._py_reservoir.append(edge)
         else:
             rng = self._rng if self._rng is not None else check_random_state(None)
-            j = int(rng.randint(0, self.num_fitted_ + 1))
+            j = int(rng.randint(0, self._py_num_fitted + 1))
             if j < self.sample_size:
-                self.reservoir_[j] = edge
-        self.num_fitted_ += 1
+                self._py_reservoir[j] = edge
+        self._py_num_fitted += 1
         return self
 
     def score_partial(self, X: NDArray[np.float64]) -> float:
@@ -136,14 +180,31 @@ class SedanSpot(BaseModel):
             float: The anomalousness score of the edge, in [0, 1]. Higher scores represent more
                 anomalous edges.
         """
+        if self._rust_engine is not None:
+            arr = _kernels.as_1d_f64(X)
+            s_rs = float(self._rust_engine.score_partial(arr))
+            if not _kernels._verify_active:
+                return s_rs
+            s_py = self._score_partial_py(arr)
+            assert np.isclose(s_rs, s_py, rtol=1e-7, atol=1e-8), (
+                f"SedanSpot verify mismatch: {s_rs} vs {s_py}"
+            )
+            return s_rs
+        return self._score_partial_py(X)
+
+    def _score_partial_py(self, X: NDArray[np.float64]) -> float:
+        if X.shape[0] != 2:
+            raise ValueError(
+                f"SedanSpot takes each edge as [source, destination], got {X.shape[0]} values."
+            )
         u = int(X[0])
         v = int(X[1])
-        if self.num_fitted_ == 0 or not self.reservoir_:
+        if self._py_num_fitted == 0 or not self._py_reservoir:
             return 0.0
 
         adj: dict[int, list[int]] = {}
         deg: dict[int, int] = {}
-        for a, b, _tick in self.reservoir_:
+        for a, b, _tick in self._py_reservoir:
             adj.setdefault(a, []).append(b)
             adj.setdefault(b, []).append(a)
             deg[a] = deg.get(a, 0) + 1
@@ -153,6 +214,71 @@ class SedanSpot(BaseModel):
         bridge = 1.0 - reach
         burst = 1.0 / (1.0 + min(deg.get(u, 0), deg.get(v, 0)))
         return float(bridge * burst)
+
+    def fit_score_partial(self, X: NDArray[np.float64], y: int | None = None) -> float:
+        """Scores and fits one edge in prequential order."""
+        if self._rust_engine is not None and not _kernels._verify_active:
+            _kernels.sync_rust_rng(self, self._rust_engine)
+            return float(self._rust_engine.fit_score_partial(_kernels.as_1d_f64(X)))
+        score = self.score_partial(X)
+        self.fit_partial(X, y)
+        return score
+
+    def fit(self, X: Any, y: Any = None) -> SedanSpot:
+        """Fits a batch of edges in order."""
+        if (
+            self._rust_engine is not None
+            and (
+                arr := _kernels.prepare_batch_2d(
+                    self._rust_engine, X, y, require_finite=True, expected_cols=2
+                )
+            )
+            is not None
+        ):
+            _kernels.sync_rust_rng(self, self._rust_engine)
+            self._rust_engine.fit_batch(np.asarray(arr, dtype=np.float64))
+            return self
+        super().fit(X, y)
+        return self
+
+    def score(self, X: Any) -> NDArray[np.float64]:
+        """Scores a batch of edges without mutating state."""
+        if (
+            self._rust_engine is not None
+            and (
+                arr := _kernels.prepare_batch_2d(
+                    self._rust_engine, X, require_finite=True, expected_cols=2
+                )
+            )
+            is not None
+        ):
+            if arr.dtype == np.float32:
+                return np.asarray(self._rust_engine.score_batch_f32(arr), dtype=np.float64)
+            return np.asarray(
+                self._rust_engine.score_batch(np.asarray(arr, dtype=np.float64)),
+                dtype=np.float64,
+            )
+        return super().score(X)
+
+    def fit_score(self, X: Any, y: Any = None) -> NDArray[np.float64]:
+        """Scores and fits a batch of edges in prequential order."""
+        if (
+            self._rust_engine is not None
+            and (
+                arr := _kernels.prepare_batch_2d(
+                    self._rust_engine, X, y, require_finite=True, expected_cols=2
+                )
+            )
+            is not None
+        ):
+            _kernels.sync_rust_rng(self, self._rust_engine)
+            if arr.dtype == np.float32:
+                return np.asarray(self._rust_engine.fit_score_batch_f32(arr), dtype=np.float64)
+            return np.asarray(
+                self._rust_engine.fit_score_batch(np.asarray(arr, dtype=np.float64)),
+                dtype=np.float64,
+            )
+        return super().fit_score(X, y)
 
     def _reach_probability(self, u: int, v: int, adj: dict[int, list[int]]) -> float:
         """Returns the personalized PageRank reachability of `v` from `u` on the reservoir graph."""

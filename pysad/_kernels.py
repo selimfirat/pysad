@@ -141,6 +141,11 @@ _DETECTOR_ENGINE_NAMES: tuple[str, ...] = (
     "IdksEngine",
     "MatrixProfileEngine",
     "PcbIsolationForestEngine",
+    "OesnnUadEngine",
+    "SedanSpotEngine",
+    "ChangeFinderEngine",
+    "StreamingAutoregressiveEngine",
+    "SpectralResidualEngine",
 )
 LodaEngine = _load_kernel(_mod, "LodaEngine")
 HalfSpaceTreesEngine = _load_kernel(_mod, "HalfSpaceTreesEngine")
@@ -192,6 +197,11 @@ GngaEngine = _load_kernel(_mod, "GngaEngine")
 IdksEngine = _load_kernel(_mod, "IdksEngine")
 MatrixProfileEngine = _load_kernel(_mod, "MatrixProfileEngine")
 PcbIsolationForestEngine = _load_kernel(_mod, "PcbIsolationForestEngine")
+OesnnUadEngine = _load_kernel(_mod, "OesnnUadEngine")
+SedanSpotEngine = _load_kernel(_mod, "SedanSpotEngine")
+ChangeFinderEngine = _load_kernel(_mod, "ChangeFinderEngine")
+StreamingAutoregressiveEngine = _load_kernel(_mod, "StreamingAutoregressiveEngine")
+SpectralResidualEngine = _load_kernel(_mod, "SpectralResidualEngine")
 DETECTOR_ENGINES: tuple[Any, ...] = tuple(
     cls for name in _DETECTOR_ENGINE_NAMES if (cls := globals().get(name)) is not None
 )

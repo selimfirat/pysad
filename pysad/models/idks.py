@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+from typing import Any, ClassVar
+
 import numpy as np
 from numpy.typing import NDArray
 from sklearn.utils import check_random_state
 
+from pysad import _kernels
 from pysad.core.base_model import BaseModel
 from pysad.utils.validation import _int_at_least
 
@@ -67,6 +70,8 @@ class IDKS(BaseModel):
         True
     """
 
+    _rust_validates_1d_f64: ClassVar[bool] = True
+
     def __init__(
         self,
         input_shape: int,
@@ -84,12 +89,13 @@ class IDKS(BaseModel):
                 "window_size must be greater than num_samples, "
                 f"got window_size={self.window_size} and num_samples={self.num_samples}."
             )
+        self._input_shape = input_shape
         self.rng = check_random_state(random_state)
         # The sliding window of the most recent instances, filled in order.
         self.window_ = np.empty((self.window_size, input_shape), dtype=np.float64)
-        self.window_index_ = 0
-        self.window_count_ = 0
-        self.initialized_ = False
+        self._py_window_index = 0
+        self._py_window_count = 0
+        self._py_initialized = False
         # samples_[p, s] is the center of sample s of partition p. Filled by _initialize.
         self.samples_ = np.empty(
             (self.num_partitions, self.num_samples, input_shape), dtype=np.float64
@@ -103,6 +109,62 @@ class IDKS(BaseModel):
         self.feature_maps_ = np.empty((self.window_size, self.num_detectors), dtype=np.float64)
         # sigma_phi_[j] is the sum of feature map entry j over the window. Filled by _initialize.
         self.sigma_phi_ = np.zeros(self.num_detectors, dtype=np.float64)
+        self._rust_engine = (
+            _kernels.IdksEngine(
+                input_shape=int(input_shape),
+                window_size=int(self.window_size),
+                num_partitions=int(self.num_partitions),
+                num_samples=int(self.num_samples),
+                seed=0,
+            )
+            if _kernels.should_use_rust(None, _kernels.IdksEngine)
+            else None
+        )
+        self._rng_synced = False
+        if self._rust_engine is not None and random_state is not None:
+            self._rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(random_state))
+            self._rng_synced = True
+
+    @property
+    def initialized_(self) -> bool:
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return bool(self._rust_engine.initialized)
+        return self._py_initialized
+
+    @initialized_.setter
+    def initialized_(self, value: bool) -> None:
+        self._py_initialized = bool(value)
+
+    @property
+    def window_count_(self) -> int:
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return int(self._rust_engine.window_count)
+        return self._py_window_count
+
+    @window_count_.setter
+    def window_count_(self, value: int) -> None:
+        self._py_window_count = int(value)
+
+    @property
+    def window_index_(self) -> int:
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return int(self._rust_engine.window_index)
+        return self._py_window_index
+
+    @window_index_.setter
+    def window_index_(self, value: int) -> None:
+        self._py_window_index = int(value)
+
+    def _checked_1d(self, X: Any) -> NDArray[np.float64]:
+        if (
+            type(X) is np.ndarray
+            and X.ndim == 1
+            and len(X) == self._input_shape
+            and X.dtype == np.float64
+            and X.flags.c_contiguous
+        ):
+            return X
+        return self._instance(X).ravel()
 
     def _instance(self, X: NDArray[np.float64]) -> NDArray[np.float64]:
         """``X`` as a (1, num_features) row, or raises if it is not one instance of the fitted feature count."""
@@ -158,8 +220,8 @@ class IDKS(BaseModel):
         blocks = [self._partition_feature_map(self.window_, part) for part in range(num_partitions)]
         self.feature_maps_[:] = np.concatenate(blocks, axis=1)
         self.sigma_phi_[:] = self.feature_maps_.sum(axis=0)
-        self.initialized_ = True
-        self.window_index_ = 0
+        self._py_initialized = True
+        self._py_window_index = 0
 
     def fit_partial(self, X: NDArray[np.float64], y: int | None = None) -> IDKS:
         """Updates the model with the next instance: buffers it until the first window is full, then slides the window by one.
@@ -174,18 +236,28 @@ class IDKS(BaseModel):
         Raises:
             ValueError: If `X` is not of shape (input_shape,) or (1, input_shape). The model is left unchanged.
         """
+        if self._rust_engine is not None:
+            _kernels.sync_rust_rng(self, self._rust_engine)
+            arr = self._checked_1d(X)
+            self._rust_engine.fit_partial(arr)
+            if _kernels._verify_active:
+                self._fit_partial_py(arr, y)
+            return self
+        return self._fit_partial_py(X, y)
+
+    def _fit_partial_py(self, X: NDArray[np.float64], y: int | None = None) -> IDKS:
         X = self._instance(X)
         x = X.reshape(-1)
-        if not self.initialized_:
-            self.window_[self.window_index_] = x
-            self.window_index_ += 1
-            self.window_count_ += 1
-            if self.window_count_ == self.window_size:
+        if not self._py_initialized:
+            self.window_[self._py_window_index] = x
+            self._py_window_index += 1
+            self._py_window_count += 1
+            if self._py_window_count == self.window_size:
                 self._initialize()
 
             return self
 
-        write_pos = self.window_index_
+        write_pos = self._py_window_index
         fmap_old = self.feature_maps_[write_pos].copy()
         x_fmap = self._single_feature_map(x)
         self.window_[write_pos] = x
@@ -211,7 +283,7 @@ class IDKS(BaseModel):
             block = slice(part * self.num_samples, (part + 1) * self.num_samples)
             self.sigma_phi_[block] += x_fmap[block] - fmap_old[block]
             self.feature_maps_[write_pos, block] = x_fmap[block]
-        self.window_index_ = (write_pos + 1) % self.window_size
+        self._py_window_index = (write_pos + 1) % self.window_size
 
         return self
 
@@ -229,8 +301,20 @@ class IDKS(BaseModel):
         Raises:
             ValueError: If `X` is not of shape (input_shape,) or (1, input_shape).
         """
+        if self._rust_engine is not None:
+            arr = self._checked_1d(X)
+            s_rs = float(self._rust_engine.score_partial(arr))
+            if _kernels._verify_active:
+                s_py = self._score_partial_py(arr)
+                assert np.isclose(s_rs, s_py, rtol=1e-7, atol=1e-8), (
+                    f"IDKS verify: {s_rs} vs {s_py}"
+                )
+            return s_rs
+        return self._score_partial_py(X)
+
+    def _score_partial_py(self, X: NDArray[np.float64]) -> float:
         X = self._instance(X)
-        if not self.initialized_:
+        if not self._py_initialized:
             return 0.0
 
         x = X.reshape(-1)
@@ -240,3 +324,65 @@ class IDKS(BaseModel):
         )
 
         return -normal_score
+
+    def fit_score_partial(self, X: NDArray[np.float64], y: int | None = None) -> float:
+        """Scores and fits one instance in prequential order."""
+        if self._rust_engine is not None and not _kernels._verify_active:
+            _kernels.sync_rust_rng(self, self._rust_engine)
+            return float(self._rust_engine.fit_score_partial(self._checked_1d(X)))
+        return super().fit_score_partial(X, y)
+
+    def fit(self, X: Any, y: Any = None) -> IDKS:
+        """Fits a batch of instances in order."""
+        if (
+            self._rust_engine is not None
+            and (
+                arr := _kernels.prepare_batch_2d(
+                    self._rust_engine, X, y, expected_cols=self._input_shape
+                )
+            )
+            is not None
+        ):
+            _kernels.sync_rust_rng(self, self._rust_engine)
+            self._rust_engine.fit_batch(np.asarray(arr, dtype=np.float64))
+            return self
+        super().fit(X, y)
+        return self
+
+    def score(self, X: Any) -> NDArray[np.float64]:
+        """Scores a batch of instances without mutating state."""
+        if (
+            self._rust_engine is not None
+            and (
+                arr := _kernels.prepare_batch_2d(
+                    self._rust_engine, X, expected_cols=self._input_shape
+                )
+            )
+            is not None
+        ):
+            if arr.dtype == np.float32:
+                return np.asarray(self._rust_engine.score_batch_f32(arr), dtype=np.float64)
+            return np.asarray(
+                self._rust_engine.score_batch(np.asarray(arr, dtype=np.float64)), dtype=np.float64
+            )
+        return super().score(X)
+
+    def fit_score(self, X: Any, y: Any = None) -> NDArray[np.float64]:
+        """Scores and fits a batch of instances in prequential order."""
+        if (
+            self._rust_engine is not None
+            and (
+                arr := _kernels.prepare_batch_2d(
+                    self._rust_engine, X, y, expected_cols=self._input_shape
+                )
+            )
+            is not None
+        ):
+            _kernels.sync_rust_rng(self, self._rust_engine)
+            if arr.dtype == np.float32:
+                return np.asarray(self._rust_engine.fit_score_batch_f32(arr), dtype=np.float64)
+            return np.asarray(
+                self._rust_engine.fit_score_batch(np.asarray(arr, dtype=np.float64)),
+                dtype=np.float64,
+            )
+        return super().fit_score(X, y)

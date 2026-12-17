@@ -20,8 +20,10 @@ use crate::models::exact_storm::ExactStormEngine;
 use crate::models::expose::ExposeEngine;
 use crate::models::feedback_hst::FeedbackHstEngine;
 use crate::models::fluxev::FluxEvEngine;
+use crate::models::gng_a::GngaEngine;
 use crate::models::half_space_trees::HalfSpaceTreesEngine;
 use crate::models::htm::HtmEngine;
+use crate::models::idks::IdksEngine;
 use crate::models::incremental_lof::IncrementalLofEngine;
 use crate::models::inqmad::InqmadEngine;
 use crate::models::kelos::KelosEngine;
@@ -30,6 +32,7 @@ use crate::models::knn_cad::KnnCadEngine;
 use crate::models::loda::LodaEngine;
 use crate::models::loop_detector::LoopEngine;
 use crate::models::mad::MadEngine;
+use crate::models::matrix_profile::MatrixProfileEngine;
 use crate::models::mcod::McodEngine;
 use crate::models::memstream::MemStreamEngine;
 use crate::models::midas::MidasEngine;
@@ -39,6 +42,7 @@ use crate::models::nets::NetsEngine;
 use crate::models::online_isolation_forest::OnlineIsolationForestEngine;
 use crate::models::online_kmeans::OnlineKMeansEngine;
 use crate::models::online_ocsvm::OnlineOcsvmEngine;
+use crate::models::pcb_isolation_forest::PcbIsolationForestEngine;
 use crate::models::pewma::PewmaEngine;
 use crate::models::rrcf::RrcfEngine;
 use crate::models::rs_forest::RsForestEngine;
@@ -67,14 +71,16 @@ use crate::models::{
     absad::PyAbsadEngine, anyout::PyAnyOutEngine, approx_storm::PyApproxStormEngine,
     cpod::PyCpodEngine, d3::PyD3Engine, damp::PyDampEngine, denstream::PyDenStreamEngine,
     dilof::PyDilofEngine, exact_storm::PyExactStormEngine, expose::PyExposeEngine,
-    fluxev::PyFluxEvEngine, feedback_hst::PyFeedbackHstEngine,
-    half_space_trees::PyHalfSpaceTreesEngine, htm::PyHtmEngine,
+    fluxev::PyFluxEvEngine, feedback_hst::PyFeedbackHstEngine, gng_a::PyGngaEngine,
+    half_space_trees::PyHalfSpaceTreesEngine, htm::PyHtmEngine, idks::PyIdksEngine,
     incremental_lof::PyIncrementalLofEngine, inqmad::PyInqmadEngine, kelos::PyKelosEngine, kitnet::PyKitNetEngine,
     knn_cad::PyKnnCadEngine, loda::PyLodaEngine, loop_detector::PyLoopEngine, mad::PyMadEngine,
+    matrix_profile::PyMatrixProfileEngine,
     mcod::PyMcodEngine, memstream::PyMemStreamEngine, midas::PyMidasEngine, milof::PyMilofEngine,
     mstream::PyMStreamEngine, nets::PyNetsEngine,
     online_isolation_forest::PyOnlineIsolationForestEngine, online_kmeans::PyOnlineKMeansEngine,
-    online_ocsvm::PyOnlineOcsvmEngine, pewma::PyPewmaEngine, rrcf::PyRrcfEngine,
+    online_ocsvm::PyOnlineOcsvmEngine, pcb_isolation_forest::PyPcbIsolationForestEngine,
+    pewma::PyPewmaEngine, rrcf::PyRrcfEngine,
     rs_forest::PyRsForestEngine, rs_hash::PyRsHashEngine, sad::PySadEngine, sand::PySandEngine,
     sdostream::PySdoStreamEngine, seasonal_esd::PySeasonalEsdEngine,
     smart_sifter::PySmartSifterEngine, stare::PyStareEngine,
@@ -216,6 +222,10 @@ pub enum DetectorSlot {
     Htm(HtmEngine),
     Inqmad(InqmadEngine),
     FeedbackHst(FeedbackHstEngine),
+    Gnga(GngaEngine),
+    Idks(IdksEngine),
+    MatrixProfile(MatrixProfileEngine),
+    PcbIsolationForest(PcbIsolationForestEngine),
 }
 
 macro_rules! dispatch_detector {
@@ -267,6 +277,10 @@ macro_rules! dispatch_detector {
             DetectorSlot::Htm($e) => $body,
             DetectorSlot::Inqmad($e) => $body,
             DetectorSlot::FeedbackHst($e) => $body,
+            DetectorSlot::Gnga($e) => $body,
+            DetectorSlot::Idks($e) => $body,
+            DetectorSlot::MatrixProfile($e) => $body,
+            DetectorSlot::PcbIsolationForest($e) => $body,
         }
     };
 }
@@ -449,6 +463,10 @@ fn take_detector(obj: &Bound<'_, PyAny>) -> PyResult<DetectorSlot> {
     try_take!(PyHtmEngine, Htm);
     try_take!(PyInqmadEngine, Inqmad);
     try_take!(PyFeedbackHstEngine, FeedbackHst);
+    try_take!(PyGngaEngine, Gnga);
+    try_take!(PyIdksEngine, Idks);
+    try_take!(PyMatrixProfileEngine, MatrixProfile);
+    try_take!(PyPcbIsolationForestEngine, PcbIsolationForest);
     Err(KernelError::InvalidArgument("Unsupported detector engine".into()).into())
 }
 
@@ -506,6 +524,10 @@ fn put_detector(obj: &Bound<'_, PyAny>, slot: DetectorSlot) -> PyResult<()> {
         DetectorSlot::Htm(e) => try_put!(PyHtmEngine, e),
         DetectorSlot::Inqmad(e) => try_put!(PyInqmadEngine, e),
         DetectorSlot::FeedbackHst(e) => try_put!(PyFeedbackHstEngine, e),
+        DetectorSlot::Gnga(e) => try_put!(PyGngaEngine, e),
+        DetectorSlot::Idks(e) => try_put!(PyIdksEngine, e),
+        DetectorSlot::MatrixProfile(e) => try_put!(PyMatrixProfileEngine, e),
+        DetectorSlot::PcbIsolationForest(e) => try_put!(PyPcbIsolationForestEngine, e),
     }
     Ok(())
 }

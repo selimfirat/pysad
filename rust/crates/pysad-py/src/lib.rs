@@ -55,6 +55,10 @@ fn pysad_kernels(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<pysad::models::htm::PyHtmEngine>()?;
     module.add_class::<pysad::models::inqmad::PyInqmadEngine>()?;
     module.add_class::<pysad::models::feedback_hst::PyFeedbackHstEngine>()?;
+    module.add_class::<pysad::models::gng_a::PyGngaEngine>()?;
+    module.add_class::<pysad::models::idks::PyIdksEngine>()?;
+    module.add_class::<pysad::models::matrix_profile::PyMatrixProfileEngine>()?;
+    module.add_class::<pysad::models::pcb_isolation_forest::PyPcbIsolationForestEngine>()?;
     module.add_class::<pysad::transforms::conformal::PyConformalEngine>()?;
     module.add_class::<pysad::transforms::drain::PyDrainEngine>()?;
     module.add_class::<pysad::transforms::one_shot_stl::PyOneShotStlEngine>()?;

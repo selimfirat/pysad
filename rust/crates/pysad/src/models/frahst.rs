@@ -35,6 +35,8 @@ impl Default for FrahstEngine {
     }
 }
 
+type FrahstStep = (Vec<f64>, Vec<f64>, usize, f64, f64, bool);
+
 impl FrahstEngine {
     pub fn new(alpha: f64, energy_low: f64, energy_high: f64, seed: u32) -> KernelResult<Self> {
         Self::new_with_rng(alpha, energy_low, energy_high, Mt19937::from_seed(seed))
@@ -150,7 +152,7 @@ impl FrahstEngine {
         Ok(())
     }
 
-    fn step(&self, x: &[f64]) -> KernelResult<(Vec<f64>, Vec<f64>, usize, f64, f64, bool)> {
+    fn step(&self, x: &[f64]) -> KernelResult<FrahstStep> {
         let d = self.dim;
         let r = self.rank;
         let mut h = vec![0.0f64; r];
@@ -361,7 +363,7 @@ impl StreamingDetector for FrahstEngine {
                 x.len()
             )));
         }
-        if self.count + 1 <= self.last_increase + 1 {
+        if self.count <= self.last_increase {
             return Ok(0.0);
         }
         let increase = self.step(x)?.5;

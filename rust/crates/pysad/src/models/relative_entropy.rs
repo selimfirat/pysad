@@ -91,7 +91,7 @@ fn norm_ppf(p: f64) -> f64 {
         -3.969_683_028_665_376e1,
         2.209_460_984_245_205e2,
         -2.759_285_104_469_687e2,
-        1.383_577_518_672_690e2,
+        1.383_577_518_672_69e2,
         -3.066_479_806_614_716e1,
         2.506_628_277_459_239e0,
     ];
@@ -328,7 +328,7 @@ impl RelativeEntropyEngine {
         match index {
             None => 1.0,
             Some(idx) => {
-                if self.counts[idx] + 1 <= self.c_th {
+                if self.counts[idx] < self.c_th {
                     1.0
                 } else {
                     0.0

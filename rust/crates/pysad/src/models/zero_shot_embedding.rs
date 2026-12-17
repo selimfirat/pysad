@@ -173,12 +173,17 @@ pub struct PyZeroShotEmbeddingEngine {
 #[pymethods]
 impl PyZeroShotEmbeddingEngine {
     #[new]
-    #[pyo3(signature = (anchors, temperature=1.0, normalize=true))]
+    #[pyo3(signature = (anchors=None, temperature=1.0, normalize=true))]
     fn new(
-        anchors: PyReadonlyArray2<'_, f64>,
+        anchors: Option<PyReadonlyArray2<'_, f64>>,
         temperature: f64,
         normalize: bool,
     ) -> PyResult<Self> {
+        let Some(anchors) = anchors else {
+            return Ok(Self {
+                inner: ZeroShotEmbeddingEngine::default(),
+            });
+        };
         let arr = anchors.as_array();
         let (num_anchors, embedding_dim) = arr.dim();
         let owned;

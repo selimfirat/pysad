@@ -573,9 +573,201 @@ pub fn solve_symmetric_lstsq(mat: &[f64], rhs: &[f64], n: usize) -> Vec<f64> {
     out
 }
 
+/// Dense Gaussian elimination with partial pivoting for small `n x n` linear systems `A x = b`.
+pub fn solve_linear_system(mat: &[f64], rhs: &[f64], n: usize) -> Option<Vec<f64>> {
+    debug_assert_eq!(mat.len(), n * n);
+    debug_assert_eq!(rhs.len(), n);
+    if n == 0 {
+        return Some(Vec::new());
+    }
+    let mut aug = vec![0.0f64; n * (n + 1)];
+    for i in 0..n {
+        aug[i * (n + 1)..i * (n + 1) + n].copy_from_slice(&mat[i * n..(i + 1) * n]);
+        aug[i * (n + 1) + n] = rhs[i];
+    }
+
+    let stride = n + 1;
+    for col in 0..n {
+        let mut pivot_row = col;
+        let mut best_abs = aug[col * stride + col].abs();
+        for r in (col + 1)..n {
+            let v = aug[r * stride + col].abs();
+            if v > best_abs {
+                best_abs = v;
+                pivot_row = r;
+            }
+        }
+        if best_abs <= 1e-15 || !best_abs.is_finite() {
+            return None;
+        }
+        if pivot_row != col {
+            for c in col..stride {
+                aug.swap(col * stride + c, pivot_row * stride + c);
+            }
+        }
+        let inv_piv = 1.0 / aug[col * stride + col];
+        for c in col..stride {
+            aug[col * stride + c] *= inv_piv;
+        }
+        for r in 0..n {
+            if r == col {
+                continue;
+            }
+            let factor = aug[r * stride + col];
+            if factor != 0.0 {
+                for c in col..stride {
+                    let v = aug[col * stride + c];
+                    aug[r * stride + c] -= factor * v;
+                }
+            }
+        }
+    }
+
+    Some((0..n).map(|i| aug[i * stride + n]).collect())
+}
+
+fn thin_svd_tall(a_row_major: &[f64], m: usize, n: usize) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
+    debug_assert!(m >= n && n > 0);
+    let mut w = vec![0.0f64; m * n];
+    for r in 0..m {
+        for c in 0..n {
+            w[c * m + r] = a_row_major[r * n + c];
+        }
+    }
+    let mut v = vec![0.0f64; n * n];
+    for i in 0..n {
+        v[i * n + i] = 1.0;
+    }
+
+    for _sweep in 0..64 {
+        let mut converged = true;
+        for p in 0..(n.saturating_sub(1)) {
+            for q in (p + 1)..n {
+                let wp = &w[p * m..(p + 1) * m];
+                let wq = &w[q * m..(q + 1) * m];
+                let mut alpha = 0.0f64;
+                let mut beta = 0.0f64;
+                let mut gamma = 0.0f64;
+                for (&a_i, &b_i) in wp.iter().zip(wq.iter()) {
+                    alpha += a_i * a_i;
+                    beta += b_i * b_i;
+                    gamma += a_i * b_i;
+                }
+                let tol = 1e-15 * (alpha * beta).sqrt();
+                if gamma.abs() <= tol {
+                    continue;
+                }
+                converged = false;
+                let zeta = (beta - alpha) / (2.0 * gamma);
+                let t = if zeta >= 0.0 {
+                    1.0 / (zeta + (1.0 + zeta * zeta).sqrt())
+                } else {
+                    -1.0 / (-zeta + (1.0 + zeta * zeta).sqrt())
+                };
+                let c = 1.0 / (1.0 + t * t).sqrt();
+                let s = t * c;
+
+                for i in 0..m {
+                    let wpi = w[p * m + i];
+                    let wqi = w[q * m + i];
+                    w[p * m + i] = c * wpi - s * wqi;
+                    w[q * m + i] = s * wpi + c * wqi;
+                }
+                for i in 0..n {
+                    let vpi = v[p * n + i];
+                    let vqi = v[q * n + i];
+                    v[p * n + i] = c * vpi - s * vqi;
+                    v[q * n + i] = s * vpi + c * vqi;
+                }
+            }
+        }
+        if converged {
+            break;
+        }
+    }
+
+    let mut norms: Vec<(usize, f64)> = (0..n)
+        .map(|col| {
+            let col_slice = &w[col * m..(col + 1) * m];
+            let sq = col_slice.iter().map(|&x| x * x).sum::<f64>();
+            (col, sq.sqrt())
+        })
+        .collect();
+    norms.sort_by(|a, b| b.1.total_cmp(&a.1));
+
+    let mut u_out = vec![0.0f64; m * n];
+    let mut s_out = vec![0.0f64; n];
+    let mut v_out = vec![0.0f64; n * n];
+    for (dst_col, &(src_col, sig)) in norms.iter().enumerate() {
+        s_out[dst_col] = sig;
+        if sig > 0.0 {
+            let inv = 1.0 / sig;
+            for r in 0..m {
+                u_out[dst_col * m + r] = w[src_col * m + r] * inv;
+            }
+        }
+        v_out[dst_col * n..(dst_col + 1) * n]
+            .copy_from_slice(&v[src_col * n..(src_col + 1) * n]);
+    }
+    (u_out, s_out, v_out)
+}
+
+/// Computes the thin SVD `(U_col_major, S, V_col_major)` of row-major `A` (`m x n`),
+/// with `r = min(m, n)` singular values sorted descending (`A = U diag(S) V^T`).
+pub fn thin_svd(a_row_major: &[f64], m: usize, n: usize) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
+    debug_assert_eq!(a_row_major.len(), m * n);
+    if m == 0 || n == 0 {
+        return (Vec::new(), Vec::new(), Vec::new());
+    }
+    if m >= n {
+        return thin_svd_tall(a_row_major, m, n);
+    }
+    let mut a_t = vec![0.0f64; n * m];
+    for r in 0..m {
+        for c in 0..n {
+            a_t[c * m + r] = a_row_major[r * n + c];
+        }
+    }
+    let (u_t, s, v_t) = thin_svd_tall(&a_t, n, m);
+    (v_t, s, u_t)
+}
+
+/// Minimum-norm least-squares solution to `A x = b` (`A` is `m x n` row-major),
+/// matching `numpy.linalg.lstsq(A, b, rcond=None)[0]`.
+pub fn solve_lstsq(a_row_major: &[f64], rhs: &[f64], m: usize, n: usize) -> Vec<f64> {
+    debug_assert_eq!(a_row_major.len(), m * n);
+    debug_assert_eq!(rhs.len(), m);
+    if m == 0 || n == 0 {
+        return vec![0.0; n];
+    }
+    let (u_col, s, v_col) = thin_svd(a_row_major, m, n);
+    let s_max = s.first().copied().unwrap_or(0.0);
+    if s_max == 0.0 {
+        return vec![0.0; n];
+    }
+    let cutoff = (m.max(n) as f64) * f64::EPSILON * s_max;
+    let mut out = vec![0.0f64; n];
+    for (k, &sig) in s.iter().enumerate() {
+        if sig <= cutoff {
+            continue;
+        }
+        let u_k = &u_col[k * m..(k + 1) * m];
+        let v_k = &v_col[k * n..(k + 1) * n];
+        let mut u_dot_b = 0.0f64;
+        for (&u_i, &b_i) in u_k.iter().zip(rhs.iter()) {
+            u_dot_b += u_i * b_i;
+        }
+        let scale = u_dot_b / sig;
+        for (dst, &v_i) in out.iter_mut().zip(v_k.iter()) {
+            *dst += scale * v_i;
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
-    use super::solve_symmetric_lstsq;
+    use super::{solve_linear_system, solve_lstsq, solve_symmetric_lstsq, thin_svd};
 
     #[test]
     fn symmetric_lstsq_full_rank_singular_and_zero() {
@@ -592,5 +784,35 @@ mod tests {
         // All-zero matrix -> [0, 0, 0]
         let x3 = solve_symmetric_lstsq(&[0.0; 9], &[1.0, 2.0, 3.0], 3);
         assert_eq!(x3, vec![0.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn linear_system_svd_and_lstsq_roundtrip() {
+        let sol = solve_linear_system(&[3.0, 1.0, 1.0, 2.0], &[9.0, 8.0], 2).unwrap();
+        assert!((sol[0] - 2.0).abs() < 1e-12);
+        assert!((sol[1] - 3.0).abs() < 1e-12);
+
+        // Tall overdetermined line fit: y = 1 + 2x on x = [0, 1, 2]
+        let a = [1.0, 0.0, 1.0, 1.0, 1.0, 2.0];
+        let b = [1.0, 3.0, 5.0];
+        let beta = solve_lstsq(&a, &b, 3, 2);
+        assert!((beta[0] - 1.0).abs() < 1e-12);
+        assert!((beta[1] - 2.0).abs() < 1e-12);
+
+        // Wide rank-deficient matrix (2x3) reconstruction check
+        let wide = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0];
+        let (u, s, v) = thin_svd(&wide, 2, 3);
+        for r in 0..2 {
+            for c in 0..3 {
+                let mut recon = 0.0;
+                for k in 0..2 {
+                    recon += u[k * 2 + r] * s[k] * v[k * 3 + c];
+                }
+                assert!((recon - wide[r * 3 + c]).abs() < 1e-12);
+            }
+        }
+
+        // Zero matrix lstsq
+        assert_eq!(solve_lstsq(&[0.0; 6], &[1.0, 2.0], 2, 3), vec![0.0, 0.0, 0.0]);
     }
 }

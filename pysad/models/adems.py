@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+from typing import Any
+
 import numpy as np
 from numpy.typing import NDArray
 from scipy.linalg import norm
 
+from pysad import _kernels
 from pysad.core.base_model import BaseModel
 
 __bibtex__ = r"""
@@ -62,25 +65,101 @@ class ADeMS(BaseModel):
         self.num_components = num_components
         self.sketch_size = sketch_size
         self.threshold = threshold
-        self.to_init = True
+        self._py_to_init = True
+        self._py_sketch_size = 0
+        self._py_num_components = 0
+        self._py_sketch: NDArray[np.float64] = np.zeros((0, 0))
+        self._py_components: NDArray[np.float64] = np.zeros((0, 0))
+        self._rust_engine = (
+            _kernels.AdemsEngine(
+                num_components=None if num_components is None else int(num_components),
+                sketch_size=None if sketch_size is None else int(sketch_size),
+                threshold=None if threshold is None else float(threshold),
+            )
+            if _kernels.should_use_rust(None, _kernels.AdemsEngine)
+            else None
+        )
         if initial_X is not None:
-            initial_X = np.asarray(initial_X, dtype=np.float64)
-            self._init_model(initial_X.shape[1])
-            if initial_X.shape[0] and np.any(initial_X):
-                self._update(self._normalize_batch(initial_X.T))
+            initial_arr = np.asarray(initial_X, dtype=np.float64)
+            if self._rust_engine is not None:
+                self._rust_engine.fit_initial_batch(np.ascontiguousarray(initial_arr))
+            if self._rust_engine is None or _kernels._verify_active:
+                self._init_model(initial_arr.shape[1])
+                if initial_arr.shape[0] and np.any(initial_arr):
+                    self._update(self._normalize_batch(initial_arr.T))
+
+    @property
+    def to_init(self) -> bool:
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return bool(self._rust_engine.to_init)
+        return self._py_to_init
+
+    @to_init.setter
+    def to_init(self, value: bool) -> None:
+        self._py_to_init = bool(value)
+
+    @property
+    def sketch_size_(self) -> int:
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return int(self._rust_engine.sketch_size_resolved)
+        return self._py_sketch_size
+
+    @sketch_size_.setter
+    def sketch_size_(self, value: int) -> None:
+        self._py_sketch_size = int(value)
+
+    @property
+    def num_components_(self) -> int:
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return int(self._rust_engine.num_components_resolved)
+        return self._py_num_components
+
+    @num_components_.setter
+    def num_components_(self, value: int) -> None:
+        self._py_num_components = int(value)
+
+    @property
+    def sketch_(self) -> NDArray[np.float64]:
+        if self._rust_engine is not None and not _kernels._verify_active:
+            d = int(self._rust_engine.dim)
+            cols = int(self._rust_engine.sketch_cols)
+            arr: NDArray[np.float64] = np.asarray(
+                self._rust_engine.sketch(), dtype=np.float64
+            ).reshape(d, cols)
+            return arr
+        return self._py_sketch
+
+    @sketch_.setter
+    def sketch_(self, value: NDArray[np.float64]) -> None:
+        self._py_sketch = value
+
+    @property
+    def components_(self) -> NDArray[np.float64]:
+        if self._rust_engine is not None and not _kernels._verify_active:
+            d = int(self._rust_engine.dim)
+            cols = int(self._rust_engine.comp_cols)
+            arr: NDArray[np.float64] = np.asarray(
+                self._rust_engine.components(), dtype=np.float64
+            ).reshape(d, cols)
+            return arr
+        return self._py_components
+
+    @components_.setter
+    def components_(self, value: NDArray[np.float64]) -> None:
+        self._py_components = value
 
     def _init_model(self, num_features: int) -> None:
         sketch_size = self.sketch_size or int(np.ceil(np.sqrt(num_features)))
-        self.sketch_size_ = min(sketch_size, num_features)
-        if self.num_components is not None and self.num_components > self.sketch_size_:
+        self._py_sketch_size = min(sketch_size, num_features)
+        if self.num_components is not None and self.num_components > self._py_sketch_size:
             raise ValueError(
-                f"num_components must be at most the sketch size {self.sketch_size_}, got {self.num_components}."
+                f"num_components must be at most the sketch size {self._py_sketch_size}, got {self.num_components}."
             )
-        default_components = min(max(1, num_features // 5), self.sketch_size_)
-        self.num_components_ = self.num_components or default_components
-        self.sketch_: NDArray[np.float64] = np.zeros((num_features, 0))
-        self.components_: NDArray[np.float64] = np.zeros((num_features, 0))
-        self.to_init = False
+        default_components = min(max(1, num_features // 5), self._py_sketch_size)
+        self._py_num_components = self.num_components or default_components
+        self._py_sketch = np.zeros((num_features, 0))
+        self._py_components = np.zeros((num_features, 0))
+        self._py_to_init = False
 
     @staticmethod
     def _normalize(x: NDArray[np.float64]) -> NDArray[np.float64] | None:
@@ -114,25 +193,26 @@ class ADeMS(BaseModel):
 
     def _update(self, Y: NDArray[np.float64]) -> None:
         # DetUpdate (Algorithm 3) with the new instances in the columns of Y, shape (num_features, n).
-        D = np.hstack([self.sketch_, Y])  # (num_features, num_columns + n)
+        D = np.hstack([self._py_sketch, Y])  # (num_features, num_columns + n)
         U, s, _ = np.linalg.svd(D, full_matrices=False)
-        ell = self.sketch_size_
+        ell = self._py_sketch_size
         # Factoring out s avoids overflow/underflow from squaring singular values.
         retained = s[:ell]
         ratio = np.zeros_like(retained)
         if s.size >= ell:
             np.divide(s[ell - 1], retained, out=ratio, where=retained != 0)
         shrunk = retained * np.sqrt(np.maximum((1.0 - ratio) * (1.0 + ratio), 0.0))
-        self.sketch_ = U[:, :ell] * shrunk
+        self._py_sketch = U[:, :ell] * shrunk
         # The singular vectors with nonzero singular values, as np.linalg.matrix_rank decides.
         k = min(
-            self.num_components_, int((s > s[0] * (max(D.shape) * np.finfo(s.dtype).eps)).sum())
+            self._py_num_components,
+            int((s > s[0] * (max(D.shape) * np.finfo(s.dtype).eps)).sum()),
         )
         # A copy, since pickle stores a view as a contiguous array, which changes the rounding of _residual.
-        self.components_ = U[:, :k].copy()
+        self._py_components = U[:, :k].copy()
 
     def _residual(self, y: NDArray[np.float64]) -> float:
-        U = self.components_
+        U = self._py_components
         return float(norm(y - U @ (U.T @ y)))
 
     def fit_partial(self, X: NDArray[np.float64], y: int | None = None) -> ADeMS:
@@ -145,7 +225,15 @@ class ADeMS(BaseModel):
         Returns:
             object: self.
         """
-        if self.to_init:
+        if self._rust_engine is not None:
+            arr = _kernels.as_1d_f64(X)
+            self._rust_engine.fit_partial(arr)
+            if not _kernels._verify_active:
+                return self
+        return self._fit_partial_py(X)
+
+    def _fit_partial_py(self, X: NDArray[np.float64]) -> ADeMS:
+        if self._py_to_init:
             self._init_model(X.shape[0])
         x = self._instance(X)
         x_norm = self._normalize(x)
@@ -166,7 +254,20 @@ class ADeMS(BaseModel):
         Returns:
             float: The score of the instance, between 0 and 1. Higher scores represent more anomalous instances.
         """
-        if self.to_init:
+        if self._rust_engine is not None:
+            arr = _kernels.as_1d_f64(X)
+            s_rs = float(self._rust_engine.score_partial(arr))
+            if not _kernels._verify_active:
+                return s_rs
+            s_py = self._score_partial_py(arr)
+            assert np.isclose(s_rs, s_py, rtol=1e-7, atol=1e-8), (
+                f"ADeMS verify mismatch: {s_rs} vs {s_py}"
+            )
+            return s_rs
+        return self._score_partial_py(X)
+
+    def _score_partial_py(self, X: NDArray[np.float64]) -> float:
+        if self._py_to_init:
             # Before any fit, the basis is empty, so the residual is the norm of the normalized instance.
             x = self._instance(X)
             x_norm = self._normalize(x)
@@ -174,3 +275,53 @@ class ADeMS(BaseModel):
         x = self._instance(X)
         x_norm = self._normalize(x)
         return 0.0 if x_norm is None else self._residual(x_norm)
+
+    def fit_score_partial(self, X: NDArray[np.float64], y: int | None = None) -> float:
+        """Scores and fits one instance in prequential order."""
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return float(self._rust_engine.fit_score_partial(_kernels.as_1d_f64(X)))
+        score = self.score_partial(X)
+        self.fit_partial(X, y)
+        return score
+
+    def fit(self, X: Any, y: Any = None) -> ADeMS:
+        """Fits a batch of instances in order."""
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y, require_finite=True))
+            is not None
+        ):
+            self._rust_engine.fit_batch(np.asarray(arr, dtype=np.float64))
+            return self
+        super().fit(X, y)
+        return self
+
+    def score(self, X: Any) -> NDArray[np.float64]:
+        """Scores a batch of instances without mutating state."""
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, require_finite=True))
+            is not None
+        ):
+            if arr.dtype == np.float32:
+                return np.asarray(self._rust_engine.score_batch_f32(arr), dtype=np.float64)
+            return np.asarray(
+                self._rust_engine.score_batch(np.asarray(arr, dtype=np.float64)),
+                dtype=np.float64,
+            )
+        return super().score(X)
+
+    def fit_score(self, X: Any, y: Any = None) -> NDArray[np.float64]:
+        """Scores and fits a batch of instances in prequential order."""
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y, require_finite=True))
+            is not None
+        ):
+            if arr.dtype == np.float32:
+                return np.asarray(self._rust_engine.fit_score_batch_f32(arr), dtype=np.float64)
+            return np.asarray(
+                self._rust_engine.fit_score_batch(np.asarray(arr, dtype=np.float64)),
+                dtype=np.float64,
+            )
+        return super().fit_score(X, y)

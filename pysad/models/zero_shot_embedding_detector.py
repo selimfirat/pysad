@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+from typing import Any
+
 import numpy as np
 from numpy.typing import NDArray
 from scipy.special import softmax
 
+from pysad import _kernels
 from pysad.core.base_model import BaseModel
 
 
@@ -68,6 +71,29 @@ class ZeroShotEmbeddingDetector(BaseModel):
         self.normalize = normalize
         self._anchors_normalized: NDArray[np.float64] | None = None
         self._embedding_dim: int | None = None
+        anchors_arr = semantic_anchors if isinstance(semantic_anchors, np.ndarray) else None
+        use_rust = (
+            anchors_arr is not None
+            and anchors_arr.ndim == 2
+            and anchors_arr.shape[0] >= 1
+            and anchors_arr.shape[1] >= 1
+            and anchors_arr.dtype.kind in "fiu"
+            and bool(np.isfinite(anchors_arr).all())
+            and isinstance(temperature, (int, float, np.number))
+            and not isinstance(temperature, bool)
+            and np.isfinite(float(temperature))
+            and float(temperature) != 0.0
+            and _kernels.should_use_rust(None, _kernels.ZeroShotEmbeddingEngine)
+        )
+        self._rust_engine = (
+            _kernels.ZeroShotEmbeddingEngine(
+                anchors=np.ascontiguousarray(anchors_arr, dtype=np.float64),
+                temperature=float(temperature),
+                normalize=bool(normalize),
+            )
+            if use_rust
+            else None
+        )
 
     def _init_model(self, embedding_dim: int) -> None:
         if self.semantic_anchors.shape[1] != embedding_dim:
@@ -103,6 +129,11 @@ class ZeroShotEmbeddingDetector(BaseModel):
         Returns:
             ZeroShotEmbeddingDetector: The model itself.
         """
+        if self._rust_engine is not None:
+            arr = _kernels.as_1d_f64(X)
+            self._rust_engine.fit_partial(arr)
+            if not _kernels._verify_active:
+                return self
         if self._anchors_normalized is None:
             self._init_model(X.shape[0])
         return self
@@ -119,6 +150,19 @@ class ZeroShotEmbeddingDetector(BaseModel):
         Returns:
             float: Anomaly score (negative max softmax probability).
         """
+        if self._rust_engine is not None:
+            arr = _kernels.as_1d_f64(X)
+            s_rs = float(self._rust_engine.score_partial(arr))
+            if not _kernels._verify_active:
+                return s_rs
+            s_py = self._score_partial_py(arr)
+            assert np.isclose(s_rs, s_py, rtol=1e-7, atol=1e-8), (
+                f"ZeroShotEmbeddingDetector verify mismatch: {s_rs} vs {s_py}"
+            )
+            return s_rs
+        return self._score_partial_py(X)
+
+    def _score_partial_py(self, X: NDArray[np.float64]) -> float:
         if self._anchors_normalized is None:
             self._init_model(X.shape[0])
 
@@ -141,6 +185,47 @@ class ZeroShotEmbeddingDetector(BaseModel):
         Returns:
             float: Anomaly score.
         """
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return float(self._rust_engine.fit_score_partial(_kernels.as_1d_f64(X)))
         if self._anchors_normalized is None:
             self._init_model(X.shape[0])
         return self.score_partial(X)
+
+    def fit(self, X: Any, y: Any = None) -> ZeroShotEmbeddingDetector:
+        """Fits a batch of embeddings in order."""
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y)) is not None
+        ):
+            self._rust_engine.fit_batch(np.asarray(arr, dtype=np.float64))
+            return self
+        super().fit(X, y)
+        return self
+
+    def score(self, X: Any) -> NDArray[np.float64]:
+        """Scores a batch of embeddings without mutating state."""
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X)) is not None
+        ):
+            if arr.dtype == np.float32:
+                return np.asarray(self._rust_engine.score_batch_f32(arr), dtype=np.float64)
+            return np.asarray(
+                self._rust_engine.score_batch(np.asarray(arr, dtype=np.float64)),
+                dtype=np.float64,
+            )
+        return super().score(X)
+
+    def fit_score(self, X: Any, y: Any = None) -> NDArray[np.float64]:
+        """Scores and fits a batch of embeddings in prequential order."""
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y)) is not None
+        ):
+            if arr.dtype == np.float32:
+                return np.asarray(self._rust_engine.fit_score_batch_f32(arr), dtype=np.float64)
+            return np.asarray(
+                self._rust_engine.fit_score_batch(np.asarray(arr, dtype=np.float64)),
+                dtype=np.float64,
+            )
+        return super().fit_score(X, y)

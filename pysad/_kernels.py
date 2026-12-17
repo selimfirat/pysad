@@ -146,6 +146,13 @@ _DETECTOR_ENGINE_NAMES: tuple[str, ...] = (
     "ChangeFinderEngine",
     "StreamingAutoregressiveEngine",
     "SpectralResidualEngine",
+    "LocalPolynomialEngine",
+    "AdemsEngine",
+    "FrahstEngine",
+    "RelativeEntropyEngine",
+    "HoltWintersEngine",
+    "CostSensitiveStreamEngine",
+    "ZeroShotEmbeddingEngine",
 )
 LodaEngine = _load_kernel(_mod, "LodaEngine")
 HalfSpaceTreesEngine = _load_kernel(_mod, "HalfSpaceTreesEngine")
@@ -202,6 +209,13 @@ SedanSpotEngine = _load_kernel(_mod, "SedanSpotEngine")
 ChangeFinderEngine = _load_kernel(_mod, "ChangeFinderEngine")
 StreamingAutoregressiveEngine = _load_kernel(_mod, "StreamingAutoregressiveEngine")
 SpectralResidualEngine = _load_kernel(_mod, "SpectralResidualEngine")
+LocalPolynomialEngine = _load_kernel(_mod, "LocalPolynomialEngine")
+AdemsEngine = _load_kernel(_mod, "AdemsEngine")
+FrahstEngine = _load_kernel(_mod, "FrahstEngine")
+RelativeEntropyEngine = _load_kernel(_mod, "RelativeEntropyEngine")
+HoltWintersEngine = _load_kernel(_mod, "HoltWintersEngine")
+CostSensitiveStreamEngine = _load_kernel(_mod, "CostSensitiveStreamEngine")
+ZeroShotEmbeddingEngine = _load_kernel(_mod, "ZeroShotEmbeddingEngine")
 DETECTOR_ENGINES: tuple[Any, ...] = tuple(
     cls for name in _DETECTOR_ENGINE_NAMES if (cls := globals().get(name)) is not None
 )

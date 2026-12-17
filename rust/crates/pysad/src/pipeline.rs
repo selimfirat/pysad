@@ -9,9 +9,11 @@ use crate::core::error::{KernelError, KernelResult};
 #[cfg(feature = "python")]
 use crate::statistics::page_hinkley::PyPageHinkleyEngine;
 use crate::models::absad::AbsadEngine;
+use crate::models::adems::AdemsEngine;
 use crate::models::anyout::AnyOutEngine;
 use crate::models::approx_storm::ApproxStormEngine;
 use crate::models::change_finder::ChangeFinderEngine;
+use crate::models::cost_sensitive_stream::CostSensitiveStreamEngine;
 use crate::models::cpod::CpodEngine;
 use crate::models::d3::D3Engine;
 use crate::models::damp::DampEngine;
@@ -21,8 +23,10 @@ use crate::models::exact_storm::ExactStormEngine;
 use crate::models::expose::ExposeEngine;
 use crate::models::feedback_hst::FeedbackHstEngine;
 use crate::models::fluxev::FluxEvEngine;
+use crate::models::frahst::FrahstEngine;
 use crate::models::gng_a::GngaEngine;
 use crate::models::half_space_trees::HalfSpaceTreesEngine;
+use crate::models::holt_winters::HoltWintersEngine;
 use crate::models::htm::HtmEngine;
 use crate::models::idks::IdksEngine;
 use crate::models::incremental_lof::IncrementalLofEngine;
@@ -30,6 +34,7 @@ use crate::models::inqmad::InqmadEngine;
 use crate::models::kelos::KelosEngine;
 use crate::models::kitnet::KitNetEngine;
 use crate::models::knn_cad::KnnCadEngine;
+use crate::models::local_polynomial::LocalPolynomialEngine;
 use crate::models::loda::LodaEngine;
 use crate::models::loop_detector::LoopEngine;
 use crate::models::mad::MadEngine;
@@ -46,6 +51,7 @@ use crate::models::online_kmeans::OnlineKMeansEngine;
 use crate::models::online_ocsvm::OnlineOcsvmEngine;
 use crate::models::pcb_isolation_forest::PcbIsolationForestEngine;
 use crate::models::pewma::PewmaEngine;
+use crate::models::relative_entropy::RelativeEntropyEngine;
 use crate::models::rrcf::RrcfEngine;
 use crate::models::rs_forest::RsForestEngine;
 use crate::models::rs_hash::RsHashEngine;
@@ -63,6 +69,7 @@ use crate::models::streaming_rhf::StreamingRhfEngine;
 use crate::models::teda::TedaEngine;
 use crate::models::thresh_leap::ThreshLeapEngine;
 use crate::models::xstream::XStreamEngine;
+use crate::models::zero_shot_embedding::ZeroShotEmbeddingEngine;
 use crate::models::StreamingDetector;
 use crate::transforms::conformal::ConformalEngine;
 use crate::transforms::one_shot_stl::OneShotStlEngine;
@@ -73,25 +80,29 @@ use crate::transforms::standard_scaler::StandardScalerEngine;
 
 #[cfg(feature = "python")]
 use crate::models::{
-    absad::PyAbsadEngine, anyout::PyAnyOutEngine, approx_storm::PyApproxStormEngine,
-    change_finder::PyChangeFinderEngine, cpod::PyCpodEngine, d3::PyD3Engine, damp::PyDampEngine,
-    denstream::PyDenStreamEngine, dilof::PyDilofEngine, exact_storm::PyExactStormEngine,
-    expose::PyExposeEngine, feedback_hst::PyFeedbackHstEngine, fluxev::PyFluxEvEngine,
-    gng_a::PyGngaEngine, half_space_trees::PyHalfSpaceTreesEngine, htm::PyHtmEngine,
+    absad::PyAbsadEngine, adems::PyAdemsEngine, anyout::PyAnyOutEngine,
+    approx_storm::PyApproxStormEngine, change_finder::PyChangeFinderEngine,
+    cost_sensitive_stream::PyCostSensitiveStreamEngine, cpod::PyCpodEngine, d3::PyD3Engine,
+    damp::PyDampEngine, denstream::PyDenStreamEngine, dilof::PyDilofEngine,
+    exact_storm::PyExactStormEngine, expose::PyExposeEngine, feedback_hst::PyFeedbackHstEngine,
+    fluxev::PyFluxEvEngine, frahst::PyFrahstEngine, gng_a::PyGngaEngine,
+    half_space_trees::PyHalfSpaceTreesEngine, holt_winters::PyHoltWintersEngine, htm::PyHtmEngine,
     idks::PyIdksEngine, incremental_lof::PyIncrementalLofEngine, inqmad::PyInqmadEngine,
-    kelos::PyKelosEngine, kitnet::PyKitNetEngine, knn_cad::PyKnnCadEngine, loda::PyLodaEngine,
-    loop_detector::PyLoopEngine, mad::PyMadEngine, matrix_profile::PyMatrixProfileEngine,
-    mcod::PyMcodEngine, memstream::PyMemStreamEngine, midas::PyMidasEngine, milof::PyMilofEngine,
+    kelos::PyKelosEngine, kitnet::PyKitNetEngine, knn_cad::PyKnnCadEngine,
+    local_polynomial::PyLocalPolynomialEngine, loda::PyLodaEngine, loop_detector::PyLoopEngine,
+    mad::PyMadEngine, matrix_profile::PyMatrixProfileEngine, mcod::PyMcodEngine,
+    memstream::PyMemStreamEngine, midas::PyMidasEngine, milof::PyMilofEngine,
     mstream::PyMStreamEngine, nets::PyNetsEngine, oesnn_uad::PyOesnnUadEngine,
     online_isolation_forest::PyOnlineIsolationForestEngine, online_kmeans::PyOnlineKMeansEngine,
     online_ocsvm::PyOnlineOcsvmEngine, pcb_isolation_forest::PyPcbIsolationForestEngine,
-    pewma::PyPewmaEngine, rrcf::PyRrcfEngine, rs_forest::PyRsForestEngine, rs_hash::PyRsHashEngine,
-    sad::PySadEngine, sand::PySandEngine, sdostream::PySdoStreamEngine,
-    seasonal_esd::PySeasonalEsdEngine, sedanspot::PySedanSpotEngine,
+    pewma::PyPewmaEngine, relative_entropy::PyRelativeEntropyEngine, rrcf::PyRrcfEngine,
+    rs_forest::PyRsForestEngine, rs_hash::PyRsHashEngine, sad::PySadEngine, sand::PySandEngine,
+    sdostream::PySdoStreamEngine, seasonal_esd::PySeasonalEsdEngine, sedanspot::PySedanSpotEngine,
     smart_sifter::PySmartSifterEngine, spectral_residual::PySpectralResidualEngine,
     stare::PyStareEngine, stream_km_plusplus::PyStreamKmPlusPlusEngine,
     streaming_autoregressive::PyStreamingAutoregressiveEngine, streaming_rhf::PyStreamingRhfEngine,
     teda::PyTedaEngine, thresh_leap::PyThreshLeapEngine, xstream::PyXStreamEngine,
+    zero_shot_embedding::PyZeroShotEmbeddingEngine,
 };
 #[cfg(feature = "python")]
 use crate::transforms::{
@@ -237,6 +248,13 @@ pub enum DetectorSlot {
     ChangeFinder(ChangeFinderEngine),
     StreamingAutoregressive(StreamingAutoregressiveEngine),
     SpectralResidual(SpectralResidualEngine),
+    LocalPolynomial(LocalPolynomialEngine),
+    Adems(AdemsEngine),
+    Frahst(FrahstEngine),
+    RelativeEntropy(RelativeEntropyEngine),
+    HoltWinters(HoltWintersEngine),
+    CostSensitiveStream(CostSensitiveStreamEngine),
+    ZeroShotEmbedding(ZeroShotEmbeddingEngine),
 }
 
 macro_rules! dispatch_detector {
@@ -297,6 +315,13 @@ macro_rules! dispatch_detector {
             DetectorSlot::ChangeFinder($e) => $body,
             DetectorSlot::StreamingAutoregressive($e) => $body,
             DetectorSlot::SpectralResidual($e) => $body,
+            DetectorSlot::LocalPolynomial($e) => $body,
+            DetectorSlot::Adems($e) => $body,
+            DetectorSlot::Frahst($e) => $body,
+            DetectorSlot::RelativeEntropy($e) => $body,
+            DetectorSlot::HoltWinters($e) => $body,
+            DetectorSlot::CostSensitiveStream($e) => $body,
+            DetectorSlot::ZeroShotEmbedding($e) => $body,
         }
     };
 }
@@ -488,6 +513,13 @@ fn take_detector(obj: &Bound<'_, PyAny>) -> PyResult<DetectorSlot> {
     try_take!(PyChangeFinderEngine, ChangeFinder);
     try_take!(PyStreamingAutoregressiveEngine, StreamingAutoregressive);
     try_take!(PySpectralResidualEngine, SpectralResidual);
+    try_take!(PyLocalPolynomialEngine, LocalPolynomial);
+    try_take!(PyAdemsEngine, Adems);
+    try_take!(PyFrahstEngine, Frahst);
+    try_take!(PyRelativeEntropyEngine, RelativeEntropy);
+    try_take!(PyHoltWintersEngine, HoltWinters);
+    try_take!(PyCostSensitiveStreamEngine, CostSensitiveStream);
+    try_take!(PyZeroShotEmbeddingEngine, ZeroShotEmbedding);
     Err(KernelError::InvalidArgument("Unsupported detector engine".into()).into())
 }
 
@@ -554,6 +586,13 @@ fn put_detector(obj: &Bound<'_, PyAny>, slot: DetectorSlot) -> PyResult<()> {
         DetectorSlot::ChangeFinder(e) => try_put!(PyChangeFinderEngine, e),
         DetectorSlot::StreamingAutoregressive(e) => try_put!(PyStreamingAutoregressiveEngine, e),
         DetectorSlot::SpectralResidual(e) => try_put!(PySpectralResidualEngine, e),
+        DetectorSlot::LocalPolynomial(e) => try_put!(PyLocalPolynomialEngine, e),
+        DetectorSlot::Adems(e) => try_put!(PyAdemsEngine, e),
+        DetectorSlot::Frahst(e) => try_put!(PyFrahstEngine, e),
+        DetectorSlot::RelativeEntropy(e) => try_put!(PyRelativeEntropyEngine, e),
+        DetectorSlot::HoltWinters(e) => try_put!(PyHoltWintersEngine, e),
+        DetectorSlot::CostSensitiveStream(e) => try_put!(PyCostSensitiveStreamEngine, e),
+        DetectorSlot::ZeroShotEmbedding(e) => try_put!(PyZeroShotEmbeddingEngine, e),
     }
     Ok(())
 }

@@ -9,12 +9,12 @@ use pysad::models::{
     absad::AbsadEngine, anyout::AnyOutEngine, approx_storm::ApproxStormEngine, cpod::CpodEngine,
     d3::D3Engine, damp::DampEngine, denstream::DenStreamEngine, dilof::DilofEngine,
     exact_storm::ExactStormEngine, expose::ExposeEngine, feedback_hst::FeedbackHstEngine,
-    fluxev::FluxEvEngine, half_space_trees::HalfSpaceTreesEngine, htm::HtmEngine,
-    incremental_lof::IncrementalLofEngine, inqmad::InqmadEngine, kelos::KelosEngine, kitnet::KitNetEngine, knn_cad::KnnCadEngine, loda::LodaEngine,
-    loop_detector::LoopEngine, mad::MadEngine, mcod::McodEngine, midas::MidasEngine,
+    fluxev::FluxEvEngine, gng_a::GngaEngine, half_space_trees::HalfSpaceTreesEngine, htm::HtmEngine,
+    idks::IdksEngine, incremental_lof::IncrementalLofEngine, inqmad::InqmadEngine, kelos::KelosEngine, kitnet::KitNetEngine, knn_cad::KnnCadEngine, loda::LodaEngine,
+    loop_detector::LoopEngine, mad::MadEngine, matrix_profile::MatrixProfileEngine, mcod::McodEngine, midas::MidasEngine,
     milof::MilofEngine, mstream::MStreamEngine, nets::NetsEngine,
     online_isolation_forest::OnlineIsolationForestEngine, online_kmeans::OnlineKMeansEngine,
-    online_ocsvm::OnlineOcsvmEngine, pewma::PewmaEngine, rrcf::RrcfEngine,
+    online_ocsvm::OnlineOcsvmEngine, pcb_isolation_forest::PcbIsolationForestEngine, pewma::PewmaEngine, rrcf::RrcfEngine,
     rs_forest::RsForestEngine, rs_hash::RsHashEngine, sad::SadEngine, sand::SandEngine,
     sdostream::SdoStreamEngine,
     seasonal_esd::{EsdDirection, SeasonalEsdEngine},
@@ -1777,6 +1777,55 @@ pub extern "C" fn pysad_detector_new_feedback_hst(
     )
 }
 
+#[no_mangle]
+pub extern "C" fn pysad_detector_new_gnga(
+    k: usize,
+    max_age: i64,
+    max_neurons: usize,
+    seed: u32,
+) -> *mut PySadDetector {
+    box_detector(GngaEngine::new(k, max_age, max_neurons, seed), DetectorSlot::Gnga)
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_detector_new_idks(
+    input_shape: usize,
+    window_size: usize,
+    num_partitions: usize,
+    num_samples: usize,
+    seed: u32,
+) -> *mut PySadDetector {
+    box_detector(
+        IdksEngine::new(input_shape, window_size, num_partitions, num_samples, seed),
+        DetectorSlot::Idks,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_detector_new_matrix_profile(
+    window_length: usize,
+    history_size: usize,
+) -> *mut PySadDetector {
+    box_detector(
+        MatrixProfileEngine::new(window_length, history_size),
+        DetectorSlot::MatrixProfile,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_detector_new_pcb_isolation_forest(
+    num_trees: usize,
+    window_size: usize,
+    stat_size: usize,
+    alpha: f64,
+    seed: u32,
+) -> *mut PySadDetector {
+    box_detector(
+        PcbIsolationForestEngine::new(num_trees, window_size, stat_size, alpha, seed),
+        DetectorSlot::PcbIsolationForest,
+    )
+}
+
 // =========================================================================
 // Unified Fused Pipeline Builder & Execution C ABI
 // =========================================================================
@@ -2510,6 +2559,14 @@ mod tests {
             0.2,
             42,
         ));
+        verify_detector_lifecycle(pysad_detector_new_gnga(5, 10, 20, 42));
+        verify_detector_lifecycle(pysad_detector_new_idks(3, 12, 8, 4, 42));
+        let mp = pysad_detector_new_matrix_profile(4, 24);
+        assert!(!mp.is_null());
+        assert_eq!(pysad_detector_fit_score_partial(mp, [1.0].as_ptr(), 1, &mut s), 0);
+        assert!(s.is_finite());
+        pysad_detector_free(mp);
+        verify_detector_lifecycle(pysad_detector_new_pcb_isolation_forest(8, 12, 4, 0.05, 42));
 
         pysad_clear_error();
         assert!(pysad_detector_new_online_kmeans(10, 5, 42).is_null());

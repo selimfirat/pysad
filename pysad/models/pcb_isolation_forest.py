@@ -1,13 +1,13 @@
 from __future__ import annotations
 
 import math
-from typing import Any
+from typing import Any, ClassVar
 
 import numpy as np
 from numpy.typing import NDArray
-from sklearn.ensemble import IsolationForest
 from sklearn.utils import check_random_state
 
+from pysad import _kernels
 from pysad.core.base_model import BaseModel
 from pysad.explainability.treeshap import treeshap_ensemble
 
@@ -29,13 +29,11 @@ class PCBIsolationForest(BaseModel):
     For one or two points, ``c(1) = 0`` and ``c(2) = 1``.
 
     Base learner:
-        Section 4.3 permits different base learners. This model uses classic
-        axis-parallel isolation trees through scikit-learn's BSD-licensed
-        ``IsolationForest``. Each tree uses the full window without bootstrap
-        sampling and stops at depth ``ceil(log2(window_size))``. This model
-        exposes neither the EIF splits nor the IBFS feature scores from the
-        paper's two experimental variants. Scikit-learn converts training
-        values to float32. Scoring uses the same conversion.
+        Section 4.3 permits different base learners. This model builds classic
+        axis-parallel isolation trees directly on the full window without
+        bootstrap sampling and stops at depth ``ceil(log2(window_size))``. This
+        model exposes neither the EIF splits nor the IBFS feature scores from
+        the paper's two experimental variants.
 
     Paper and reference choices:
         Algorithm 1 uses threshold 0.5 for counter updates. This model follows
@@ -87,6 +85,8 @@ class PCBIsolationForest(BaseModel):
         True
     """
 
+    _rust_validates_1d_f64: ClassVar[bool] = True
+
     def __init__(
         self,
         num_trees: int = 100,
@@ -107,8 +107,8 @@ class PCBIsolationForest(BaseModel):
         self.alpha = alpha
         self.random_state = random_state
         self.rng_ = check_random_state(random_state)
-        self.performance_counters_ = np.zeros(num_trees, dtype=np.int64)
-        self.window_: NDArray[Any] | None = None
+        self._py_performance_counters = np.zeros(num_trees, dtype=np.int64)
+        self._py_window: NDArray[Any] | None = None
         self._count = 0
         self._threshold = math.sqrt(-math.log(alpha) / stat_size)
         self._depth_limit = math.ceil(math.log2(window_size))
@@ -128,6 +128,45 @@ class PCBIsolationForest(BaseModel):
         self._correction[3:] = (
             2 * (np.log(counts[3:] - 1) + np.euler_gamma) - 2 * (counts[3:] - 1) / counts[3:]
         )
+        self._rust_engine = (
+            _kernels.PcbIsolationForestEngine(
+                num_trees=int(num_trees),
+                window_size=int(window_size),
+                stat_size=int(stat_size),
+                alpha=float(alpha),
+                seed=0,
+            )
+            if _kernels.should_use_rust(None, _kernels.PcbIsolationForestEngine)
+            else None
+        )
+        self._rng_synced = False
+        if self._rust_engine is not None and random_state is not None:
+            self._rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(random_state))
+            self._rng_synced = True
+
+    @property
+    def performance_counters_(self) -> NDArray[np.int64]:
+        if self._rust_engine is not None and not _kernels._verify_active:
+            arr: NDArray[np.int64] = np.asarray(
+                self._rust_engine.performance_counters(), dtype=np.int64
+            )
+            return arr
+        return self._py_performance_counters
+
+    @performance_counters_.setter
+    def performance_counters_(self, value: NDArray[np.int64]) -> None:
+        self._py_performance_counters = value
+
+    @property
+    def window_(self) -> NDArray[Any] | None:
+        if self._rust_engine is not None and not _kernels._verify_active:
+            res: NDArray[Any] | None = self._rust_engine.window()
+            return res
+        return self._py_window
+
+    @window_.setter
+    def window_(self, value: NDArray[Any] | None) -> None:
+        self._py_window = value
 
     def __getstate__(self) -> dict[str, Any]:
         state = self.__dict__.copy()
@@ -139,36 +178,90 @@ class PCBIsolationForest(BaseModel):
         self.__dict__.update(state)
         self.rng_ = check_random_state(self.rng_)
 
+    def _build_node(
+        self,
+        tree_idx: int,
+        node_idx: int,
+        depth: int,
+        rows: NDArray[np.intp],
+        window: NDArray[np.float64],
+        num_features: int,
+    ) -> int:
+        n = rows.size
+        self._n_samples_[tree_idx, node_idx] = n
+        self._paths_[tree_idx, node_idx] = depth + self._correction[n]
+        if depth >= self._depth_limit or n <= 1:
+            self._features_[tree_idx, node_idx] = 0
+            self._left_[tree_idx, node_idx] = -1
+            self._right_[tree_idx, node_idx] = -1
+            self._splits_[tree_idx, node_idx] = 0.0
+            return node_idx + 1
+
+        cand = list(range(num_features))
+        rem = num_features
+        chosen_f = -1
+        lo = 0.0
+        hi = 0.0
+        while rem > 0:
+            pick = int(self.rng_.randint(0, rem))
+            f = cand[pick]
+            cand[pick] = cand[rem - 1]
+            rem -= 1
+            col = window[rows, f]
+            c_lo = float(col.min())
+            c_hi = float(col.max())
+            if c_lo < c_hi:
+                chosen_f = f
+                lo = c_lo
+                hi = c_hi
+                break
+
+        if chosen_f < 0:
+            self._features_[tree_idx, node_idx] = 0
+            self._left_[tree_idx, node_idx] = -1
+            self._right_[tree_idx, node_idx] = -1
+            self._splits_[tree_idx, node_idx] = 0.0
+            return node_idx + 1
+
+        thr = lo + (hi - lo) * float(self.rng_.uniform())
+        left_mask = window[rows, chosen_f] <= thr
+        left_rows = rows[left_mask]
+        right_rows = rows[~left_mask]
+        if left_rows.size == 0 or right_rows.size == 0:
+            self._features_[tree_idx, node_idx] = 0
+            self._left_[tree_idx, node_idx] = -1
+            self._right_[tree_idx, node_idx] = -1
+            self._splits_[tree_idx, node_idx] = 0.0
+            return node_idx + 1
+
+        left_id = node_idx + 1
+        right_id = self._build_node(tree_idx, left_id, depth + 1, left_rows, window, num_features)
+        end_id = self._build_node(tree_idx, right_id, depth + 1, right_rows, window, num_features)
+        self._features_[tree_idx, node_idx] = chosen_f
+        self._splits_[tree_idx, node_idx] = thr
+        self._left_[tree_idx, node_idx] = left_id
+        self._right_[tree_idx, node_idx] = right_id
+        return end_id
+
     def _build(self, indices: NDArray[Any]) -> None:
         if not len(indices):
             return
-        forest = IsolationForest(
-            n_estimators=len(indices),
-            max_samples=self.window_size,
-            random_state=self.rng_,
-        ).fit(self.window_)
-        for i, estimator in zip(indices, forest.estimators_, strict=True):
-            tree = estimator.tree_
-            size = tree.node_count
-            self._features_[i, :size] = np.maximum(tree.feature, 0)
-            self._left_[i, :size] = tree.children_left
-            self._right_[i, :size] = tree.children_right
-            self._splits_[i, :size] = tree.threshold
-            self._paths_[i, :size] = (
-                tree.compute_node_depths() - 1 + self._correction[tree.n_node_samples]
-            )
-            self._n_samples_[i, :size] = tree.n_node_samples
-            self._sizes_[i] = size
+        if self._py_window is None:
+            raise RuntimeError("Window is not initialized.")
+        rows = np.arange(self.window_size, dtype=np.intp)
+        num_features = self._py_window.shape[1]
+        for i in indices:
+            self._sizes_[i] = self._build_node(int(i), 0, 0, rows, self._py_window, num_features)
 
     def _drift(self) -> bool:
-        if self.window_ is None:
+        if self._py_window is None:
             raise RuntimeError("Window is not initialized.")
-        recent = np.sort(self.window_[-self.stat_size :], axis=0)
-        for j in range(self.window_.shape[1]):
+        recent = np.sort(self._py_window[-self.stat_size :], axis=0)
+        for j in range(self._py_window.shape[1]):
             rows = self.rng_.choice(
                 self.window_size - self.stat_size, size=self.stat_size, replace=False
             )
-            older = np.sort(self.window_[rows, j])
+            older = np.sort(self._py_window[rows, j])
             points = np.concatenate((older, recent[:, j]))
             gaps = older.searchsorted(points, side="right") - recent[:, j].searchsorted(
                 points, side="right"
@@ -178,7 +271,7 @@ class PCBIsolationForest(BaseModel):
         return False
 
     def _scores(self, X: NDArray[Any]) -> NDArray[Any]:
-        x = np.asarray(X, dtype=np.float32)
+        x = np.asarray(X, dtype=np.float64)
         nodes: NDArray[Any] = np.zeros(self.num_trees, dtype=np.intp)
         # Track one node per tree. Leaves keep their index.
         for _ in range(self._depth_limit):
@@ -204,22 +297,32 @@ class PCBIsolationForest(BaseModel):
         Returns:
             PCBIsolationForest: self.
         """
-        if self.window_ is None:
-            self.window_ = np.empty((self.window_size, len(X)))
+        if self._rust_engine is not None:
+            _kernels.sync_rust_rng(self, self._rust_engine)
+            arr = _kernels.as_1d_f64(X)
+            self._rust_engine.fit_partial(arr)
+            if _kernels._verify_active:
+                self._fit_partial_py(arr, y)
+            return self
+        return self._fit_partial_py(X, y)
+
+    def _fit_partial_py(self, X: NDArray[Any], y: int | None = None) -> PCBIsolationForest:
+        if self._py_window is None:
+            self._py_window = np.empty((self.window_size, len(X)))
         if self._count < self.window_size:
-            self.window_[self._count] = X
+            self._py_window[self._count] = X
             self._count += 1
             if self._count == self.window_size:
                 self._build(self._indices)
             return self
         scores = self._scores(X)
         agree = scores > 0.5 if scores.mean() > 0.5 else scores < 0.5
-        self.performance_counters_ += np.where(agree, 1, -1)
-        self.window_[:-1] = self.window_[1:]
-        self.window_[-1] = X
+        self._py_performance_counters += np.where(agree, 1, -1)
+        self._py_window[:-1] = self._py_window[1:]
+        self._py_window[-1] = X
         if self._drift():
-            self._build(np.flatnonzero(self.performance_counters_ < 0))
-            self.performance_counters_.fill(0)
+            self._build(np.flatnonzero(self._py_performance_counters < 0))
+            self._py_performance_counters.fill(0)
         return self
 
     def score_partial(self, X: NDArray[Any]) -> float:
@@ -232,15 +335,74 @@ class PCBIsolationForest(BaseModel):
             float: Mean tree score in [0, 1], or 0.0 before initialization. Higher scores
                 represent more anomalous instances.
         """
+        if self._rust_engine is not None:
+            arr = _kernels.as_1d_f64(X)
+            s_rs = float(self._rust_engine.score_partial(arr))
+            if _kernels._verify_active:
+                s_py = self._score_partial_py(arr)
+                assert np.isclose(s_rs, s_py, rtol=1e-7, atol=1e-8), (
+                    f"PCBIsolationForest verify: {s_rs} vs {s_py}"
+                )
+            return s_rs
+        return self._score_partial_py(X)
+
+    def _score_partial_py(self, X: NDArray[Any]) -> float:
         if self._count < self.window_size:
             return 0.0
         return float(self._scores(X).mean())
+
+    def fit_score_partial(self, X: NDArray[Any], y: int | None = None) -> float:
+        """Score and learn one instance in prequential order."""
+        if self._rust_engine is not None and not _kernels._verify_active:
+            _kernels.sync_rust_rng(self, self._rust_engine)
+            return float(self._rust_engine.fit_score_partial(_kernels.as_1d_f64(X)))
+        return super().fit_score_partial(X, y)
+
+    def fit(self, X: Any, y: Any = None) -> PCBIsolationForest:
+        """Fits a batch of instances in order."""
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y)) is not None
+        ):
+            _kernels.sync_rust_rng(self, self._rust_engine)
+            self._rust_engine.fit_batch(np.asarray(arr, dtype=np.float64))
+            return self
+        super().fit(X, y)
+        return self
+
+    def score(self, X: Any) -> NDArray[np.float64]:
+        """Scores a batch of instances without mutating state."""
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X)) is not None
+        ):
+            if arr.dtype == np.float32:
+                return np.asarray(self._rust_engine.score_batch_f32(arr), dtype=np.float64)
+            return np.asarray(
+                self._rust_engine.score_batch(np.asarray(arr, dtype=np.float64)), dtype=np.float64
+            )
+        return super().score(X)
+
+    def fit_score(self, X: Any, y: Any = None) -> NDArray[np.float64]:
+        """Scores and fits a batch of instances in prequential order."""
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y)) is not None
+        ):
+            _kernels.sync_rust_rng(self, self._rust_engine)
+            if arr.dtype == np.float32:
+                return np.asarray(self._rust_engine.fit_score_batch_f32(arr), dtype=np.float64)
+            return np.asarray(
+                self._rust_engine.fit_score_batch(np.asarray(arr, dtype=np.float64)),
+                dtype=np.float64,
+            )
+        return super().fit_score(X, y)
 
     def score_explain_partial(self, X: NDArray[Any]) -> tuple[float, NDArray[np.float64]]:
         """Return the anomaly score and per-feature TreeSHAP attributions for ``X``.
 
         Attributions explain the negated normalized isolation path length across the forest so
-        positive values indicate features that increase anomalousness. Scikit-learn trees route
+        positive values indicate features that increase anomalousness. Axis-parallel trees route
         ``x[f] <= threshold`` left whereas TreeSHAP uses ``<``, so exact threshold ties follow
         ``<`` routing. Returns ``(0.0, zeros)`` before the first window fills.
 
@@ -256,11 +418,25 @@ class PCBIsolationForest(BaseModel):
         x = np.asarray(X, dtype=np.float64).ravel()
         if bool(np.isnan(x).any()):
             raise ValueError(f"{type(self).__name__} does not accept NaN values.")
-        if self._count < self.window_size:
-            return 0.0, np.zeros(x.shape[0], dtype=np.float64)
+        if self._rust_engine is not None and not _kernels._verify_active:
+            if int(self._rust_engine.count) < self.window_size:
+                return 0.0, np.zeros(x.shape[0], dtype=np.float64)
+            score = self.score_partial(x)
+            feat_arr, left_arr, right_arr, splits_arr, paths_arr, n_samp_arr, sizes_arr = (
+                self._rust_engine.get_trees()
+            )
+        else:
+            if self._count < self.window_size:
+                return 0.0, np.zeros(x.shape[0], dtype=np.float64)
+            score = self.score_partial(x)
+            feat_arr = self._features_
+            left_arr = self._left_
+            right_arr = self._right_
+            splits_arr = self._splits_
+            paths_arr = self._paths_
+            n_samp_arr = self._n_samples_
+            sizes_arr = self._sizes_
 
-        score = self.score_partial(x)
-        x_eval = np.asarray(x, dtype=np.float32).astype(np.float64)
         denom = float(self._correction[self.window_size])
         trees_features: list[NDArray[np.intp]] = []
         trees_thresholds: list[NDArray[np.float64]] = []
@@ -270,11 +446,11 @@ class PCBIsolationForest(BaseModel):
         trees_fracs: list[NDArray[np.float64]] = []
 
         for i in range(self.num_trees):
-            sz = int(self._sizes_[i])
-            left = self._left_[i, :sz]
-            right = self._right_[i, :sz]
+            sz = int(sizes_arr[i])
+            left = np.asarray(left_arr[i, :sz], dtype=np.intp)
+            right = np.asarray(right_arr[i, :sz], dtype=np.intp)
             is_leaf = left < 0
-            n_samp = self._n_samples_[i, :sz]
+            n_samp = np.asarray(n_samp_arr[i, :sz], dtype=np.intp)
             left_fracs = np.full(sz, 0.5, dtype=np.float64)
             internal = ~is_leaf
             if bool(internal.any()):
@@ -283,15 +459,17 @@ class PCBIsolationForest(BaseModel):
                 tot = n_samp[lc] + n_samp[rc]
                 left_fracs[internal] = np.where(tot > 0, n_samp[lc] / np.maximum(tot, 1), 0.5)
 
-            trees_features.append(np.where(is_leaf, -1, self._features_[i, :sz]))
-            trees_thresholds.append(self._splits_[i, :sz].astype(np.float64))
-            trees_left.append(left.astype(np.intp))
-            trees_right.append(right.astype(np.intp))
-            trees_values.append(np.where(is_leaf, -self._paths_[i, :sz] / denom, 0.0))
+            trees_features.append(
+                np.where(is_leaf, -1, np.asarray(feat_arr[i, :sz], dtype=np.intp))
+            )
+            trees_thresholds.append(np.asarray(splits_arr[i, :sz], dtype=np.float64))
+            trees_left.append(left)
+            trees_right.append(right)
+            trees_values.append(np.where(is_leaf, -np.asarray(paths_arr[i, :sz]) / denom, 0.0))
             trees_fracs.append(left_fracs)
 
         shap_values = treeshap_ensemble(
-            x_eval,
+            x,
             trees_features,
             trees_thresholds,
             trees_left,

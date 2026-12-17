@@ -20,7 +20,9 @@ from pysad.models import (
     D3,
     DAMP,
     DILOF,
+    GNGA,
     HTM,
+    IDKS,
     KELOS,
     KNNCAD,
     LODA,
@@ -44,6 +46,7 @@ from pysad.models import (
     Inqmad,
     KitNet,
     LocalOutlierProbability,
+    MatrixProfile,
     MedianAbsoluteDeviation,
     MemStream,
     MiLOF,
@@ -52,6 +55,7 @@ from pysad.models import (
     OnlineIsolationForest,
     OnlineKMeans,
     OnlineOneClassSVM,
+    PCBIsolationForest,
     RobustRandomCutForest,
     RSForest,
     RSHash,
@@ -2079,3 +2083,148 @@ def test_inqmad_auto_backend_threshold() -> None:
         assert Inqmad(input_shape=3, dim_x=512)._rust_engine is None
     with use_backend("rust"):
         assert Inqmad(input_shape=3, dim_x=512)._rust_engine is not None
+
+
+_WAVE_C_SKIP = pytest.mark.skipif(
+    _kernels.GngaEngine is None,
+    reason="Wave C native engines require compiled pysad_kernels",
+)
+
+
+@_WAVE_C_SKIP
+@pytest.mark.parametrize(
+    ("name", "factory", "stream_kind"),
+    [
+        ("GNGA", lambda: GNGA(k=5, max_age=8, max_neurons=16, random_state=42), "multivariate"),
+        (
+            "IDKS",
+            lambda: IDKS(
+                input_shape=3,
+                window_size=20,
+                num_partitions=12,
+                num_samples=4,
+                random_state=42,
+            ),
+            "multivariate",
+        ),
+        ("MatrixProfile", lambda: MatrixProfile(window_length=4, history_size=24), "univariate"),
+        (
+            "PCBIsolationForest",
+            lambda: PCBIsolationForest(num_trees=12, window_size=20, stat_size=5, random_state=42),
+            "multivariate",
+        ),
+    ],
+)
+def test_wave_c_rust_python_parity(name: str, factory, stream_kind: str) -> None:
+    if stream_kind == "univariate":
+        raw = np.sin(np.arange(55) * 0.4) + 0.05 * np.random.RandomState(11).normal(size=55)
+        raw[35] = 6.0
+        X = raw.reshape(-1, 1).astype(np.float64)
+    else:
+        rng = np.random.RandomState(23)
+        X = rng.normal(0.0, 0.5, size=(55, 3)).astype(np.float64)
+        X[35:] += 4.0  # induce concept drift for GNGA & PCBIsolationForest
+    X_f32 = X.astype(np.float32)
+
+    with use_backend("python"):
+        m_py = factory()
+        s_py = np.array([m_py.fit_score_partial(x) for x in X], dtype=np.float64)
+        pre_py = factory().score_partial(X[0])
+
+    with use_backend("rust"):
+        pre_rs = factory().score_partial(X[0])
+        m_rs = factory()
+        s_rs = np.array([m_rs.fit_score_partial(x) for x in X], dtype=np.float64)
+        s_batch = factory().fit_score(X)
+        s_f32 = factory().fit_score(X_f32)
+        m_split = factory()
+        s_split = []
+        for x in X[:28]:
+            s_split.append(m_split.score_partial(x))
+            m_split.fit_partial(x)
+
+        assert abs(pre_py - pre_rs) <= 1e-12, f"{name} initial score_partial mismatch"
+        assert np.allclose(s_py, s_rs, rtol=1e-7, atol=1e-8), f"{name} partial mismatch"
+        assert np.allclose(s_py, s_batch, rtol=1e-7, atol=1e-8), f"{name} batch mismatch"
+        assert s_f32.shape == (len(X),) and np.all(np.isfinite(s_f32))
+        assert np.allclose(s_py[:28], np.array(s_split), rtol=1e-7, atol=1e-8)
+
+        restored = pickle.loads(pickle.dumps(m_split))
+        for x in X[28:40]:
+            assert abs(m_split.score_partial(x) - restored.score_partial(x)) <= 1e-11
+            assert abs(m_split.fit_score_partial(x) - restored.fit_score_partial(x)) <= 1e-11
+
+        pipe_rs = StreamPipeline(
+            preprocessors=(),
+            model=factory(),
+            postprocessors=(ZScorePostprocessor(window_size=10),),
+        )
+        assert pipe_rs._fused_engines() is not None
+        s_pipe_rs = pipe_rs.fit_score(X)
+
+    with use_backend("python"):
+        pipe_py = StreamPipeline(
+            preprocessors=(),
+            model=factory(),
+            postprocessors=(ZScorePostprocessor(window_size=10),),
+        )
+        s_pipe_py = pipe_py.fit_score(X)
+    assert np.allclose(s_pipe_py, s_pipe_rs, rtol=1e-7, atol=1e-8)
+
+    with use_backend("verify"):
+        s_ver = factory().fit_score(X)
+        assert np.allclose(s_py, s_ver, rtol=1e-7, atol=1e-8)
+
+
+@_WAVE_C_SKIP
+def test_wave_c_gnga_predict_and_pcb_explain_parity() -> None:
+    X = np.random.RandomState(7).normal(0.0, 0.4, size=(40, 3)).astype(np.float64)
+    X[25:] += 5.0
+
+    with use_backend("python"):
+        g_py = GNGA(k=4, max_age=8, max_neurons=16, random_state=5)
+        preds_py = g_py.fit_predict(X)
+        pcb_py = PCBIsolationForest(num_trees=8, window_size=20, stat_size=5, random_state=5)
+        pcb_py.fit(X[:24])
+        sc_py, sh_py = pcb_py.score_explain_partial(X[25])
+
+    with use_backend("rust"):
+        g_rs = GNGA(k=4, max_age=8, max_neurons=16, random_state=5)
+        preds_rs = g_rs.fit_predict(X)
+        pcb_rs = PCBIsolationForest(num_trees=8, window_size=20, stat_size=5, random_state=5)
+        pcb_rs.fit(X[:24])
+        sc_rs, sh_rs = pcb_rs.score_explain_partial(X[25])
+
+    np.testing.assert_array_equal(preds_py, preds_rs)
+    assert sc_rs == pytest.approx(sc_py, rel=1e-10, abs=1e-12)
+    np.testing.assert_allclose(sh_rs, sh_py, rtol=1e-10, atol=1e-12)
+
+
+@_WAVE_C_SKIP
+def test_wave_c_snapshot_roundtrip_and_corruption() -> None:
+    engines = [
+        (_kernels.GngaEngine, lambda: _kernels.GngaEngine(5, 10, 20, 42)),
+        (_kernels.IdksEngine, lambda: _kernels.IdksEngine(3, 12, 8, 4, 42)),
+        (_kernels.MatrixProfileEngine, lambda: _kernels.MatrixProfileEngine(4, 24)),
+        (
+            _kernels.PcbIsolationForestEngine,
+            lambda: _kernels.PcbIsolationForestEngine(8, 12, 4, 0.05, 42),
+        ),
+    ]
+    X = np.random.RandomState(5).normal(0.5, 0.3, size=(16, 3)).astype(np.float64)
+    for cls, factory in engines:
+        eng = factory()
+        if cls is _kernels.MatrixProfileEngine:
+            pts = X[:, :1].copy()
+            eng.fit_score_batch(pts)
+            probe = pts[-1]
+        else:
+            eng.fit_score_batch(X)
+            probe = X[-1]
+        snap = eng.to_bytes()
+        restored = cls.from_bytes(snap)
+        assert restored.score_partial(probe) == pytest.approx(eng.score_partial(probe), abs=1e-12)
+        bad = bytearray(snap)
+        bad[-1] ^= 0xFF
+        with pytest.raises(ValueError):
+            cls.from_bytes(bytes(bad))

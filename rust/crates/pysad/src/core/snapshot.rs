@@ -67,6 +67,10 @@ pub enum ModelTag {
     Htm = 57,
     Inqmad = 58,
     FeedbackHst = 59,
+    Gnga = 60,
+    Idks = 61,
+    MatrixProfile = 62,
+    PcbIsolationForest = 63,
     FusedPipeline = 100,
 }
 

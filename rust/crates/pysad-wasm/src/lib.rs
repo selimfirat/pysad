@@ -9,12 +9,12 @@ use pysad::models::{
     absad::AbsadEngine, anyout::AnyOutEngine, approx_storm::ApproxStormEngine, cpod::CpodEngine,
     d3::D3Engine, damp::DampEngine, denstream::DenStreamEngine, dilof::DilofEngine,
     exact_storm::ExactStormEngine, expose::ExposeEngine, feedback_hst::FeedbackHstEngine,
-    fluxev::FluxEvEngine, half_space_trees::HalfSpaceTreesEngine, htm::HtmEngine,
-    incremental_lof::IncrementalLofEngine, inqmad::InqmadEngine, kelos::KelosEngine, kitnet::KitNetEngine, knn_cad::KnnCadEngine, loda::LodaEngine,
-    loop_detector::LoopEngine, mad::MadEngine, mcod::McodEngine, midas::MidasEngine,
+    fluxev::FluxEvEngine, gng_a::GngaEngine, half_space_trees::HalfSpaceTreesEngine, htm::HtmEngine,
+    idks::IdksEngine, incremental_lof::IncrementalLofEngine, inqmad::InqmadEngine, kelos::KelosEngine, kitnet::KitNetEngine, knn_cad::KnnCadEngine, loda::LodaEngine,
+    loop_detector::LoopEngine, mad::MadEngine, matrix_profile::MatrixProfileEngine, mcod::McodEngine, midas::MidasEngine,
     milof::MilofEngine, mstream::MStreamEngine, nets::NetsEngine,
     online_isolation_forest::OnlineIsolationForestEngine, online_kmeans::OnlineKMeansEngine,
-    online_ocsvm::OnlineOcsvmEngine, pewma::PewmaEngine, rrcf::RrcfEngine,
+    online_ocsvm::OnlineOcsvmEngine, pcb_isolation_forest::PcbIsolationForestEngine, pewma::PewmaEngine, rrcf::RrcfEngine,
     rs_forest::RsForestEngine, rs_hash::RsHashEngine, sad::SadEngine, sand::SandEngine,
     sdostream::SdoStreamEngine,
     seasonal_esd::{EsdDirection, SeasonalEsdEngine},
@@ -1088,6 +1088,69 @@ impl FeedbackHst {
     }
 }
 
+wasm_detector!(Gnga, GngaEngine);
+#[wasm_bindgen]
+impl Gnga {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        k: usize,
+        max_age: i64,
+        max_neurons: usize,
+        seed: u32,
+    ) -> Result<Gnga, JsError> {
+        Ok(Self {
+            inner: GngaEngine::new(k, max_age, max_neurons, seed).map_err(to_js_err)?,
+        })
+    }
+}
+
+wasm_detector!(Idks, IdksEngine);
+#[wasm_bindgen]
+impl Idks {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        input_shape: usize,
+        window_size: usize,
+        num_partitions: usize,
+        num_samples: usize,
+        seed: u32,
+    ) -> Result<Idks, JsError> {
+        Ok(Self {
+            inner: IdksEngine::new(input_shape, window_size, num_partitions, num_samples, seed)
+                .map_err(to_js_err)?,
+        })
+    }
+}
+
+wasm_detector!(MatrixProfile, MatrixProfileEngine);
+#[wasm_bindgen]
+impl MatrixProfile {
+    #[wasm_bindgen(constructor)]
+    pub fn new(window_length: usize, history_size: usize) -> Result<MatrixProfile, JsError> {
+        Ok(Self {
+            inner: MatrixProfileEngine::new(window_length, history_size).map_err(to_js_err)?,
+        })
+    }
+}
+
+wasm_detector!(PcbIsolationForest, PcbIsolationForestEngine);
+#[wasm_bindgen]
+impl PcbIsolationForest {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        num_trees: usize,
+        window_size: usize,
+        stat_size: usize,
+        alpha: f64,
+        seed: u32,
+    ) -> Result<PcbIsolationForest, JsError> {
+        Ok(Self {
+            inner: PcbIsolationForestEngine::new(num_trees, window_size, stat_size, alpha, seed)
+                .map_err(to_js_err)?,
+        })
+    }
+}
+
 // =========================================================================
 // 4 Concept Drift Detectors
 // =========================================================================
@@ -1996,6 +2059,30 @@ mod tests {
             2,
             FeedbackHstEngine::to_bytes,
             FeedbackHstEngine::from_bytes,
+        );
+        check_engine(
+            GngaEngine::new(5, 10, 20, 42).unwrap(),
+            2,
+            GngaEngine::to_bytes,
+            GngaEngine::from_bytes,
+        );
+        check_engine(
+            IdksEngine::new(2, 12, 8, 4, 42).unwrap(),
+            2,
+            IdksEngine::to_bytes,
+            IdksEngine::from_bytes,
+        );
+        check_engine(
+            MatrixProfileEngine::new(4, 24).unwrap(),
+            1,
+            MatrixProfileEngine::to_bytes,
+            MatrixProfileEngine::from_bytes,
+        );
+        check_engine(
+            PcbIsolationForestEngine::new(8, 12, 4, 0.05, 42).unwrap(),
+            2,
+            PcbIsolationForestEngine::to_bytes,
+            PcbIsolationForestEngine::from_bytes,
         );
     }
 }

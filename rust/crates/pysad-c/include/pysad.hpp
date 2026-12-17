@@ -249,6 +249,22 @@ public:
         return Detector(detail::check_ptr(::pysad_detector_new_feedback_hst(feature_mins.data(), feature_maxes.data(), feature_mins.size(), window_size, num_trees, max_depth, feedback_budget, tau, random_work_space, check_kl_divergence, kl_alpha, replace_frac, seed), "Failed to create FeedbackHST"));
     }
 
+    static Detector gnga(size_t k = 10, int64_t max_age = 10, size_t max_neurons = 100, uint32_t seed = 0) {
+        return Detector(detail::check_ptr(::pysad_detector_new_gnga(k, max_age, max_neurons, seed), "Failed to create GNGA"));
+    }
+
+    static Detector idks(size_t input_shape, size_t window_size = 100, size_t num_partitions = 50, size_t num_samples = 4, uint32_t seed = 0) {
+        return Detector(detail::check_ptr(::pysad_detector_new_idks(input_shape, window_size, num_partitions, num_samples, seed), "Failed to create IDKS"));
+    }
+
+    static Detector matrix_profile(size_t window_length, size_t history_size = 1000) {
+        return Detector(detail::check_ptr(::pysad_detector_new_matrix_profile(window_length, history_size), "Failed to create MatrixProfile"));
+    }
+
+    static Detector pcb_isolation_forest(size_t num_trees = 100, size_t window_size = 200, size_t stat_size = 30, double alpha = 0.01, uint32_t seed = 0) {
+        return Detector(detail::check_ptr(::pysad_detector_new_pcb_isolation_forest(num_trees, window_size, stat_size, alpha, seed), "Failed to create PCBIsolationForest"));
+    }
+
     void fit_partial(std::span<const double> x) {
         detail::check_rc(::pysad_detector_fit_partial(handle_.get(), x.data(), x.size()), "fit_partial failed");
     }
@@ -568,6 +584,30 @@ class FeedbackHST : public Detector {
 public:
     FeedbackHST(std::span<const double> feature_mins, std::span<const double> feature_maxes, size_t window_size = 250, size_t num_trees = 25, size_t max_depth = 15, size_t feedback_budget = 30, double tau = 0.05, bool random_work_space = true, bool check_kl_divergence = true, double kl_alpha = 0.05, double replace_frac = 0.2, uint32_t seed = 0)
         : Detector(Detector::feedback_hst(feature_mins, feature_maxes, window_size, num_trees, max_depth, feedback_budget, tau, random_work_space, check_kl_divergence, kl_alpha, replace_frac, seed)) {}
+};
+
+class GNGA : public Detector {
+public:
+    explicit GNGA(size_t k = 10, int64_t max_age = 10, size_t max_neurons = 100, uint32_t seed = 0)
+        : Detector(Detector::gnga(k, max_age, max_neurons, seed)) {}
+};
+
+class IDKS : public Detector {
+public:
+    explicit IDKS(size_t input_shape, size_t window_size = 100, size_t num_partitions = 50, size_t num_samples = 4, uint32_t seed = 0)
+        : Detector(Detector::idks(input_shape, window_size, num_partitions, num_samples, seed)) {}
+};
+
+class MatrixProfile : public Detector {
+public:
+    explicit MatrixProfile(size_t window_length, size_t history_size = 1000)
+        : Detector(Detector::matrix_profile(window_length, history_size)) {}
+};
+
+class PCBIsolationForest : public Detector {
+public:
+    explicit PCBIsolationForest(size_t num_trees = 100, size_t window_size = 200, size_t stat_size = 30, double alpha = 0.01, uint32_t seed = 0)
+        : Detector(Detector::pcb_isolation_forest(num_trees, window_size, stat_size, alpha, seed)) {}
 };
 
 // Drift Meters, Postprocessors, and Metrics RAII wrappers

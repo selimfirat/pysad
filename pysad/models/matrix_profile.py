@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import math
+from typing import Any
 
 import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
 from numpy.typing import NDArray
 
+from pysad import _kernels
 from pysad.core.base_model import BaseModel
 from pysad.utils.validation import _int_at_least, check_univariate
 
@@ -47,8 +49,37 @@ class MatrixProfile(BaseModel):
             minimum=self.window_length + self.exclusion_zone,
         )
 
-        self.values_ = np.zeros(self.history_size)
-        self.num_values_ = 0
+        self._py_values = np.zeros(self.history_size)
+        self._py_num_values = 0
+        self._rust_engine = (
+            _kernels.MatrixProfileEngine(
+                window_length=int(self.window_length),
+                history_size=int(self.history_size),
+            )
+            if _kernels.should_use_rust(None, _kernels.MatrixProfileEngine)
+            else None
+        )
+
+    @property
+    def values_(self) -> NDArray[np.float64]:
+        if self._rust_engine is not None and not _kernels._verify_active:
+            arr: NDArray[np.float64] = np.asarray(self._rust_engine.values(), dtype=np.float64)
+            return arr
+        return self._py_values
+
+    @values_.setter
+    def values_(self, value: NDArray[np.float64]) -> None:
+        self._py_values = value
+
+    @property
+    def num_values_(self) -> int:
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return int(self._rust_engine.num_values)
+        return self._py_num_values
+
+    @num_values_.setter
+    def num_values_(self, value: int) -> None:
+        self._py_num_values = int(value)
 
     def fit_partial(self, X: NDArray[np.float64], y: int | None = None) -> MatrixProfile:
         """Appends the next value to the history and drops the oldest value once the history is full.
@@ -64,12 +95,17 @@ class MatrixProfile(BaseModel):
             ValueError: If `X` does not hold exactly one value.
         """
         value = check_univariate(X, "MatrixProfile")
-        if self.num_values_ < self.history_size:
-            self.values_[self.num_values_] = value
-            self.num_values_ += 1
+        if self._rust_engine is not None:
+            self._rust_engine.fit_scalar(value)
+            if not _kernels._verify_active:
+                return self
+
+        if self._py_num_values < self.history_size:
+            self._py_values[self._py_num_values] = value
+            self._py_num_values += 1
         else:
-            self.values_[:-1] = self.values_[1:]
-            self.values_[-1] = value
+            self._py_values[:-1] = self._py_values[1:]
+            self._py_values[-1] = value
 
         return self
 
@@ -86,14 +122,74 @@ class MatrixProfile(BaseModel):
             ValueError: If `X` does not hold exactly one value.
         """
         value = check_univariate(X, "MatrixProfile")
+        if self._rust_engine is not None:
+            s_rs = float(self._rust_engine.score_scalar(value))
+            if not _kernels._verify_active:
+                return s_rs
+            s_py = self._score_scalar_py(value)
+            assert abs(s_rs - s_py) <= 1e-10, f"MatrixProfile verify mismatch: {s_rs} vs {s_py}"
+            return s_rs
+        return self._score_scalar_py(value)
+
+    def _score_scalar_py(self, value: float) -> float:
         m = self.window_length
         # The earlier subsequences end before the trivial-match zone of the new one.
-        num_neighbors = self.num_values_ + 1 - m - self.exclusion_zone
+        num_neighbors = self._py_num_values + 1 - m - self.exclusion_zone
         if num_neighbors <= 0:
             return 0.0
 
-        values = np.append(self.values_[: self.num_values_], value)
+        values = np.append(self._py_values[: self._py_num_values], value)
         return _nearest_distance(series=values[: num_neighbors + m - 1], query=values[-m:])
+
+    def fit_score_partial(self, X: NDArray[np.float64], y: int | None = None) -> float:
+        """Scores and fits one value in prequential order."""
+        value = check_univariate(X, "MatrixProfile")
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return float(self._rust_engine.fit_score_scalar(value))
+        score = self.score_partial(X)
+        self.fit_partial(X, y)
+        return score
+
+    def fit(self, X: Any, y: Any = None) -> MatrixProfile:
+        """Fits a univariate batch of instances in order."""
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y, expected_cols=1))
+            is not None
+        ):
+            self._rust_engine.fit_batch(np.asarray(arr, dtype=np.float64))
+            return self
+        super().fit(X, y)
+        return self
+
+    def score(self, X: Any) -> NDArray[np.float64]:
+        """Scores a univariate batch of instances without mutating state."""
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, expected_cols=1))
+            is not None
+        ):
+            if arr.dtype == np.float32:
+                return np.asarray(self._rust_engine.score_batch_f32(arr), dtype=np.float64)
+            return np.asarray(
+                self._rust_engine.score_batch(np.asarray(arr, dtype=np.float64)), dtype=np.float64
+            )
+        return super().score(X)
+
+    def fit_score(self, X: Any, y: Any = None) -> NDArray[np.float64]:
+        """Scores and fits a univariate batch of instances in prequential order."""
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y, expected_cols=1))
+            is not None
+        ):
+            if arr.dtype == np.float32:
+                return np.asarray(self._rust_engine.fit_score_batch_f32(arr), dtype=np.float64)
+            return np.asarray(
+                self._rust_engine.fit_score_batch(np.asarray(arr, dtype=np.float64)),
+                dtype=np.float64,
+            )
+        return super().fit_score(X, y)
 
 
 def _nearest_distance(series: NDArray[np.float64], query: NDArray[np.float64]) -> float:

@@ -107,7 +107,7 @@ class PCBIsolationForest(BaseModel):
         self.alpha = alpha
         self.random_state = random_state
         self.rng_ = check_random_state(random_state)
-        self._py_performance_counters = np.zeros(num_trees, dtype=np.int64)
+        self._py_performance_counters: NDArray[np.int64] = np.zeros(num_trees, dtype=np.int64)
         self._py_window: NDArray[Any] | None = None
         self._count = 0
         self._threshold = math.sqrt(-math.log(alpha) / stat_size)

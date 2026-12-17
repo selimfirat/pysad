@@ -35,6 +35,7 @@ from pysad.models import (
     TEDA,
     AnyOut,
     ApproxStorm,
+    ChangeFinder,
     DenStream,
     DriftAdaptiveDetector,
     ExactStorm,
@@ -52,6 +53,7 @@ from pysad.models import (
     MiLOF,
     ModelEnsemble,
     MStream,
+    OeSNNUAD,
     OnlineIsolationForest,
     OnlineKMeans,
     OnlineOneClassSVM,
@@ -62,8 +64,11 @@ from pysad.models import (
     SDOstream,
     SeasonalESD,
     SeasonalHybridESD,
+    SedanSpot,
     SmartSifter,
+    SpectralResidual,
     StandardAbsoluteDeviation,
+    StreamingAutoregressiveDetector,
     StreamingRHF,
     StreamKMPlusPlus,
     StreamPipeline,
@@ -2221,6 +2226,185 @@ def test_wave_c_snapshot_roundtrip_and_corruption() -> None:
         else:
             eng.fit_score_batch(X)
             probe = X[-1]
+        snap = eng.to_bytes()
+        restored = cls.from_bytes(snap)
+        assert restored.score_partial(probe) == pytest.approx(eng.score_partial(probe), abs=1e-12)
+        bad = bytearray(snap)
+        bad[-1] ^= 0xFF
+        with pytest.raises(ValueError):
+            cls.from_bytes(bytes(bad))
+
+
+_WAVE_D_SKIP = pytest.mark.skipif(
+    _kernels.OesnnUadEngine is None,
+    reason="Wave D native engines require compiled pysad_kernels",
+)
+
+
+@_WAVE_D_SKIP
+@pytest.mark.parametrize(
+    ("name", "factory", "stream_kind"),
+    [
+        (
+            "OeSNNUAD",
+            lambda: OeSNNUAD(
+                window_size=16,
+                num_input_neurons=5,
+                num_output_neurons=10,
+                random_state=42,
+            ),
+            "univariate",
+        ),
+        (
+            "SedanSpot",
+            lambda: SedanSpot(sample_size=20, tick_size=2, num_walks=8, random_state=42),
+            "edge",
+        ),
+        (
+            "ChangeFinder-cp",
+            lambda: ChangeFinder(order=2, discount=0.1, window_size=4, change_point=True),
+            "univariate",
+        ),
+        (
+            "ChangeFinder-outlier",
+            lambda: ChangeFinder(order=3, discount=0.05, window_size=1, change_point=False),
+            "univariate",
+        ),
+        (
+            "StreamingAutoregressiveDetector-1",
+            lambda: StreamingAutoregressiveDetector(order=1, discount=0.05),
+            "univariate",
+        ),
+        (
+            "StreamingAutoregressiveDetector-3",
+            lambda: StreamingAutoregressiveDetector(order=3, discount=0.05),
+            "univariate",
+        ),
+        (
+            "SpectralResidual",
+            lambda: SpectralResidual(
+                window_size=24,
+                filter_size=3,
+                num_average_points=8,
+                num_estimated_points=5,
+                num_gradient_points=4,
+            ),
+            "univariate",
+        ),
+    ],
+)
+def test_wave_d_rust_python_parity(name: str, factory, stream_kind: str) -> None:
+    if stream_kind == "edge":
+        rng = np.random.RandomState(23)
+        X = rng.randint(0, 6, size=(55, 2)).astype(np.float64)
+        X[35] = [0.0, 99.0]
+    else:
+        raw = np.sin(np.arange(55) * 0.4) + 0.05 * np.random.RandomState(11).normal(size=55)
+        raw[35] = 6.0
+        X = raw.reshape(-1, 1).astype(np.float64)
+    X_f32 = X.astype(np.float32)
+
+    with use_backend("python"):
+        m_py = factory()
+        s_py = np.array([m_py.fit_score_partial(x) for x in X], dtype=np.float64)
+        pre_py = factory().score_partial(X[0])
+
+    with use_backend("rust"):
+        pre_rs = factory().score_partial(X[0])
+        m_rs = factory()
+        s_rs = np.array([m_rs.fit_score_partial(x) for x in X], dtype=np.float64)
+        s_batch = factory().fit_score(X)
+        s_f32 = factory().fit_score(X_f32)
+        m_split = factory()
+        s_split = []
+        for x in X[:28]:
+            s_split.append(m_split.score_partial(x))
+            m_split.fit_partial(x)
+
+        assert abs(pre_py - pre_rs) <= 1e-12, f"{name} initial score_partial mismatch"
+        assert np.allclose(s_py, s_rs, rtol=1e-7, atol=1e-8), f"{name} partial mismatch"
+        assert np.allclose(s_py, s_batch, rtol=1e-7, atol=1e-8), f"{name} batch mismatch"
+        assert s_f32.shape == (len(X),) and np.all(np.isfinite(s_f32))
+        assert np.allclose(s_py[:28], np.array(s_split), rtol=1e-7, atol=1e-8)
+
+        restored = pickle.loads(pickle.dumps(m_split))
+        for x in X[28:40]:
+            assert abs(m_split.score_partial(x) - restored.score_partial(x)) <= 1e-11
+            assert abs(m_split.fit_score_partial(x) - restored.fit_score_partial(x)) <= 1e-11
+
+        pipe_rs = StreamPipeline(
+            preprocessors=(),
+            model=factory(),
+            postprocessors=(ZScorePostprocessor(window_size=10),),
+        )
+        assert pipe_rs._fused_engines() is not None
+        s_pipe_rs = pipe_rs.fit_score(X)
+
+    with use_backend("python"):
+        pipe_py = StreamPipeline(
+            preprocessors=(),
+            model=factory(),
+            postprocessors=(ZScorePostprocessor(window_size=10),),
+        )
+        s_pipe_py = pipe_py.fit_score(X)
+    assert np.allclose(s_pipe_py, s_pipe_rs, rtol=1e-7, atol=1e-8)
+
+    with use_backend("verify"):
+        s_ver = factory().fit_score(X)
+        assert np.allclose(s_py, s_ver, rtol=1e-7, atol=1e-8)
+
+
+@_WAVE_D_SKIP
+def test_wave_d_oesnn_predict_and_sedanspot_reservoir_parity() -> None:
+    from pysad.utils import fix_seed
+
+    X_uni = np.random.RandomState(7).normal(0.0, 0.3, size=(40, 1)).astype(np.float64)
+    X_uni[30] = 5.0
+    X_edge = np.random.RandomState(9).randint(0, 6, size=(45, 2)).astype(np.float64)
+
+    with use_backend("python"):
+        o_py = OeSNNUAD(window_size=12, num_input_neurons=5, epsilon=2.0, random_state=5)
+        preds_py = o_py.fit_predict(X_uni)
+        fix_seed(17)
+        s_py = SedanSpot(sample_size=15, random_state=None)
+        scores_py = s_py.fit_score(X_edge)
+        res_py = list(s_py.reservoir_)
+
+    with use_backend("rust"):
+        o_rs = OeSNNUAD(window_size=12, num_input_neurons=5, epsilon=2.0, random_state=5)
+        preds_rs = o_rs.fit_predict(X_uni)
+        fix_seed(17)
+        s_rs = SedanSpot(sample_size=15, random_state=None)
+        scores_rs = s_rs.fit_score(X_edge)
+        res_rs = list(s_rs.reservoir_)
+
+    np.testing.assert_array_equal(preds_py, preds_rs)
+    np.testing.assert_allclose(scores_py, scores_rs, rtol=1e-10, atol=1e-12)
+    assert res_rs == res_py
+
+
+@_WAVE_D_SKIP
+def test_wave_d_snapshot_roundtrip_and_corruption() -> None:
+    engines = [
+        (
+            _kernels.OesnnUadEngine,
+            lambda: _kernels.OesnnUadEngine(12, 5, 8, 0.17, 0.6, 0.6, 0.9, 4.0, 42),
+        ),
+        (_kernels.SedanSpotEngine, lambda: _kernels.SedanSpotEngine(12, 1, 5, 0.15, 42)),
+        (_kernels.ChangeFinderEngine, lambda: _kernels.ChangeFinderEngine(2, 0.1, 3, True)),
+        (
+            _kernels.StreamingAutoregressiveEngine,
+            lambda: _kernels.StreamingAutoregressiveEngine(2, 0.05),
+        ),
+        (_kernels.SpectralResidualEngine, lambda: _kernels.SpectralResidualEngine(16, 3, 4, 3, 3)),
+    ]
+    X_uni = np.random.RandomState(5).normal(0.5, 0.3, size=(20, 1)).astype(np.float64)
+    X_edge = np.random.RandomState(5).randint(0, 6, size=(20, 2)).astype(np.float64)
+    for cls, factory in engines:
+        eng = factory()
+        pts = X_edge if cls is _kernels.SedanSpotEngine else X_uni
+        eng.fit_score_batch(pts)
+        probe = pts[-1]
         snap = eng.to_bytes()
         restored = cls.from_bytes(snap)
         assert restored.score_partial(probe) == pytest.approx(eng.score_partial(probe), abs=1e-12)

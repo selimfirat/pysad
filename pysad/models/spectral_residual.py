@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+from typing import Any
+
 import numpy as np
 from numpy.typing import NDArray
 
+from pysad import _kernels
 from pysad.core.base_model import BaseModel
 from pysad.utils.validation import _int_at_least, check_univariate
 
@@ -75,8 +78,40 @@ class SpectralResidual(BaseModel):
             minimum=max(self.num_gradient_points, self.num_average_points) + 1,
         )
         # Each window ends with the scored value, so the model keeps the window_size - 1 values before it.
-        self.values_ = np.zeros(self.window_size - 1)
-        self.num_values_ = 0
+        self._py_values: NDArray[np.float64] = np.zeros(self.window_size - 1)
+        self._py_num_values = 0
+        self._rust_engine = (
+            _kernels.SpectralResidualEngine(
+                window_size=int(self.window_size),
+                filter_size=int(self.filter_size),
+                num_average_points=int(self.num_average_points),
+                num_estimated_points=int(self.num_estimated_points),
+                num_gradient_points=int(self.num_gradient_points),
+            )
+            if _kernels.should_use_rust(None, _kernels.SpectralResidualEngine)
+            else None
+        )
+
+    @property
+    def values_(self) -> NDArray[np.float64]:
+        if self._rust_engine is not None and not _kernels._verify_active:
+            arr: NDArray[np.float64] = np.asarray(self._rust_engine.values(), dtype=np.float64)
+            return arr
+        return self._py_values
+
+    @values_.setter
+    def values_(self, value: NDArray[np.float64]) -> None:
+        self._py_values = value
+
+    @property
+    def num_values_(self) -> int:
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return int(self._rust_engine.num_values)
+        return self._py_num_values
+
+    @num_values_.setter
+    def num_values_(self, value: int) -> None:
+        self._py_num_values = int(value)
 
     def fit_partial(self, X: NDArray[np.float64], y: int | None = None) -> SpectralResidual:
         """Appends the next value to the window and drops the oldest value once the window is full.
@@ -92,12 +127,17 @@ class SpectralResidual(BaseModel):
             ValueError: If `X` does not hold exactly one value.
         """
         value = check_univariate(X, "SpectralResidual")
-        if self.num_values_ < self.values_.size:
-            self.values_[self.num_values_] = value
-            self.num_values_ += 1
+        if self._rust_engine is not None:
+            self._rust_engine.fit_scalar(value)
+            if not _kernels._verify_active:
+                return self
+
+        if self._py_num_values < self._py_values.size:
+            self._py_values[self._py_num_values] = value
+            self._py_num_values += 1
         else:
-            self.values_[:-1] = self.values_[1:]
-            self.values_[-1] = value
+            self._py_values[:-1] = self._py_values[1:]
+            self._py_values[-1] = value
 
         return self
 
@@ -114,13 +154,25 @@ class SpectralResidual(BaseModel):
             ValueError: If `X` does not hold exactly one value.
         """
         value = check_univariate(X, "SpectralResidual")
-        if self.num_values_ < self.values_.size:
+        if self._rust_engine is not None:
+            s_rs = float(self._rust_engine.score_scalar(value))
+            if not _kernels._verify_active:
+                return s_rs
+            s_py = self._score_scalar_py(value)
+            assert np.isclose(s_rs, s_py, rtol=1e-7, atol=1e-8), (
+                f"SpectralResidual verify mismatch: {s_rs} vs {s_py}"
+            )
+            return s_rs
+        return self._score_scalar_py(value)
+
+    def _score_scalar_py(self, value: float) -> float:
+        if self._py_num_values < self._py_values.size:
             return 0.0
 
         n = self.window_size
         m = self.num_gradient_points
         x = np.empty(n + self.num_estimated_points)
-        x[: n - 1] = self.values_
+        x[: n - 1] = self._py_values
         x[n - 1] = value
         # Eqs. (8) and (9): x_{n+1} = x_{n-m+1} + m * mean_i (x_n - x_{n-i}) / i.
         gradient = ((value - x[n - 1 - m : n - 1][::-1]) / np.arange(1, m + 1)).mean()
@@ -141,3 +193,54 @@ class SpectralResidual(BaseModel):
 
         preceding = saliency[n - 1 - self.num_average_points : n - 1].mean()
         return float((saliency[n - 1] - preceding) / max(preceding, EPS))
+
+    def fit_score_partial(self, X: NDArray[np.float64], y: int | None = None) -> float:
+        """Scores and fits one value in prequential order."""
+        value = check_univariate(X, "SpectralResidual")
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return float(self._rust_engine.fit_score_scalar(value))
+        score = self.score_partial(X)
+        self.fit_partial(X, y)
+        return score
+
+    def fit(self, X: Any, y: Any = None) -> SpectralResidual:
+        """Fits a univariate batch of instances in order."""
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y, expected_cols=1))
+            is not None
+        ):
+            self._rust_engine.fit_batch(np.asarray(arr, dtype=np.float64))
+            return self
+        super().fit(X, y)
+        return self
+
+    def score(self, X: Any) -> NDArray[np.float64]:
+        """Scores a univariate batch of instances without mutating state."""
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, expected_cols=1))
+            is not None
+        ):
+            if arr.dtype == np.float32:
+                return np.asarray(self._rust_engine.score_batch_f32(arr), dtype=np.float64)
+            return np.asarray(
+                self._rust_engine.score_batch(np.asarray(arr, dtype=np.float64)),
+                dtype=np.float64,
+            )
+        return super().score(X)
+
+    def fit_score(self, X: Any, y: Any = None) -> NDArray[np.float64]:
+        """Scores and fits a univariate batch of instances in prequential order."""
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y, expected_cols=1))
+            is not None
+        ):
+            if arr.dtype == np.float32:
+                return np.asarray(self._rust_engine.fit_score_batch_f32(arr), dtype=np.float64)
+            return np.asarray(
+                self._rust_engine.fit_score_batch(np.asarray(arr, dtype=np.float64)),
+                dtype=np.float64,
+            )
+        return super().fit_score(X, y)

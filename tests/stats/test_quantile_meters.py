@@ -111,6 +111,10 @@ def test_ema_and_emv_meters() -> None:
     with pytest.raises(ValueError):
         ExponentialMovingAverageMeter(alpha=0.0)
     with pytest.raises(ValueError):
+        ExponentialMovingAverageMeter(alpha=0.5, half_life=5.0)
+    with pytest.raises(ValueError):
+        ExponentialMovingAverageMeter(half_life=0.0)
+    with pytest.raises(ValueError):
         ExponentialMovingVarianceMeter(alpha=1.5)
 
 

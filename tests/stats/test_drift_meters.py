@@ -164,3 +164,11 @@ def test_drift_meter_specific_modes_and_validation() -> None:
         DDMMeter(warning_level=3.0, drift_level=2.0)
     with pytest.raises(ValueError):
         EDDMMeter(warning_threshold=0.5, drift_threshold=0.9)
+    with pytest.raises(ValueError):
+        EWMAControlChartMeter(std=0.0)
+    with pytest.raises(ValueError):
+        EWMAControlChartMeter(alpha=0.0)
+    with pytest.raises(ValueError):
+        EWMAControlChartMeter(alpha=1.5)
+    with pytest.raises(ValueError):
+        EWMAControlChartMeter(threshold=0.0)

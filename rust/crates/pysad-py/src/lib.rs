@@ -59,6 +59,11 @@ fn pysad_kernels(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<pysad::models::idks::PyIdksEngine>()?;
     module.add_class::<pysad::models::matrix_profile::PyMatrixProfileEngine>()?;
     module.add_class::<pysad::models::pcb_isolation_forest::PyPcbIsolationForestEngine>()?;
+    module.add_class::<pysad::models::oesnn_uad::PyOesnnUadEngine>()?;
+    module.add_class::<pysad::models::sedanspot::PySedanSpotEngine>()?;
+    module.add_class::<pysad::models::change_finder::PyChangeFinderEngine>()?;
+    module.add_class::<pysad::models::streaming_autoregressive::PyStreamingAutoregressiveEngine>()?;
+    module.add_class::<pysad::models::spectral_residual::PySpectralResidualEngine>()?;
     module.add_class::<pysad::transforms::conformal::PyConformalEngine>()?;
     module.add_class::<pysad::transforms::drain::PyDrainEngine>()?;
     module.add_class::<pysad::transforms::one_shot_stl::PyOneShotStlEngine>()?;

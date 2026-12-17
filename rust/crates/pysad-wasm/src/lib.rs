@@ -6,19 +6,22 @@
 use pysad::core::error::{KernelError, KernelResult};
 use pysad::models::memstream::MemStreamEngine;
 use pysad::models::{
-    absad::AbsadEngine, anyout::AnyOutEngine, approx_storm::ApproxStormEngine, cpod::CpodEngine,
+    absad::AbsadEngine, anyout::AnyOutEngine, approx_storm::ApproxStormEngine,
+    change_finder::ChangeFinderEngine, cpod::CpodEngine,
     d3::D3Engine, damp::DampEngine, denstream::DenStreamEngine, dilof::DilofEngine,
     exact_storm::ExactStormEngine, expose::ExposeEngine, feedback_hst::FeedbackHstEngine,
     fluxev::FluxEvEngine, gng_a::GngaEngine, half_space_trees::HalfSpaceTreesEngine, htm::HtmEngine,
     idks::IdksEngine, incremental_lof::IncrementalLofEngine, inqmad::InqmadEngine, kelos::KelosEngine, kitnet::KitNetEngine, knn_cad::KnnCadEngine, loda::LodaEngine,
     loop_detector::LoopEngine, mad::MadEngine, matrix_profile::MatrixProfileEngine, mcod::McodEngine, midas::MidasEngine,
-    milof::MilofEngine, mstream::MStreamEngine, nets::NetsEngine,
+    milof::MilofEngine, mstream::MStreamEngine, nets::NetsEngine, oesnn_uad::OesnnUadEngine,
     online_isolation_forest::OnlineIsolationForestEngine, online_kmeans::OnlineKMeansEngine,
     online_ocsvm::OnlineOcsvmEngine, pcb_isolation_forest::PcbIsolationForestEngine, pewma::PewmaEngine, rrcf::RrcfEngine,
     rs_forest::RsForestEngine, rs_hash::RsHashEngine, sad::SadEngine, sand::SandEngine,
     sdostream::SdoStreamEngine,
-    seasonal_esd::{EsdDirection, SeasonalEsdEngine},
-    smart_sifter::SmartSifterEngine, stare::StareEngine, stream_km_plusplus::StreamKmPlusPlusEngine,
+    seasonal_esd::{EsdDirection, SeasonalEsdEngine}, sedanspot::SedanSpotEngine,
+    smart_sifter::SmartSifterEngine, spectral_residual::SpectralResidualEngine, stare::StareEngine,
+    stream_km_plusplus::StreamKmPlusPlusEngine,
+    streaming_autoregressive::StreamingAutoregressiveEngine,
     streaming_rhf::StreamingRhfEngine, teda::TedaEngine, thresh_leap::ThreshLeapEngine,
     xstream::XStreamEngine, StreamingDetector,
 };
@@ -1151,6 +1154,108 @@ impl PcbIsolationForest {
     }
 }
 
+wasm_detector!(OeSNNUAD, OesnnUadEngine);
+#[wasm_bindgen]
+impl OeSNNUAD {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        window_size: usize,
+        num_input_neurons: usize,
+        num_output_neurons: usize,
+        sim: f64,
+        mod_factor: f64,
+        c: f64,
+        xi: f64,
+        epsilon: f64,
+        seed: u32,
+    ) -> Result<OeSNNUAD, JsError> {
+        Ok(Self {
+            inner: OesnnUadEngine::new(
+                window_size,
+                num_input_neurons,
+                num_output_neurons,
+                sim,
+                mod_factor,
+                c,
+                xi,
+                epsilon,
+                seed,
+            )
+            .map_err(to_js_err)?,
+        })
+    }
+}
+
+wasm_detector!(SedanSpot, SedanSpotEngine);
+#[wasm_bindgen]
+impl SedanSpot {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        sample_size: usize,
+        tick_size: usize,
+        num_walks: usize,
+        restart_prob: f64,
+        seed: u32,
+    ) -> Result<SedanSpot, JsError> {
+        Ok(Self {
+            inner: SedanSpotEngine::new(sample_size, tick_size, num_walks, restart_prob, seed)
+                .map_err(to_js_err)?,
+        })
+    }
+}
+
+wasm_detector!(ChangeFinder, ChangeFinderEngine);
+#[wasm_bindgen]
+impl ChangeFinder {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        order: usize,
+        discount: f64,
+        window_size: usize,
+        change_point: bool,
+    ) -> Result<ChangeFinder, JsError> {
+        Ok(Self {
+            inner: ChangeFinderEngine::new(order, discount, window_size, change_point)
+                .map_err(to_js_err)?,
+        })
+    }
+}
+
+wasm_detector!(StreamingAutoregressiveDetector, StreamingAutoregressiveEngine);
+#[wasm_bindgen]
+impl StreamingAutoregressiveDetector {
+    #[wasm_bindgen(constructor)]
+    pub fn new(order: usize, discount: f64) -> Result<StreamingAutoregressiveDetector, JsError> {
+        Ok(Self {
+            inner: StreamingAutoregressiveEngine::new(order, discount).map_err(to_js_err)?,
+        })
+    }
+}
+
+wasm_detector!(SpectralResidual, SpectralResidualEngine);
+#[wasm_bindgen]
+impl SpectralResidual {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        window_size: usize,
+        filter_size: usize,
+        num_average_points: usize,
+        num_estimated_points: usize,
+        num_gradient_points: usize,
+    ) -> Result<SpectralResidual, JsError> {
+        Ok(Self {
+            inner: SpectralResidualEngine::new(
+                window_size,
+                filter_size,
+                num_average_points,
+                num_estimated_points,
+                num_gradient_points,
+            )
+            .map_err(to_js_err)?,
+        })
+    }
+}
+
 // =========================================================================
 // 4 Concept Drift Detectors
 // =========================================================================
@@ -2083,6 +2188,36 @@ mod tests {
             2,
             PcbIsolationForestEngine::to_bytes,
             PcbIsolationForestEngine::from_bytes,
+        );
+        check_engine(
+            OesnnUadEngine::new(12, 5, 8, 0.17, 0.6, 0.6, 0.9, 4.0, 42).unwrap(),
+            1,
+            OesnnUadEngine::to_bytes,
+            OesnnUadEngine::from_bytes,
+        );
+        check_engine(
+            SedanSpotEngine::new(12, 1, 5, 0.15, 42).unwrap(),
+            2,
+            SedanSpotEngine::to_bytes,
+            SedanSpotEngine::from_bytes,
+        );
+        check_engine(
+            ChangeFinderEngine::new(2, 0.1, 3, true).unwrap(),
+            1,
+            ChangeFinderEngine::to_bytes,
+            ChangeFinderEngine::from_bytes,
+        );
+        check_engine(
+            StreamingAutoregressiveEngine::new(2, 0.05).unwrap(),
+            1,
+            StreamingAutoregressiveEngine::to_bytes,
+            StreamingAutoregressiveEngine::from_bytes,
+        );
+        check_engine(
+            SpectralResidualEngine::new(16, 3, 4, 3, 3).unwrap(),
+            1,
+            SpectralResidualEngine::to_bytes,
+            SpectralResidualEngine::from_bytes,
         );
     }
 }

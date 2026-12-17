@@ -188,6 +188,11 @@ PySadDetector* pysad_detector_new_gnga(size_t k, int64_t max_age, size_t max_neu
 PySadDetector* pysad_detector_new_idks(size_t input_shape, size_t window_size, size_t num_partitions, size_t num_samples, uint32_t seed);
 PySadDetector* pysad_detector_new_matrix_profile(size_t window_length, size_t history_size);
 PySadDetector* pysad_detector_new_pcb_isolation_forest(size_t num_trees, size_t window_size, size_t stat_size, double alpha, uint32_t seed);
+PySadDetector* pysad_detector_new_oesnn_uad(size_t window_size, size_t num_input_neurons, size_t num_output_neurons, double sim, double mod_factor, double c, double xi, double epsilon, uint32_t seed);
+PySadDetector* pysad_detector_new_sedanspot(size_t sample_size, size_t tick_size, size_t num_walks, double restart_prob, uint32_t seed);
+PySadDetector* pysad_detector_new_change_finder(size_t order, double discount, size_t window_size, bool change_point);
+PySadDetector* pysad_detector_new_streaming_autoregressive(size_t order, double discount);
+PySadDetector* pysad_detector_new_spectral_residual(size_t window_size, size_t filter_size, size_t num_average_points, size_t num_estimated_points, size_t num_gradient_points);
 
 PySadPipelineBuilder* pysad_pipeline_builder_new(void);
 void pysad_pipeline_builder_free(PySadPipelineBuilder* ptr);

@@ -6,19 +6,22 @@ use std::ptr;
 
 use pysad::core::error::{KernelError, KernelResult};
 use pysad::models::{
-    absad::AbsadEngine, anyout::AnyOutEngine, approx_storm::ApproxStormEngine, cpod::CpodEngine,
+    absad::AbsadEngine, anyout::AnyOutEngine, approx_storm::ApproxStormEngine,
+    change_finder::ChangeFinderEngine, cpod::CpodEngine,
     d3::D3Engine, damp::DampEngine, denstream::DenStreamEngine, dilof::DilofEngine,
     exact_storm::ExactStormEngine, expose::ExposeEngine, feedback_hst::FeedbackHstEngine,
     fluxev::FluxEvEngine, gng_a::GngaEngine, half_space_trees::HalfSpaceTreesEngine, htm::HtmEngine,
     idks::IdksEngine, incremental_lof::IncrementalLofEngine, inqmad::InqmadEngine, kelos::KelosEngine, kitnet::KitNetEngine, knn_cad::KnnCadEngine, loda::LodaEngine,
     loop_detector::LoopEngine, mad::MadEngine, matrix_profile::MatrixProfileEngine, mcod::McodEngine, midas::MidasEngine,
-    milof::MilofEngine, mstream::MStreamEngine, nets::NetsEngine,
+    milof::MilofEngine, mstream::MStreamEngine, nets::NetsEngine, oesnn_uad::OesnnUadEngine,
     online_isolation_forest::OnlineIsolationForestEngine, online_kmeans::OnlineKMeansEngine,
     online_ocsvm::OnlineOcsvmEngine, pcb_isolation_forest::PcbIsolationForestEngine, pewma::PewmaEngine, rrcf::RrcfEngine,
     rs_forest::RsForestEngine, rs_hash::RsHashEngine, sad::SadEngine, sand::SandEngine,
     sdostream::SdoStreamEngine,
-    seasonal_esd::{EsdDirection, SeasonalEsdEngine},
-    smart_sifter::SmartSifterEngine, stare::StareEngine, stream_km_plusplus::StreamKmPlusPlusEngine,
+    seasonal_esd::{EsdDirection, SeasonalEsdEngine}, sedanspot::SedanSpotEngine,
+    smart_sifter::SmartSifterEngine, spectral_residual::SpectralResidualEngine, stare::StareEngine,
+    stream_km_plusplus::StreamKmPlusPlusEngine,
+    streaming_autoregressive::StreamingAutoregressiveEngine,
     streaming_rhf::StreamingRhfEngine, teda::TedaEngine, thresh_leap::ThreshLeapEngine,
     xstream::XStreamEngine, StreamingDetector,
 };
@@ -1826,6 +1829,93 @@ pub extern "C" fn pysad_detector_new_pcb_isolation_forest(
     )
 }
 
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub extern "C" fn pysad_detector_new_oesnn_uad(
+    window_size: usize,
+    num_input_neurons: usize,
+    num_output_neurons: usize,
+    sim: f64,
+    mod_factor: f64,
+    c: f64,
+    xi: f64,
+    epsilon: f64,
+    seed: u32,
+) -> *mut PySadDetector {
+    box_detector(
+        OesnnUadEngine::new(
+            window_size,
+            num_input_neurons,
+            num_output_neurons,
+            sim,
+            mod_factor,
+            c,
+            xi,
+            epsilon,
+            seed,
+        ),
+        DetectorSlot::OesnnUad,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_detector_new_sedanspot(
+    sample_size: usize,
+    tick_size: usize,
+    num_walks: usize,
+    restart_prob: f64,
+    seed: u32,
+) -> *mut PySadDetector {
+    box_detector(
+        SedanSpotEngine::new(sample_size, tick_size, num_walks, restart_prob, seed),
+        DetectorSlot::SedanSpot,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_detector_new_change_finder(
+    order: usize,
+    discount: f64,
+    window_size: usize,
+    change_point: bool,
+) -> *mut PySadDetector {
+    box_detector(
+        ChangeFinderEngine::new(order, discount, window_size, change_point),
+        DetectorSlot::ChangeFinder,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_detector_new_streaming_autoregressive(
+    order: usize,
+    discount: f64,
+) -> *mut PySadDetector {
+    box_detector(
+        StreamingAutoregressiveEngine::new(order, discount),
+        DetectorSlot::StreamingAutoregressive,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_detector_new_spectral_residual(
+    window_size: usize,
+    filter_size: usize,
+    num_average_points: usize,
+    num_estimated_points: usize,
+    num_gradient_points: usize,
+) -> *mut PySadDetector {
+    box_detector(
+        SpectralResidualEngine::new(
+            window_size,
+            filter_size,
+            num_average_points,
+            num_estimated_points,
+            num_gradient_points,
+        ),
+        DetectorSlot::SpectralResidual,
+    )
+}
+
 // =========================================================================
 // Unified Fused Pipeline Builder & Execution C ABI
 // =========================================================================
@@ -2567,6 +2657,24 @@ mod tests {
         assert!(s.is_finite());
         pysad_detector_free(mp);
         verify_detector_lifecycle(pysad_detector_new_pcb_isolation_forest(8, 12, 4, 0.05, 42));
+
+        for det in [
+            pysad_detector_new_oesnn_uad(12, 5, 8, 0.17, 0.6, 0.6, 0.9, 4.0, 42),
+            pysad_detector_new_change_finder(2, 0.1, 3, true),
+            pysad_detector_new_streaming_autoregressive(2, 0.05),
+            pysad_detector_new_spectral_residual(16, 3, 4, 3, 3),
+        ] {
+            assert!(!det.is_null());
+            assert_eq!(pysad_detector_fit_score_partial(det, [1.0].as_ptr(), 1, &mut s), 0);
+            assert!(s.is_finite());
+            pysad_detector_free(det);
+        }
+
+        let ss = pysad_detector_new_sedanspot(12, 1, 5, 0.15, 42);
+        assert!(!ss.is_null());
+        assert_eq!(pysad_detector_fit_score_partial(ss, [0.0, 1.0].as_ptr(), 2, &mut s), 0);
+        assert!(s.is_finite());
+        pysad_detector_free(ss);
 
         pysad_clear_error();
         assert!(pysad_detector_new_online_kmeans(10, 5, 42).is_null());

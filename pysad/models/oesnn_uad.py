@@ -1,11 +1,12 @@
 from __future__ import annotations
 
-from typing import ClassVar
+from typing import Any, ClassVar
 
 import numpy as np
 from numpy.typing import NDArray
 from sklearn.utils import check_random_state
 
+from pysad import _kernels
 from pysad.core.base_model import BaseModel
 from pysad.utils.validation import _finite_float, _int_at_least, check_univariate
 
@@ -111,18 +112,57 @@ class OeSNNUAD(BaseModel):
         self.centers_ = (2.0 * np.arange(self.num_input_neurons) - 3.0) / (
             2.0 * (self.num_input_neurons - 2)
         )
-        self.count_ = 0
+        self._py_count = 0
         self.window_ = np.zeros(self.window_size)
         self.position_ = 0  # the slot of the oldest value of a full window
         self.errors_ = np.zeros(self.window_size - 1)
         # Whether each error belongs to a value that was not an anomaly.
         self.normal_ = np.zeros(self.window_size - 1, dtype=bool)
         self.error_position_ = 0
-        self.num_neurons_ = 0
+        self._py_num_neurons = 0
         self.weights_ = np.zeros((self.num_output_neurons, self.num_input_neurons))
         self.outputs_ = np.zeros(self.num_output_neurons)
         self.update_times_ = np.zeros(self.num_output_neurons)
         self.update_counts_ = np.zeros(self.num_output_neurons, dtype=np.int64)
+        self._rust_engine = (
+            _kernels.OesnnUadEngine(
+                window_size=int(self.window_size),
+                num_input_neurons=int(self.num_input_neurons),
+                num_output_neurons=int(self.num_output_neurons),
+                sim=float(self.sim),
+                mod_factor=float(self.mod),
+                c=float(self.c),
+                xi=float(self.xi),
+                epsilon=float(self.epsilon),
+                seed=0,
+            )
+            if _kernels.should_use_rust(None, _kernels.OesnnUadEngine)
+            else None
+        )
+        self._rng_synced = False
+        if self._rust_engine is not None and random_state is not None:
+            self._rust_engine.set_mt_state(*_kernels.mt_state_from_random_state(random_state))
+            self._rng_synced = True
+
+    @property
+    def count_(self) -> int:
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return int(self._rust_engine.count)
+        return self._py_count
+
+    @count_.setter
+    def count_(self, value: int) -> None:
+        self._py_count = int(value)
+
+    @property
+    def num_neurons_(self) -> int:
+        if self._rust_engine is not None and not _kernels._verify_active:
+            return int(self._rust_engine.num_neurons)
+        return self._py_num_neurons
+
+    @num_neurons_.setter
+    def num_neurons_(self, value: int) -> None:
+        self._py_num_neurons = int(value)
 
     def _encode(
         self, window: NDArray[np.float64], x: float
@@ -139,7 +179,7 @@ class OeSNNUAD(BaseModel):
     def _predict(self, firing: NDArray[np.int64]) -> tuple[int | None, int]:
         """The output neuron that fires first (Algorithm 3), or None, and the one of the largest potential."""
         # (num_neurons, num_input_neurons): the potentials after each input neuron fires.
-        potentials = np.cumsum(self.weights_[: self.num_neurons_, firing] * self.powers_, axis=1)
+        potentials = np.cumsum(self.weights_[: self._py_num_neurons, firing] * self.powers_, axis=1)
         largest = int(potentials[:, -1].argmax())
         fired = (potentials > self.gamma_).any(axis=0)
         if not fired.any():
@@ -165,22 +205,30 @@ class OeSNNUAD(BaseModel):
             object: The model itself.
         """
         x = check_univariate(X, "OeSNNUAD")
+        if self._rust_engine is not None:
+            _kernels.sync_rust_rng(self, self._rust_engine)
+            self._rust_engine.fit_scalar(x)
+            if not _kernels._verify_active:
+                return self
+        return self._fit_scalar_py(x)
+
+    def _fit_scalar_py(self, x: float) -> OeSNNUAD:
         rng = self._rng if self._rng is not None else check_random_state(None)
-        self.count_ += 1
+        self._py_count += 1
         self.window_[self.position_] = x
         self.position_ = (self.position_ + 1) % self.window_size
-        if self.count_ < self.window_size:
+        if self._py_count < self.window_size:
             return self
 
         mean, std = self.window_.mean(), self.window_.std()
-        if self.count_ == self.window_size:
+        if self._py_count == self.window_size:
             # The errors of the predictions drawn for the last window_size - 1 values of the first window.
             self.errors_[:] = np.abs(self.window_[1:] - rng.normal(mean, std, self.window_size - 1))
             self.normal_[:] = True
             return self
 
         weights, firing = self._encode(self.window_, x)
-        fired = self._predict(firing)[0] if self.num_neurons_ else None
+        fired = self._predict(firing)[0] if self._py_num_neurons else None
         if fired is None:
             error, anomaly = np.inf, True
         else:
@@ -198,25 +246,25 @@ class OeSNNUAD(BaseModel):
         if not anomaly:
             output += (x - output) * self.xi
 
-        n = self.num_neurons_
+        n = self._py_num_neurons
         distances = np.linalg.norm(self.weights_[:n] - weights, axis=1)
         if n and distances.min() <= self.sim:
             i = int(distances.argmin())
             m = self.update_counts_[i]
             self.weights_[i] = (weights + m * self.weights_[i]) / (m + 1)
             self.outputs_[i] = (output + m * self.outputs_[i]) / (m + 1)
-            self.update_times_[i] = (self.count_ + m * self.update_times_[i]) / (m + 1)
+            self.update_times_[i] = (self._py_count + m * self.update_times_[i]) / (m + 1)
             self.update_counts_[i] = m + 1
             return self
 
         if n < self.num_output_neurons:
             i = n
-            self.num_neurons_ += 1
+            self._py_num_neurons += 1
         else:
             i = int(self.update_times_.argmin())
         self.weights_[i] = weights
         self.outputs_[i] = output
-        self.update_times_[i] = self.count_
+        self.update_times_[i] = self._py_count
         self.update_counts_[i] = 1
         return self
 
@@ -235,7 +283,19 @@ class OeSNNUAD(BaseModel):
                 via :meth:`_decide_from_score`.
         """
         x = check_univariate(X, "OeSNNUAD")
-        if self.count_ < self.window_size or not self.num_neurons_:
+        if self._rust_engine is not None:
+            s_rs = float(self._rust_engine.score_scalar(x))
+            if not _kernels._verify_active:
+                return s_rs
+            s_py = self._score_scalar_py(x)
+            assert np.isclose(s_rs, s_py, rtol=1e-7, atol=1e-8), (
+                f"OeSNNUAD verify mismatch: {s_rs} vs {s_py}"
+            )
+            return s_rs
+        return self._score_scalar_py(x)
+
+    def _score_scalar_py(self, x: float) -> float:
+        if self._py_count < self.window_size or not self._py_num_neurons:
             return 0.0
 
         # The window after the value replaces the oldest value.
@@ -243,6 +303,60 @@ class OeSNNUAD(BaseModel):
         window[self.position_] = x
         fired, largest = self._predict(self._encode(window, x)[1])
         return self._z(abs(x - self.outputs_[largest if fired is None else fired]))
+
+    def fit_score_partial(self, X: NDArray[np.float64], y: int | None = None) -> float:
+        """Scores and fits one value in prequential order."""
+        x = check_univariate(X, "OeSNNUAD")
+        if self._rust_engine is not None and not _kernels._verify_active:
+            _kernels.sync_rust_rng(self, self._rust_engine)
+            return float(self._rust_engine.fit_score_scalar(x))
+        score = self.score_partial(X)
+        self.fit_partial(X, y)
+        return score
+
+    def fit(self, X: Any, y: Any = None) -> OeSNNUAD:
+        """Fits a univariate batch of instances in order."""
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y, expected_cols=1))
+            is not None
+        ):
+            _kernels.sync_rust_rng(self, self._rust_engine)
+            self._rust_engine.fit_batch(np.asarray(arr, dtype=np.float64))
+            return self
+        super().fit(X, y)
+        return self
+
+    def score(self, X: Any) -> NDArray[np.float64]:
+        """Scores a univariate batch of instances without mutating state."""
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, expected_cols=1))
+            is not None
+        ):
+            if arr.dtype == np.float32:
+                return np.asarray(self._rust_engine.score_batch_f32(arr), dtype=np.float64)
+            return np.asarray(
+                self._rust_engine.score_batch(np.asarray(arr, dtype=np.float64)),
+                dtype=np.float64,
+            )
+        return super().score(X)
+
+    def fit_score(self, X: Any, y: Any = None) -> NDArray[np.float64]:
+        """Scores and fits a univariate batch of instances in prequential order."""
+        if (
+            self._rust_engine is not None
+            and (arr := _kernels.prepare_batch_2d(self._rust_engine, X, y, expected_cols=1))
+            is not None
+        ):
+            _kernels.sync_rust_rng(self, self._rust_engine)
+            if arr.dtype == np.float32:
+                return np.asarray(self._rust_engine.fit_score_batch_f32(arr), dtype=np.float64)
+            return np.asarray(
+                self._rust_engine.fit_score_batch(np.asarray(arr, dtype=np.float64)),
+                dtype=np.float64,
+            )
+        return super().fit_score(X, y)
 
     def _decide_from_score(self, score: float) -> int:
         return 1 if score > self.epsilon else 0

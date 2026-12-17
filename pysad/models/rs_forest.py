@@ -115,7 +115,7 @@ class RSForest(BaseModel):
                 self.split_points_ = np.asarray(
                     self._rust_engine.split_points, dtype=np.float64
                 ).reshape(self.num_trees, num_splits)
-                self.node_weights_ = np.asarray(
+                self.node_weights_: NDArray[np.float64] = np.asarray(
                     self._rust_engine.node_weights, dtype=np.float64
                 ).reshape(self.num_trees, num_nodes)
                 self.reference_profile_ = np.asarray(

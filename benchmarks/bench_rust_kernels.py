@@ -1,4 +1,4 @@
-"""Benchmark all 38 Rust-accelerated detectors (51 engines), pipeline fusion, and multi-stream parallelism."""
+"""Benchmark all 51 Rust-accelerated detectors (63 engines), pipeline fusion, and multi-stream parallelism."""
 
 from __future__ import annotations
 
@@ -18,6 +18,9 @@ from pysad.models import (
     D3,
     DAMP,
     DILOF,
+    GNGA,
+    HTM,
+    IDKS,
     KELOS,
     KNNCAD,
     LODA,
@@ -34,22 +37,32 @@ from pysad.models import (
     DriftAdaptiveDetector,
     ExactStorm,
     EXPoSE,
+    FeedbackHST,
     FluxEV,
     HalfSpaceTrees,
     IncrementalLOF,
+    Inqmad,
     KitNet,
     LocalOutlierProbability,
+    MatrixProfile,
     MedianAbsoluteDeviation,
+    MemStream,
     MiLOF,
     ModelEnsemble,
     MStream,
     OnlineIsolationForest,
     OnlineKMeans,
     OnlineOneClassSVM,
+    PCBIsolationForest,
     RobustRandomCutForest,
+    RSForest,
     RSHash,
     SDOstream,
+    SeasonalESD,
+    SeasonalHybridESD,
+    SmartSifter,
     StandardAbsoluteDeviation,
+    StreamingRHF,
     StreamKMPlusPlus,
     StreamPipeline,
     ThreshLEAP,
@@ -83,6 +96,8 @@ def _make_streams(seed: int = 42, d: int = 8) -> dict[str, Any]:
         5.0 + 2.0 * np.sin(2.0 * np.pi * np.arange(n_fast) / 24.0) + 0.1 * rng.normal(size=n_fast)
     ).reshape(-1, 1)
     uv_quad = uv_fast[:n_quad].copy()
+    ts_fast = np.column_stack([np.arange(n_fast, dtype=np.float64) * 3600.0, uv_fast[:, 0]])
+    ts_quad = ts_fast[:n_quad].copy()
     pos_fast = np.abs(mv_fast) + 0.25
     edge_fast = np.column_stack(
         [
@@ -101,6 +116,8 @@ def _make_streams(seed: int = 42, d: int = 8) -> dict[str, Any]:
         "mv_quad": mv_quad,
         "uv_fast": uv_fast,
         "uv_quad": uv_quad,
+        "ts_fast": ts_fast,
+        "ts_quad": ts_quad,
         "pos_fast": pos_fast,
         "edge_fast": edge_fast,
         "cal_fast": cal_fast,
@@ -398,6 +415,81 @@ def _component_specs(d: int = 8, seed: int = 7) -> list[tuple[str, str, Callable
             "mv_fast",
         ),
         (
+            "StreamingRHF",
+            "detector",
+            lambda: StreamingRHF(window_size=50, num_trees=30, height=5, random_state=seed),
+            "mv_fast",
+        ),
+        (
+            "RSForest",
+            "detector",
+            lambda: RSForest(window_size=128, num_trees=20, max_depth=10, random_state=seed),
+            "mv_fast",
+        ),
+        (
+            "MemStream",
+            "detector",
+            lambda: MemStream(window_size=64, num_epochs=200, random_state=seed),
+            "mv_fast",
+        ),
+        (
+            "SmartSifter",
+            "detector",
+            lambda: SmartSifter(num_components=2, random_state=seed),
+            "mv_fast",
+        ),
+        (
+            "SeasonalESD",
+            "detector",
+            lambda: SeasonalESD(period=24, window_size=96),
+            "uv_quad",
+        ),
+        (
+            "SeasonalHybridESD",
+            "detector",
+            lambda: SeasonalHybridESD(period=24, window_size=96),
+            "uv_quad",
+        ),
+        (
+            "HTM",
+            "detector",
+            lambda: HTM(min_val=0.0, max_val=10.0, probationary_period=100, random_state=seed),
+            "ts_quad",
+        ),
+        (
+            "Inqmad",
+            "detector",
+            lambda: Inqmad(input_shape=d, dim_x=128, initial_size=64, random_state=seed),
+            "mv_quad",
+        ),
+        (
+            "FeedbackHST",
+            "detector",
+            lambda: FeedbackHST(
+                feature_mins=np.full(d, -5.0),
+                feature_maxes=np.full(d, 5.0),
+                window_size=128,
+                num_trees=20,
+                max_depth=8,
+                random_state=seed,
+            ),
+            "mv_fast",
+        ),
+        ("GNGA", "detector", lambda: GNGA(random_state=seed), "mv_fast"),
+        (
+            "IDKS",
+            "detector",
+            lambda: IDKS(input_shape=d, window_size=100, random_state=seed),
+            "mv_fast",
+        ),
+        ("MatrixProfile", "detector", lambda: MatrixProfile(window_length=16), "uv_fast"),
+        (
+            "PCBIsolationForest",
+            "detector",
+            lambda: PCBIsolationForest(num_trees=50, window_size=128, random_state=seed),
+            "mv_fast",
+        ),
+        (
             "ZScorePostprocessor",
             "calibrator",
             lambda: ZScorePostprocessor(window_size=128),
@@ -452,7 +544,7 @@ def _run_batch(factory: Callable[[], Any], kind: str, data: Any) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Benchmark all 26 PySAD Rust engines vs Python fallback."
+        description="Benchmark all 63 PySAD Rust engines vs Python fallback."
     )
     parser.add_argument("--repeats", type=int, default=3, help="Timed repeats after warmup.")
     parser.add_argument("--dims", type=int, default=8, help="Multivariate feature dimensionality.")

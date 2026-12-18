@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from typing import Any, ClassVar, Literal, cast
 
 import numpy as np
@@ -356,6 +357,88 @@ class MedianPostprocessor(_MeterPostprocessor):
             else RunningStatistic(statistic_cls=MedianMeter, window_size=window_size)
         )
         super().__init__(meter)
+        self._rust_engine = (
+            _kernels.MedianPostprocessorEngine(window_size=window_size)
+            if _kernels.should_use_rust(None, _kernels.MedianPostprocessorEngine)
+            else None
+        )
+
+    @property
+    def num_seen_(self) -> int:
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return int(self._rust_engine.num_seen)
+        return int(self._py_num_seen)
+
+    @num_seen_.setter
+    def num_seen_(self, value: int) -> None:
+        self._py_num_seen = value
+
+    def fit_partial(self, score: float) -> MedianPostprocessor:
+        if self._rust_engine is not None:
+            self._rust_engine.fit_partial(float(score))
+            if not _kernels.is_verify_mode():
+                return self
+        return cast(MedianPostprocessor, super().fit_partial(score))
+
+    def transform_partial(self, score: float | None = None) -> float:
+        if self._rust_engine is not None:
+            out_rs = float(
+                self._rust_engine.transform_partial(None if score is None else float(score))
+            )
+            if not _kernels.is_verify_mode():
+                return out_rs
+            out_py = float(super().transform_partial(score))
+            assert abs(out_rs - out_py) <= 1e-10 or (math.isnan(out_rs) and math.isnan(out_py))
+            return out_rs
+        return float(super().transform_partial(score))
+
+    def fit_transform_partial(self, score: float) -> float:
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return float(self._rust_engine.fit_transform_partial(float(score)))
+        return float(super().fit_transform_partial(score))
+
+    def fit(self, scores: NDArray[Any]) -> MedianPostprocessor:
+        if (
+            self._rust_engine is not None
+            and not _kernels.is_verify_mode()
+            and isinstance(scores, np.ndarray)
+            and scores.ndim == 1
+            and scores.dtype.kind in "fiu"
+            and not np.isnan(scores).any()
+        ):
+            self._rust_engine.fit_batch(np.asarray(scores, dtype=np.float64))
+            return self
+        return cast(MedianPostprocessor, super().fit(scores))
+
+    def transform(self, scores: NDArray[Any]) -> NDArray[Any]:
+        if (
+            self._rust_engine is not None
+            and not _kernels.is_verify_mode()
+            and isinstance(scores, np.ndarray)
+            and scores.ndim == 1
+            and scores.dtype.kind in "fiu"
+            and not np.isnan(scores).any()
+        ):
+            return np.asarray(
+                self._rust_engine.transform_batch(np.asarray(scores, dtype=np.float64)),
+                dtype=np.float64,
+            )
+        return super().transform(scores)
+
+    def fit_transform(self, scores: NDArray[Any]) -> NDArray[Any]:
+        if (
+            self._rust_engine is not None
+            and not _kernels.is_verify_mode()
+            and isinstance(scores, np.ndarray)
+            and scores.ndim == 1
+            and scores.dtype.kind in "fiu"
+            and not np.isnan(scores).any()
+        ):
+            return np.asarray(
+                self._rust_engine.fit_transform_batch(np.asarray(scores, dtype=np.float64)),
+                dtype=np.float64,
+            )
+        return super().fit_transform(scores)
 
 
 class ZScorePostprocessor(BasePostprocessor):
@@ -555,10 +638,39 @@ class NonparametricDynamicThresholdPostprocessor(BasePostprocessor):
         self.p = p
         self.z_values = z_values
         self._z = np.sort(np.asarray(z_values, dtype=np.float64))
-        self.num_seen_ = 0
+        self._py_num_seen = 0
         self._ewma_sum = 0.0
         self._ewma_weight = 0.0
         self._current = 0.0
+        use_rust = (
+            isinstance(window_size, int)
+            and not isinstance(window_size, bool)
+            and isinstance(span, (int, float, np.number))
+            and not isinstance(span, bool)
+            and isinstance(p, (int, float, np.number))
+            and not isinstance(p, bool)
+            and _kernels.should_use_rust(None, _kernels.NonparametricDynamicThresholdEngine)
+        )
+        self._rust_engine = (
+            _kernels.NonparametricDynamicThresholdEngine(
+                window_size=int(window_size),
+                span=float(span),
+                p=float(p),
+                z_values=self._z.tolist(),
+            )
+            if use_rust
+            else None
+        )
+
+    @property
+    def num_seen_(self) -> int:
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return int(self._rust_engine.num_seen)
+        return int(self._py_num_seen)
+
+    @num_seen_.setter
+    def num_seen_(self, value: int) -> None:
+        self._py_num_seen = value
 
     def fit_partial(self, score: float) -> NonparametricDynamicThresholdPostprocessor:
         """Smooths the next score and adds it to the window.
@@ -572,6 +684,11 @@ class NonparametricDynamicThresholdPostprocessor(BasePostprocessor):
         Raises:
             ValueError: If the score is negative.
         """
+        if self._rust_engine is not None:
+            self._rust_engine.fit_partial(float(score))
+            if not _kernels.is_verify_mode():
+                return self
+
         if score < 0:
             raise ValueError(f"The scores must be nonnegative, got {score}.")
         decay = 1.0 - 2.0 / (self.span + 1.0)
@@ -579,7 +696,7 @@ class NonparametricDynamicThresholdPostprocessor(BasePostprocessor):
         self._ewma_weight = 1.0 + decay * self._ewma_weight
         self._current = self._ewma_sum / self._ewma_weight
         self._buffer.append(self._current)
-        self.num_seen_ += 1
+        self._py_num_seen += 1
 
         return self
 
@@ -627,32 +744,89 @@ class NonparametricDynamicThresholdPostprocessor(BasePostprocessor):
             float: The score of the anomalous sequence that contains the last fitted score.
                 Returns 0 if that score is nominal or before the first fit.
         """
-        if self.num_seen_ == 0:
-            return 0.0
-        raw = self._buffer.window_view()
-        approx_thresh = raw.mean() + self._z[0] * raw.std()
-        cutoff = approx_thresh - 1e-12 * abs(approx_thresh) - 1e-15
-        if np.isnan(self._current) or np.isnan(cutoff) or self._current <= cutoff:
-            return 0.0
+        if self._rust_engine is not None:
+            out_rs = float(
+                self._rust_engine.transform_partial(None if score is None else float(score))
+            )
+            if not _kernels.is_verify_mode():
+                return out_rs
+        else:
+            out_rs = None
 
-        window = self._buffer.window_view()
-        mean = window.mean()
-        std = window.std()
-        thresholds = mean + self._z * std
-        if np.isnan(window[-1]) or np.isnan(thresholds[0]) or window[-1] <= thresholds[0]:
-            return 0.0
+        if self._py_num_seen == 0:
+            out_py = 0.0
+        else:
+            raw = self._buffer.window_view()
+            approx_thresh = raw.mean() + self._z[0] * raw.std()
+            cutoff = approx_thresh - 1e-12 * abs(approx_thresh) - 1e-15
+            if np.isnan(self._current) or np.isnan(cutoff) or self._current <= cutoff:
+                out_py = 0.0
+            else:
+                window = self._buffer.window_view()
+                mean = window.mean()
+                std = window.std()
+                thresholds = mean + self._z * std
+                if np.isnan(window[-1]) or np.isnan(thresholds[0]) or window[-1] <= thresholds[0]:
+                    out_py = 0.0
+                else:
+                    out_py = self._score_anomalous_window(window, mean, std, thresholds)
 
-        return self._score_anomalous_window(window, mean, std, thresholds)
+        if out_rs is not None:
+            assert abs(out_rs - out_py) <= 1e-10
+            return out_rs
+        return out_py
+
+    def fit_transform_partial(self, score: float) -> float:
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return float(self._rust_engine.fit_transform_partial(float(score)))
+        return super().fit_transform_partial(score)
 
     def _decide_from_score(self, score: float) -> int:
         return 1 if score > 0.0 else 0
 
+    def fit(self, scores: NDArray[Any]) -> NonparametricDynamicThresholdPostprocessor:
+        if (
+            self._rust_engine is not None
+            and not _kernels.is_verify_mode()
+            and isinstance(scores, np.ndarray)
+            and scores.ndim == 1
+            and scores.dtype.kind in "fiu"
+        ):
+            self._rust_engine.fit_batch(np.asarray(scores, dtype=np.float64))
+            return self
+        return cast(NonparametricDynamicThresholdPostprocessor, super().fit(scores))
+
     def transform(self, scores: NDArray[Any]) -> NDArray[Any]:
         """Transforms a batch using the frozen window's last-score anomaly value."""
+        if (
+            self._rust_engine is not None
+            and not _kernels.is_verify_mode()
+            and isinstance(scores, np.ndarray)
+            and scores.ndim == 1
+            and scores.dtype.kind in "fiu"
+        ):
+            return np.asarray(
+                self._rust_engine.transform_batch(np.asarray(scores, dtype=np.float64)),
+                dtype=np.float64,
+            )
         n = len(scores)
         if n == 0:
             return np.empty(0, dtype=np.float64)
         return np.full(n, self.transform_partial(), dtype=np.float64)
+
+    def fit_transform(self, scores: NDArray[Any]) -> NDArray[Any]:
+        if (
+            self._rust_engine is not None
+            and not _kernels.is_verify_mode()
+            and isinstance(scores, np.ndarray)
+            and scores.ndim == 1
+            and scores.dtype.kind in "fiu"
+        ):
+            return np.asarray(
+                self._rust_engine.fit_transform_batch(np.asarray(scores, dtype=np.float64)),
+                dtype=np.float64,
+            )
+        return super().fit_transform(scores)
 
 
 class QuantileFilter(BasePostprocessor):
@@ -681,6 +855,11 @@ class QuantileFilter(BasePostprocessor):
 
     def __init__(self, q: float = 0.95) -> None:
         self.meter = QuantileMeter(q=q)
+        self._rust_engine = (
+            _kernels.QuantileFilterEngine(q=float(self.meter.q))
+            if _kernels.should_use_rust(None, _kernels.QuantileFilterEngine)
+            else None
+        )
 
     def fit_partial(self, score: float) -> QuantileFilter:
         """Updates the quantile with the next score.
@@ -691,7 +870,13 @@ class QuantileFilter(BasePostprocessor):
         Returns:
             object: self.
         """
-        self.meter.update(score)
+        s = float(score)
+        if self._rust_engine is not None:
+            self._rust_engine.fit_partial(s)
+            if not _kernels.is_verify_mode():
+                return self
+
+        self.meter.update(s)
 
         return self
 
@@ -704,7 +889,15 @@ class QuantileFilter(BasePostprocessor):
         Returns:
             float: 1.0 if the score is at least the quantile of the fitted scores, and 0.0 otherwise or if no score was fitted.
         """
-        return float(self.meter.num_items > 0 and score >= self.meter.get())
+        s = float(score)
+        if self._rust_engine is not None:
+            out_rs = float(self._rust_engine.transform_partial(s))
+            if not _kernels.is_verify_mode():
+                return out_rs
+            out_py = float(self.meter.num_items > 0 and s >= self.meter.get())
+            assert out_rs == out_py, f"QuantileFilter verify mismatch: {out_rs} vs {out_py}"
+            return out_rs
+        return float(self.meter.num_items > 0 and s >= self.meter.get())
 
     def fit_transform_partial(self, score: float) -> float:
         """Labels the score with the quantile of the previous scores, then fits the score.
@@ -715,12 +908,38 @@ class QuantileFilter(BasePostprocessor):
         Returns:
             float: 1.0 if the score is at least the quantile of the previous scores, and 0.0 otherwise.
         """
-        label = self.transform_partial(score)
-        self.fit_partial(score)
+        s = float(score)
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return float(self._rust_engine.fit_transform_partial(s))
+        label = self.transform_partial(s)
+        self.fit_partial(s)
         return label
+
+    def fit(self, scores: NDArray[Any]) -> QuantileFilter:
+        if (
+            self._rust_engine is not None
+            and not _kernels.is_verify_mode()
+            and isinstance(scores, np.ndarray)
+            and scores.ndim == 1
+            and scores.dtype.kind in "fiu"
+        ):
+            self._rust_engine.fit_batch(np.asarray(scores, dtype=np.float64))
+            return self
+        return cast(QuantileFilter, super().fit(scores))
 
     def transform(self, scores: NDArray[Any]) -> NDArray[Any]:
         """Labels a batch of scores against the current frozen quantile."""
+        if (
+            self._rust_engine is not None
+            and not _kernels.is_verify_mode()
+            and isinstance(scores, np.ndarray)
+            and scores.ndim == 1
+            and scores.dtype.kind in "fiu"
+        ):
+            return np.asarray(
+                self._rust_engine.transform_batch(np.asarray(scores, dtype=np.float64)),
+                dtype=np.float64,
+            )
         arr = np.asarray(scores)
         if arr.ndim == 1:
             if len(arr) == 0 or self.meter.num_items == 0:
@@ -728,6 +947,20 @@ class QuantileFilter(BasePostprocessor):
             q_val = self.meter.get()
             return (arr >= q_val).astype(np.float64)
         return super().transform(scores)
+
+    def fit_transform(self, scores: NDArray[Any]) -> NDArray[Any]:
+        if (
+            self._rust_engine is not None
+            and not _kernels.is_verify_mode()
+            and isinstance(scores, np.ndarray)
+            and scores.ndim == 1
+            and scores.dtype.kind in "fiu"
+        ):
+            return np.asarray(
+                self._rust_engine.fit_transform_batch(np.asarray(scores, dtype=np.float64)),
+                dtype=np.float64,
+            )
+        return super().fit_transform(scores)
 
 
 class ThresholdFilter(BasePostprocessor):
@@ -749,6 +982,14 @@ class ThresholdFilter(BasePostprocessor):
 
     def __init__(self, threshold: float) -> None:
         self.threshold = threshold
+        use_rust = (
+            isinstance(threshold, (int, float, np.number))
+            and not isinstance(threshold, bool)
+            and _kernels.should_use_rust(None, _kernels.ThresholdFilterEngine)
+        )
+        self._rust_engine = (
+            _kernels.ThresholdFilterEngine(threshold=float(threshold)) if use_rust else None
+        )
 
     def fit_partial(self, score: float) -> ThresholdFilter:
         """Does nothing, because the threshold is fixed.
@@ -770,7 +1011,19 @@ class ThresholdFilter(BasePostprocessor):
         Returns:
             float: 1.0 if the score is at least ``threshold``, 0.0 otherwise.
         """
+        if self._rust_engine is not None:
+            out_rs = float(self._rust_engine.transform_partial(float(score)))
+            if not _kernels.is_verify_mode():
+                return out_rs
+            out_py = float(score >= self.threshold)
+            assert out_rs == out_py
+            return out_rs
         return float(score >= self.threshold)
+
+    def fit_transform_partial(self, score: float) -> float:
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return float(self._rust_engine.fit_transform_partial(float(score)))
+        return super().fit_transform_partial(score)
 
     def fit(self, scores: NDArray[Any]) -> ThresholdFilter:
         """Does nothing, because the threshold is fixed."""
@@ -778,6 +1031,17 @@ class ThresholdFilter(BasePostprocessor):
 
     def transform(self, scores: NDArray[Any]) -> NDArray[Any]:
         """Labels all scores in a 1-D batch at once."""
+        if (
+            self._rust_engine is not None
+            and not _kernels.is_verify_mode()
+            and isinstance(scores, np.ndarray)
+            and scores.ndim == 1
+            and scores.dtype.kind in "fiu"
+        ):
+            return np.asarray(
+                self._rust_engine.transform_batch(np.asarray(scores, dtype=np.float64)),
+                dtype=np.float64,
+            )
         arr = np.asarray(scores)
         if arr.ndim == 1:
             return (arr >= self.threshold).astype(np.float64)

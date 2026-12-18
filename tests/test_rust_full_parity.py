@@ -91,10 +91,30 @@ from pysad.transform.ensemble import (
 from pysad.transform.postprocessing import (
     AveragePostprocessor,
     MaxPostprocessor,
+    MedianPostprocessor,
+    NonparametricDynamicThresholdPostprocessor,
+    QuantileFilter,
+    ThresholdFilter,
     ZScorePostprocessor,
 )
-from pysad.transform.preprocessing import DrainLogParser, OneShotSTL, StandardScaler
-from pysad.transform.probability_calibration import ConformalProbabilityCalibrator
+from pysad.transform.preprocessing import (
+    DrainLogParser,
+    InstanceStandardScaler,
+    InstanceUnitNormScaler,
+    MinMaxScaler,
+    OneShotSTL,
+    SeasonalTrendDecomposer,
+    ShingleTransformer,
+    StandardScaler,
+)
+from pysad.transform.probability_calibration import (
+    AnomalyLikelihoodProbabilityCalibrator,
+    ConformalProbabilityCalibrator,
+    ConformalTSFMCalibrator,
+    GaussianTailProbabilityCalibrator,
+    SPOTProbabilityCalibrator,
+)
+from pysad.transform.projection import StreamhashProjector
 from pysad.utils import run_multi_stream_fit_score
 
 pytestmark = pytest.mark.skipif(
@@ -2616,6 +2636,215 @@ def test_wave_e_snapshot_roundtrip_and_corruption() -> None:
         snap = eng.to_bytes()
         restored = cls.from_bytes(snap)
         assert restored.score_partial(probe) == pytest.approx(eng.score_partial(probe), abs=1e-12)
+        bad = bytearray(snap)
+        bad[-1] ^= 0xFF
+        with pytest.raises(ValueError):
+            cls.from_bytes(bytes(bad))
+
+
+_WAVE_F_SKIP = pytest.mark.skipif(
+    _kernels.SpotCalibratorEngine is None or _kernels.ShingleTransformerEngine is None,
+    reason="Wave F Rust engines not built into installed pysad_kernels",
+)
+
+
+@_WAVE_F_SKIP
+@pytest.mark.parametrize(
+    ("name", "factory", "stream_kind"),
+    [
+        ("MinMaxScaler", MinMaxScaler, "pre"),
+        ("InstanceStandardScaler", InstanceStandardScaler, "pre"),
+        ("InstanceUnitNormScaler", lambda: InstanceUnitNormScaler(pow=2.0), "pre"),
+        ("ShingleTransformer", lambda: ShingleTransformer(3), "pre"),
+        ("SeasonalTrendDecomposer", lambda: SeasonalTrendDecomposer(4), "pre"),
+        ("StreamhashProjector", lambda: StreamhashProjector(num_components=4), "pre"),
+        ("MedianPostprocessor", lambda: MedianPostprocessor(window_size=6), "post"),
+        ("ThresholdFilter", lambda: ThresholdFilter(threshold=0.5), "post"),
+        ("QuantileFilter", lambda: QuantileFilter(q=0.8), "post"),
+        (
+            "NonparametricDynamicThreshold",
+            lambda: NonparametricDynamicThresholdPostprocessor(window_size=25, span=3),
+            "post_nonneg",
+        ),
+        (
+            "GaussianTailProbabilityCalibrator",
+            lambda: GaussianTailProbabilityCalibrator(window_size=12, short_window_size=3),
+            "post",
+        ),
+        (
+            "AnomalyLikelihoodProbabilityCalibrator",
+            lambda: AnomalyLikelihoodProbabilityCalibrator(
+                learning_period=4,
+                num_estimation_samples=4,
+                window_size=20,
+                reestimation_period=4,
+                short_window_size=3,
+            ),
+            "post",
+        ),
+        (
+            "SPOTProbabilityCalibrator",
+            lambda: SPOTProbabilityCalibrator(q=0.05, num_init=12, level=0.7, depth=4),
+            "post",
+        ),
+        (
+            "ConformalTSFMCalibrator",
+            lambda: ConformalTSFMCalibrator(
+                alpha=0.1, gamma=0.05, window_size=12, method="momentum"
+            ),
+            "post",
+        ),
+    ],
+)
+def test_wave_f_rust_python_parity(name: str, factory, stream_kind: str) -> None:
+    rng = np.random.RandomState(31)
+    if stream_kind == "pre":
+        X = rng.normal(1.0, 0.5, size=(30, 3)).astype(np.float64)
+        with use_backend("python"):
+            p_py = factory()
+            o_py = np.array([p_py.fit_transform_partial(x) for x in X], dtype=np.float64)
+            f_py = p_py.transform(X[:8])
+        with use_backend("rust"):
+            p_rs = factory()
+            o_rs = np.array([p_rs.fit_transform_partial(x) for x in X], dtype=np.float64)
+            o_batch = factory().fit_transform(X)
+            f_rs = p_rs.transform(X[:8])
+            restored = pickle.loads(pickle.dumps(p_rs))
+            np.testing.assert_allclose(
+                p_rs.transform_partial(X[0]), restored.transform_partial(X[0]), atol=1e-11
+            )
+        np.testing.assert_allclose(o_py, o_rs, rtol=1e-9, atol=1e-10)
+        np.testing.assert_allclose(o_py, o_batch, rtol=1e-8, atol=1e-10)
+        np.testing.assert_allclose(f_py, f_rs, rtol=1e-9, atol=1e-10)
+    else:
+        scores = (
+            np.abs(rng.normal(0.0, 1.0, size=40))
+            if stream_kind == "post_nonneg"
+            else rng.normal(0.0, 1.0, size=40)
+        )
+        scores[28] = 6.0
+        with use_backend("python"):
+            c_py = factory()
+            o_py = np.array(
+                [c_py.fit_transform_partial(float(s)) for s in scores], dtype=np.float64
+            )
+            t_py = c_py.transform(scores[:10])
+        with use_backend("rust"):
+            c_rs = factory()
+            o_rs = np.array(
+                [c_rs.fit_transform_partial(float(s)) for s in scores], dtype=np.float64
+            )
+            o_batch = factory().fit_transform(scores)
+            t_rs = c_rs.transform(scores[:10])
+            restored = pickle.loads(pickle.dumps(c_rs))
+            assert (
+                abs(
+                    c_rs.transform_partial(float(scores[0]))
+                    - restored.transform_partial(float(scores[0]))
+                )
+                <= 1e-11
+            )
+        np.testing.assert_allclose(o_py, o_rs, rtol=1e-9, atol=1e-10)
+        np.testing.assert_allclose(o_py, o_batch, rtol=1e-9, atol=1e-10)
+        np.testing.assert_allclose(t_py, t_rs, rtol=1e-9, atol=1e-10)
+
+    X_pipe = np.abs(rng.normal(0.5, 0.5, size=(35, 3))).astype(np.float64)
+    with use_backend("rust"):
+        pre_stage = factory() if stream_kind == "pre" else MinMaxScaler()
+        posts_rs: tuple[object, ...] = (
+            (ConformalProbabilityCalibrator(window_size=12), factory())
+            if stream_kind == "post_nonneg"
+            else ((factory(),) if stream_kind != "pre" else (ThresholdFilter(0.5),))
+        )
+        pipe_rs = StreamPipeline(
+            preprocessors=(pre_stage,),
+            model=LODA(random_state=7),
+            postprocessors=posts_rs,  # type: ignore[arg-type]
+        )
+        assert pipe_rs._fused_engines() is not None
+        p_out_rs = pipe_rs.fit_score(X_pipe)
+    with use_backend("python"):
+        pre_py = factory() if stream_kind == "pre" else MinMaxScaler()
+        posts_py: tuple[object, ...] = (
+            (ConformalProbabilityCalibrator(window_size=12), factory())
+            if stream_kind == "post_nonneg"
+            else ((factory(),) if stream_kind != "pre" else (ThresholdFilter(0.5),))
+        )
+        pipe_py = StreamPipeline(
+            preprocessors=(pre_py,),
+            model=LODA(random_state=7),
+            postprocessors=posts_py,  # type: ignore[arg-type]
+        )
+        p_out_py = pipe_py.fit_score(X_pipe)
+    np.testing.assert_allclose(p_out_py, p_out_rs, rtol=1e-8, atol=1e-9)
+
+
+@_WAVE_F_SKIP
+def test_wave_f_snapshot_roundtrip_and_corruption() -> None:
+    pre_engines = [
+        (_kernels.MinMaxScalerEngine, lambda: _kernels.MinMaxScalerEngine()),
+        (_kernels.InstanceStandardScalerEngine, lambda: _kernels.InstanceStandardScalerEngine()),
+        (_kernels.InstanceUnitNormScalerEngine, lambda: _kernels.InstanceUnitNormScalerEngine(2.0)),
+        (_kernels.ShingleTransformerEngine, lambda: _kernels.ShingleTransformerEngine(3)),
+        (
+            _kernels.SeasonalTrendDecomposerEngine,
+            lambda: _kernels.SeasonalTrendDecomposerEngine(4, None),
+        ),
+        (
+            _kernels.StreamhashProjectorEngine,
+            lambda: _kernels.StreamhashProjectorEngine(4, 1.0 / 3.0),
+        ),
+    ]
+    X = np.random.RandomState(7).normal(0.5, 0.3, size=(16, 3)).astype(np.float64)
+    for cls, factory in pre_engines:
+        eng = factory()
+        for row in X:
+            eng.fit_transform_partial(row)
+        snap = eng.to_bytes()
+        restored = cls.from_bytes(snap)
+        np.testing.assert_allclose(
+            eng.transform_partial(X[-1]), restored.transform_partial(X[-1]), atol=1e-12
+        )
+        bad = bytearray(snap)
+        bad[-1] ^= 0xFF
+        with pytest.raises(ValueError):
+            cls.from_bytes(bytes(bad))
+
+    post_engines = [
+        (_kernels.MedianPostprocessorEngine, lambda: _kernels.MedianPostprocessorEngine(6)),
+        (_kernels.ThresholdFilterEngine, lambda: _kernels.ThresholdFilterEngine(0.5)),
+        (_kernels.QuantileFilterEngine, lambda: _kernels.QuantileFilterEngine(0.8)),
+        (
+            _kernels.NonparametricDynamicThresholdEngine,
+            lambda: _kernels.NonparametricDynamicThresholdEngine(20, 3.0, 0.13, None),
+        ),
+        (
+            _kernels.GaussianTailCalibratorEngine,
+            lambda: _kernels.GaussianTailCalibratorEngine(12, 3),
+        ),
+        (
+            _kernels.AnomalyLikelihoodCalibratorEngine,
+            lambda: _kernels.AnomalyLikelihoodCalibratorEngine(4, 4, 20, 4, 3),
+        ),
+        (
+            _kernels.SpotCalibratorEngine,
+            lambda: _kernels.SpotCalibratorEngine(0.05, 10, 0.7, 2, 50),
+        ),
+        (
+            _kernels.ConformalTsfmCalibratorEngine,
+            lambda: _kernels.ConformalTsfmCalibratorEngine(0.1, 0.05, 12, "simple", 0.95, True),
+        ),
+    ]
+    scores = np.abs(np.random.RandomState(9).normal(0.5, 0.3, size=25)).astype(np.float64)
+    for cls, factory in post_engines:
+        eng = factory()
+        for s in scores:
+            eng.fit_transform_partial(float(s))
+        snap = eng.to_bytes()
+        restored = cls.from_bytes(snap)
+        assert restored.transform_partial(float(scores[-1])) == pytest.approx(
+            eng.transform_partial(float(scores[-1])), abs=1e-12
+        )
         bad = bytearray(snap)
         bad[-1] ^= 0xFF
         with pytest.raises(ValueError):

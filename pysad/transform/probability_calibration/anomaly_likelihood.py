@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import math
 from collections import deque
-from typing import Any, ClassVar, Literal
+from typing import Any, ClassVar, Literal, cast
 
 import numpy as np
 from numpy.typing import NDArray
 
+from pysad import _kernels
+from pysad.core._arrow import maybe_arrow_to_numpy
 from pysad.core.base_postprocessor import BasePostprocessor
 
 
@@ -66,9 +68,57 @@ class AnomalyLikelihoodProbabilityCalibrator(BasePostprocessor):
 
         self.scores_ = np.empty(window_size)
         self.short_window_: deque[float] = deque(maxlen=short_window_size)
-        self.num_scores_ = 0
-        self.mean_ = 0.0
-        self.std_ = 0.0
+        self._py_num_scores = 0
+        self._py_mean = 0.0
+        self._py_std = 0.0
+        use_rust = (
+            learning_period >= 0
+            and num_estimation_samples >= 0
+            and reestimation_period >= 1
+            and short_window_size >= 1
+            and _kernels.should_use_rust(None, _kernels.AnomalyLikelihoodCalibratorEngine)
+        )
+        self._rust_engine = (
+            _kernels.AnomalyLikelihoodCalibratorEngine(
+                learning_period=int(learning_period),
+                num_estimation_samples=int(num_estimation_samples),
+                window_size=int(window_size),
+                reestimation_period=int(reestimation_period),
+                short_window_size=int(short_window_size),
+            )
+            if use_rust
+            else None
+        )
+
+    @property
+    def num_scores_(self) -> int:
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return int(self._rust_engine.num_scores)
+        return int(self._py_num_scores)
+
+    @num_scores_.setter
+    def num_scores_(self, value: int) -> None:
+        self._py_num_scores = value
+
+    @property
+    def mean_(self) -> float:
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return float(self._rust_engine.mean)
+        return float(self._py_mean)
+
+    @mean_.setter
+    def mean_(self, value: float) -> None:
+        self._py_mean = value
+
+    @property
+    def std_(self) -> float:
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return float(self._rust_engine.std)
+        return float(self._py_std)
+
+    @std_.setter
+    def std_(self, value: float) -> None:
+        self._py_std = value
 
     def fit_partial(self, score: float) -> AnomalyLikelihoodProbabilityCalibrator:
         """Fits particular (next) timestep's score to train the postprocessor.
@@ -80,13 +130,17 @@ class AnomalyLikelihoodProbabilityCalibrator(BasePostprocessor):
             object: self.
         """
         score = self._validate_score(score)
-        self.scores_[self.num_scores_ % self.window_size] = score
+        if self._rust_engine is not None:
+            self._rust_engine.fit_partial(score)
+            if not _kernels.is_verify_mode():
+                return self
+        self.scores_[self._py_num_scores % self.window_size] = score
         self.short_window_.append(score)
-        self.num_scores_ += 1
+        self._py_num_scores += 1
 
         num_init = self.learning_period + self.num_estimation_samples
-        if self.num_scores_ == num_init or (
-            self.num_scores_ > num_init and self.num_scores_ % self.reestimation_period == 0
+        if self._py_num_scores == num_init or (
+            self._py_num_scores > num_init and self._py_num_scores % self.reestimation_period == 0
         ):
             self._fit_gaussian()
 
@@ -102,22 +156,33 @@ class AnomalyLikelihoodProbabilityCalibrator(BasePostprocessor):
             float: The anomaly likelihood of the score.
         """
         score = self._validate_score(score)
-
-        if self.num_scores_ < self.learning_period + self.num_estimation_samples:
-            return 0.5
-
-        total = sum(self.short_window_)
-        prev_tail = self._tail(total / len(self.short_window_))
-        if len(self.short_window_) == self.short_window_size:
-            total -= self.short_window_[0]
-            tail = self._tail((total + score) / self.short_window_size)
+        if self._rust_engine is not None:
+            out_rs = float(self._rust_engine.transform_partial(score))
+            if not _kernels.is_verify_mode():
+                return out_rs
         else:
-            tail = self._tail((total + score) / (len(self.short_window_) + 1))
+            out_rs = None
 
-        if tail <= 1e-5 and prev_tail <= 1e-5:
-            tail = 1e-3
+        if self._py_num_scores < self.learning_period + self.num_estimation_samples:
+            out_py = 0.5
+        else:
+            total = sum(self.short_window_)
+            prev_tail = self._tail(total / len(self.short_window_))
+            if len(self.short_window_) == self.short_window_size:
+                total -= self.short_window_[0]
+                tail = self._tail((total + score) / self.short_window_size)
+            else:
+                tail = self._tail((total + score) / (len(self.short_window_) + 1))
 
-        return 1 - tail
+            if tail <= 1e-5 and prev_tail <= 1e-5:
+                tail = 1e-3
+
+            out_py = 1 - tail
+
+        if out_rs is not None:
+            assert abs(out_rs - out_py) <= 1e-10 or (math.isnan(out_rs) and math.isnan(out_py))
+            return out_rs
+        return out_py
 
     def fit_transform_partial(self, score: float) -> float:
         """Transforms the score with the state before the score, then fits the score.
@@ -128,19 +193,47 @@ class AnomalyLikelihoodProbabilityCalibrator(BasePostprocessor):
         Returns:
             float: The anomaly likelihood of the score.
         """
+        score = self._validate_score(score)
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return float(self._rust_engine.fit_transform_partial(score))
         likelihood = self.transform_partial(score)
         self.fit_partial(score)
         return likelihood
 
+    def fit(self, scores: NDArray[Any]) -> AnomalyLikelihoodProbabilityCalibrator:
+        scores = maybe_arrow_to_numpy(scores)
+        if (
+            self._rust_engine is not None
+            and not _kernels.is_verify_mode()
+            and isinstance(scores, np.ndarray)
+            and scores.ndim == 1
+            and scores.dtype.kind in "fiu"
+        ):
+            self._rust_engine.fit_batch(np.asarray(scores, dtype=np.float64))
+            return self
+        return cast(AnomalyLikelihoodProbabilityCalibrator, super().fit(scores))
+
     def transform(self, scores: NDArray[Any]) -> NDArray[Any]:
         """Transforms a 1-D batch of scores against the current frozen state."""
+        scores = maybe_arrow_to_numpy(scores)
+        if (
+            self._rust_engine is not None
+            and not _kernels.is_verify_mode()
+            and isinstance(scores, np.ndarray)
+            and scores.ndim == 1
+            and scores.dtype.kind in "fiu"
+        ):
+            return np.asarray(
+                self._rust_engine.transform_batch(np.asarray(scores, dtype=np.float64)),
+                dtype=np.float64,
+            )
         arr = np.asarray(scores, dtype=np.float64)
         if arr.ndim != 1:
             return super().transform(scores)
         n = len(arr)
         if n == 0:
             return np.empty(0, dtype=np.float64)
-        if self.num_scores_ < self.learning_period + self.num_estimation_samples:
+        if self._py_num_scores < self.learning_period + self.num_estimation_samples:
             return np.full(n, 0.5, dtype=np.float64)
         total = sum(self.short_window_)
         prev_tail = self._tail(total / len(self.short_window_))
@@ -151,23 +244,38 @@ class AnomalyLikelihoodProbabilityCalibrator(BasePostprocessor):
             base_total = total
             denom = len(self.short_window_) + 1
         avgs = (base_total + arr) / denom
-        zs = np.abs(avgs - self.mean_) / (self.std_ * math.sqrt(2))
+        zs = np.abs(avgs - self._py_mean) / (self._py_std * math.sqrt(2))
         _erfc = math.erfc
         tails = 0.5 * np.fromiter((_erfc(z) for z in zs.tolist()), dtype=np.float64, count=n)
         if prev_tail <= 1e-5:
             tails = np.where(tails <= 1e-5, 1e-3, tails)
         return 1.0 - tails
 
+    def fit_transform(self, scores: NDArray[Any]) -> NDArray[Any]:
+        scores = maybe_arrow_to_numpy(scores)
+        if (
+            self._rust_engine is not None
+            and not _kernels.is_verify_mode()
+            and isinstance(scores, np.ndarray)
+            and scores.ndim == 1
+            and scores.dtype.kind in "fiu"
+        ):
+            return np.asarray(
+                self._rust_engine.fit_transform_batch(np.asarray(scores, dtype=np.float64)),
+                dtype=np.float64,
+            )
+        return super().fit_transform(scores)
+
     def _fit_gaussian(self) -> None:
-        start = self.num_scores_ % self.window_size
-        if self.num_scores_ < self.window_size:
+        start = self._py_num_scores % self.window_size
+        if self._py_num_scores < self.window_size:
             scores = self.scores_[:start]
         else:
             scores = np.roll(self.scores_, -start)  # Oldest score first.
         # The scores that left the window count toward the learning period.
-        skip = max(0, self.learning_period - max(0, self.num_scores_ - self.window_size))
+        skip = max(0, self.learning_period - max(0, self._py_num_scores - self.window_size))
         if len(scores) <= skip:
-            self.mean_, self.std_ = 0.5, 1e3
+            self._py_mean, self._py_std = 0.5, 1e3
             return
 
         # Short-term averages over the window, from its first score on: (len(scores),).
@@ -175,8 +283,8 @@ class AnomalyLikelihoodProbabilityCalibrator(BasePostprocessor):
         averages = sums[skip:] / np.minimum(
             np.arange(skip + 1, len(scores) + 1), self.short_window_size
         )
-        self.mean_ = max(float(averages.mean()), 0.03)
-        self.std_ = math.sqrt(max(float(averages.var()), 0.0003))
+        self._py_mean = max(float(averages.mean()), 0.03)
+        self._py_std = math.sqrt(max(float(averages.var()), 0.0003))
 
     def _tail(self, average: float) -> float:
-        return 0.5 * math.erfc(abs(average - self.mean_) / (self.std_ * math.sqrt(2)))
+        return 0.5 * math.erfc(abs(average - self._py_mean) / (self._py_std * math.sqrt(2)))

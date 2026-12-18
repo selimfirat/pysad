@@ -13,7 +13,18 @@ from pysad.core.base_postprocessor import BasePostprocessor, _PostprocessorChain
 from pysad.core.base_transformer import BaseTransformer, _TransformerChain
 
 _FUSABLE_PRE_ENGINES = tuple(
-    cls for cls in (_kernels.StandardScalerEngine, _kernels.OneShotStlEngine) if cls is not None
+    cls
+    for cls in (
+        _kernels.StandardScalerEngine,
+        _kernels.OneShotStlEngine,
+        _kernels.MinMaxScalerEngine,
+        _kernels.InstanceStandardScalerEngine,
+        _kernels.InstanceUnitNormScalerEngine,
+        _kernels.ShingleTransformerEngine,
+        _kernels.SeasonalTrendDecomposerEngine,
+        _kernels.StreamhashProjectorEngine,
+    )
+    if cls is not None
 )
 _FUSABLE_POST_ENGINES = tuple(
     cls
@@ -21,7 +32,15 @@ _FUSABLE_POST_ENGINES = tuple(
         _kernels.ConformalEngine,
         _kernels.AveragePostprocessorEngine,
         _kernels.MaxPostprocessorEngine,
+        _kernels.MedianPostprocessorEngine,
+        _kernels.ThresholdFilterEngine,
+        _kernels.QuantileFilterEngine,
+        _kernels.NonparametricDynamicThresholdEngine,
         _kernels.ZScorePostprocessorEngine,
+        _kernels.GaussianTailCalibratorEngine,
+        _kernels.AnomalyLikelihoodCalibratorEngine,
+        _kernels.SpotCalibratorEngine,
+        _kernels.ConformalTsfmCalibratorEngine,
     )
     if cls is not None
 )

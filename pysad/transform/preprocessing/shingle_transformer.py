@@ -9,6 +9,8 @@ from typing import Any
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
+from pysad import _kernels
+from pysad.core._arrow import maybe_arrow_to_numpy
 from pysad.core.base_transformer import BaseTransformer
 
 _MISSING = object()
@@ -41,6 +43,7 @@ class ShingleTransformer(BaseTransformer):
     """
 
     shingle_size: int
+    _rust_engine: Any
 
     def __init__(self, shingle_size: int) -> None:
         if isinstance(shingle_size, bool) or not isinstance(shingle_size, numbers.Integral):
@@ -50,11 +53,26 @@ class ShingleTransformer(BaseTransformer):
         super().__init__(0)
         self.shingle_size = int(shingle_size)
         self.recent: deque[NDArray[Any]] = deque(maxlen=self.shingle_size - 1)
+        self._rust_engine = (
+            _kernels.ShingleTransformerEngine(shingle_size=self.shingle_size)
+            if _kernels.should_use_rust(None, _kernels.ShingleTransformerEngine)
+            else None
+        )
 
     @property
     def full(self) -> bool:
         """Whether the history holds ``shingle_size - 1`` points, so that a shingle needs no copies."""
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return bool(self._rust_engine.full)
         return len(self.recent) == self.shingle_size - 1
+
+    def _point_vector(self, X: ArrayLike) -> NDArray[Any]:
+        x = np.asarray(X, dtype=np.float64)
+        if x.ndim > 1 or x.size == 0:
+            raise ValueError(
+                f"ShingleTransformer expected a 1-D point, got an input of shape {np.shape(X)}."
+            )
+        return x.ravel()
 
     def _point(self, X: ArrayLike) -> NDArray[Any]:
         x = np.asarray(X, dtype=np.float64)
@@ -85,6 +103,11 @@ class ShingleTransformer(BaseTransformer):
             ValueError: If the point is not a 1-D point, is empty, or holds non-finite
                 values; or if it has another number of features than the earlier points.
         """
+        if self._rust_engine is not None:
+            vec = self._point_vector(X)
+            self._rust_engine.fit_partial(vec)
+            if not _kernels.is_verify_mode():
+                return self
         self.recent.append(self._point(X).copy())
         return self
 
@@ -103,10 +126,24 @@ class ShingleTransformer(BaseTransformer):
             ValueError: If the point is not a 1-D point, is empty, or holds non-finite
                 values; or if it has another number of features than the earlier points.
         """
+        if self._rust_engine is not None:
+            vec = self._point_vector(X)
+            out_rs = np.asarray(self._rust_engine.transform_partial(vec), dtype=np.float64)
+            if not _kernels.is_verify_mode():
+                return out_rs
+        else:
+            out_rs = None
+
         x = self._point(X)
         earlier = list(self.recent)
         missing = self.shingle_size - 1 - len(earlier)
-        return np.concatenate([*[earlier[0] if earlier else x] * missing, *earlier, x])
+        out_py: NDArray[Any] = np.concatenate(
+            [*[earlier[0] if earlier else x] * missing, *earlier, x]
+        )
+        if out_rs is not None:
+            assert np.allclose(out_rs, out_py, atol=1e-12, rtol=1e-12)
+            return out_rs
+        return out_py
 
     def fit_transform_partial(self, X: NDArray[Any]) -> NDArray[Any]:
         """Returns the shingle that ends with the next point. Then adds the point to the history.
@@ -121,6 +158,9 @@ class ShingleTransformer(BaseTransformer):
             ValueError: If the point is not a 1-D point, is empty, or holds non-finite
                 values; or if it has another number of features than the earlier points.
         """
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            vec = self._point_vector(X)
+            return np.asarray(self._rust_engine.fit_transform_partial(vec), dtype=np.float64)
         shingle = self.transform_partial(X)
         self.fit_partial(X)
         return shingle
@@ -150,9 +190,13 @@ class ShingleTransformer(BaseTransformer):
 
     def fit(self, X: NDArray[Any]) -> ShingleTransformer:
         """Adds all points in the batch to the history, keeping the last ``shingle_size - 1``."""
+        X = maybe_arrow_to_numpy(X)
         arr = self._validate_batch(X)
         if arr is None:
             super().fit(X)
+            return self
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            self._rust_engine.fit_batch(np.asarray(arr, dtype=np.float64))
             return self
         k = self.shingle_size
         if k > 1 and len(arr) > 0:
@@ -162,12 +206,18 @@ class ShingleTransformer(BaseTransformer):
 
     def transform(self, X: NDArray[Any]) -> NDArray[Any]:
         """Returns the shingles for all points in the batch without changing the history."""
+        X = maybe_arrow_to_numpy(X)
         arr = self._validate_batch(X)
         if arr is None:
             return super().transform(X)
         n, d = arr.shape
         k = self.shingle_size
         self.output_dims = k * d
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return np.asarray(
+                self._rust_engine.transform_batch(np.asarray(arr, dtype=np.float64)),
+                dtype=np.float64,
+            )
         if n == 0:
             return np.empty((0, k * d), dtype=np.float64)
         if k == 1:
@@ -185,12 +235,18 @@ class ShingleTransformer(BaseTransformer):
 
     def fit_transform(self, X: NDArray[Any]) -> NDArray[Any]:
         """Builds shingles for all points in stream order and updates the history."""
+        X = maybe_arrow_to_numpy(X)
         arr = self._validate_batch(X)
         if arr is None:
             return super().fit_transform(X)
         n, d = arr.shape
         k = self.shingle_size
         self.output_dims = k * d
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return np.asarray(
+                self._rust_engine.fit_transform_batch(np.asarray(arr, dtype=np.float64)),
+                dtype=np.float64,
+            )
         if n == 0:
             return np.empty((0, k * d), dtype=np.float64)
         if k == 1:

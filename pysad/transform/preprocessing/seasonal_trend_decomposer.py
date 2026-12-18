@@ -6,6 +6,8 @@ from typing import Any
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
+from pysad import _kernels
+from pysad.core._arrow import maybe_arrow_to_numpy
 from pysad.core.base_transformer import BaseTransformer
 
 
@@ -50,6 +52,20 @@ class SeasonalTrendDecomposer(BaseTransformer):
         self.seasonal_sums: NDArray[Any] | None = None
         self.seasonal_counts: NDArray[Any] | None = None
         self.num_seen = 0
+        use_rust = (
+            isinstance(season_length, int)
+            and not isinstance(season_length, bool)
+            and isinstance(trend_window, int)
+            and not isinstance(trend_window, bool)
+            and _kernels.should_use_rust(None, _kernels.SeasonalTrendDecomposerEngine)
+        )
+        self._rust_engine = (
+            _kernels.SeasonalTrendDecomposerEngine(
+                season_length=season_length, trend_window=trend_window
+            )
+            if use_rust
+            else None
+        )
 
     def _as_array(self, X: ArrayLike) -> NDArray[Any]:
         return np.asarray(X, dtype=np.float64)
@@ -101,6 +117,10 @@ class SeasonalTrendDecomposer(BaseTransformer):
             object: self.
         """
         X = self._as_array(X)
+        if self._rust_engine is not None:
+            self._rust_engine.fit_partial(X.ravel())
+            if not _kernels.is_verify_mode():
+                return self
 
         if self.seasonal_sums is None:
             self._init_seasonal_state(X)
@@ -128,12 +148,22 @@ class SeasonalTrendDecomposer(BaseTransformer):
             np.float64 array of shape (num_features,): Residual feature vector.
         """
         X = self._as_array(X)
+        if self._rust_engine is not None:
+            out_rs = np.asarray(self._rust_engine.transform_partial(X.ravel()), dtype=np.float64)
+            if not _kernels.is_verify_mode():
+                return out_rs
+        else:
+            out_rs = None
 
         if self.seasonal_sums is None:
             self._init_seasonal_state(X)
 
         phase = self.num_seen % self.season_length
-        return X - self._trend() - self._seasonal(phase)
+        out_py = np.asarray(X - self._trend() - self._seasonal(phase), dtype=np.float64)
+        if out_rs is not None:
+            assert np.allclose(out_rs, out_py, atol=1e-10, rtol=1e-10, equal_nan=True)
+            return out_rs
+        return out_py
 
     def fit_transform_partial(self, X: NDArray[Any]) -> NDArray[Any]:
         """Fits and transforms the next timestep.
@@ -145,6 +175,8 @@ class SeasonalTrendDecomposer(BaseTransformer):
             np.float64 array of shape (num_features,): Residual feature vector.
         """
         X = self._as_array(X)
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return np.asarray(self._rust_engine.fit_transform_partial(X.ravel()), dtype=np.float64)
 
         if self.seasonal_sums is None:
             self._init_seasonal_state(X)
@@ -164,8 +196,35 @@ class SeasonalTrendDecomposer(BaseTransformer):
         residual: NDArray[Any] = X - trend - seasonal
         return residual
 
+    def transform(self, X: NDArray[Any]) -> NDArray[Any]:
+        X = maybe_arrow_to_numpy(X)
+        if (
+            self._rust_engine is not None
+            and not _kernels.is_verify_mode()
+            and isinstance(X, np.ndarray)
+            and X.ndim == 2
+            and X.dtype.kind in "fiu"
+        ):
+            return np.asarray(
+                self._rust_engine.transform_batch(np.asarray(X, dtype=np.float64)),
+                dtype=np.float64,
+            )
+        return super().transform(X)
+
     def fit_transform(self, X: NDArray[Any]) -> NDArray[Any]:
         """Fits and transforms all instances in order."""
+        X = maybe_arrow_to_numpy(X)
+        if (
+            self._rust_engine is not None
+            and not _kernels.is_verify_mode()
+            and isinstance(X, np.ndarray)
+            and X.ndim == 2
+            and X.dtype.kind in "fiu"
+        ):
+            return np.asarray(
+                self._rust_engine.fit_transform_batch(np.asarray(X, dtype=np.float64)),
+                dtype=np.float64,
+            )
         if self.num_seen > 0 or not isinstance(X, np.ndarray) or X.ndim != 2 or len(X) == 0:
             return super().fit_transform(X)
 

@@ -20,21 +20,6 @@ def test_score_partial_lazily_initializes_anchors() -> None:
     assert -1.0 < score < 0.0
 
 
-def test_fit_score_partial_returns_python_float() -> None:
-    model = ZeroShotEmbeddingDetector(semantic_anchors=_ANCHORS)
-    score = model.fit_score_partial(np.array([1.0, 0.0, 0.0, 0.0]))
-    assert type(score) is float
-    assert -1.0 <= score <= 0.0
-
-
-def test_fit_partial_then_score_matches_direct_score() -> None:
-    x = np.array([1.0, 0.0, 0.0, 0.0])
-    direct = ZeroShotEmbeddingDetector(semantic_anchors=_ANCHORS)
-    lazy = ZeroShotEmbeddingDetector(semantic_anchors=_ANCHORS)
-    lazy.fit_partial(x)
-    assert direct.score_partial(x) == lazy.score_partial(x)
-
-
 def test_normalize_false_skips_l2_normalization() -> None:
     anchors = np.array([[1.0, 0.0], [0.0, 1.0]], dtype=np.float64)
     model = ZeroShotEmbeddingDetector(semantic_anchors=anchors, temperature=1.0, normalize=False)

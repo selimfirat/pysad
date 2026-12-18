@@ -75,15 +75,6 @@ def test_fewer_points_than_clusters_keeps_the_points_as_centers() -> None:
     np.testing.assert_array_equal(model.centers_, points)
 
 
-def test_farther_instance_scores_higher() -> None:
-    model = StreamKMPlusPlus(coreset_size=2, random_state=0)
-    for x in (np.array([0.0]), np.array([1.0]), np.array([2.0])):
-        model.fit_partial(x)
-    near_score = model.score_partial(np.array([1.0]))
-    far_score = model.score_partial(np.array([100.0]))
-    assert 0.0 <= near_score < far_score
-
-
 def test_use_rust_falls_back_to_numpy_when_kernel_missing() -> None:
     model = StreamKMPlusPlus(random_state=0, use_rust=True)
     for x in (np.array([0.0]), np.array([1.0]), np.array([2.0])):

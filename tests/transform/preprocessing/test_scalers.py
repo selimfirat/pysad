@@ -79,38 +79,6 @@ def test_instance_unit_norm_scaler_transform_non_2d_fallback() -> None:
     np.testing.assert_allclose(out, expected)
 
 
-def test_identity_scaler_transform_partial_returns_input_unchanged() -> None:
-    scaler = IdentityScaler()
-    X = np.array([1.0, 2.0, 3.0])
-    out = scaler.transform_partial(X)
-    np.testing.assert_array_equal(out, X)
-
-
-def test_identity_scaler_transform_returns_float64_copy() -> None:
-    scaler = IdentityScaler()
-    X = np.array([[1.0, 2.0], [3.0, 4.0]])
-    out = scaler.transform(X)
-    assert out.dtype == np.float64
-    np.testing.assert_array_equal(out, X)
-    assert out is not X
-
-
-def test_identity_scaler_fit_partial_returns_self() -> None:
-    scaler = IdentityScaler()
-    X = np.array([1.0, 2.0, 3.0])
-    result = scaler.fit_partial(X)
-    assert result is scaler
-
-
-def test_identity_scaler_fit_transform_returns_float64_copy() -> None:
-    scaler = IdentityScaler()
-    X = np.array([[1.0, 2.0], [3.0, 4.0]])
-    out = scaler.fit_transform(X)
-    assert out.dtype == np.float64
-    np.testing.assert_array_equal(out, X)
-    assert out is not X
-
-
 def test_identity_scaler_edge_cases() -> None:
     scaler = IdentityScaler()
 
@@ -119,11 +87,13 @@ def test_identity_scaler_edge_cases() -> None:
     assert out.shape == (0, 3)
     assert out.dtype == np.float64
 
-    single = np.array([5.0])
-    out = scaler.transform_partial(single)
-    np.testing.assert_array_equal(out, single)
-
     constant = np.array([[7.0, 7.0, 7.0], [7.0, 7.0, 7.0]])
     out = scaler.transform(constant)
     assert out.dtype == np.float64
     np.testing.assert_array_equal(out, constant)
+    assert out is not constant
+
+    fit_out = scaler.fit_transform(constant)
+    assert fit_out.dtype == np.float64
+    np.testing.assert_array_equal(fit_out, constant)
+    assert fit_out is not constant

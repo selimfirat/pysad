@@ -16,7 +16,6 @@ def test_f1_matches_sklearn_at_every_prefix(threshold):
         metric.update(label, score)
         expected = f1_score(labels[:end], predictions[:end], zero_division=0)
         assert metric.get() == pytest.approx(expected)
-        assert metric.get() == pytest.approx(expected)
 
 
 @pytest.mark.parametrize(

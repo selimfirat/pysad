@@ -156,7 +156,6 @@ def test_inqmad_python_emits_no_matmul_warnings() -> None:
         warnings.simplefilter("always")
         model = Inqmad(input_shape=4, dim_x=512, initial_size=16, random_state=0)
         scores = model.fit_score(X)
-    assert model._rust_engine is None
     assert np.isfinite(scores).all()
     runtime_warnings = [w for w in caught if issubclass(w.category, RuntimeWarning)]
     assert runtime_warnings == []

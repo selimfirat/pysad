@@ -395,6 +395,36 @@ public:
         return *this;
     }
 
+    PipelineBuilder& add_min_max_scaler() {
+        detail::check_rc(::pysad_pipeline_builder_push_min_max_scaler(handle_.get()), "add_min_max_scaler failed");
+        return *this;
+    }
+
+    PipelineBuilder& add_instance_standard_scaler() {
+        detail::check_rc(::pysad_pipeline_builder_push_instance_standard_scaler(handle_.get()), "add_instance_standard_scaler failed");
+        return *this;
+    }
+
+    PipelineBuilder& add_instance_unit_norm_scaler(double pow = 2.0) {
+        detail::check_rc(::pysad_pipeline_builder_push_instance_unit_norm_scaler(handle_.get(), pow), "add_instance_unit_norm_scaler failed");
+        return *this;
+    }
+
+    PipelineBuilder& add_shingle(size_t shingle_size) {
+        detail::check_rc(::pysad_pipeline_builder_push_shingle(handle_.get(), shingle_size), "add_shingle failed");
+        return *this;
+    }
+
+    PipelineBuilder& add_seasonal_trend_decomposer(size_t season_length, size_t trend_window = 0) {
+        detail::check_rc(::pysad_pipeline_builder_push_seasonal_trend_decomposer(handle_.get(), season_length, trend_window), "add_seasonal_trend_decomposer failed");
+        return *this;
+    }
+
+    PipelineBuilder& add_streamhash(size_t num_components, double density = 1.0 / 3.0) {
+        detail::check_rc(::pysad_pipeline_builder_push_streamhash(handle_.get(), num_components, density), "add_streamhash failed");
+        return *this;
+    }
+
     PipelineBuilder& add_one_shot_stl(size_t period = 24, double lam = 1.0, size_t num_init_periods = 4, size_t num_iterations = 8, size_t shift_window = 0, double shift_threshold = 0.0) {
         detail::check_rc(::pysad_pipeline_builder_push_one_shot_stl(handle_.get(), period, lam, num_init_periods, num_iterations, shift_window, shift_threshold), "add_one_shot_stl failed");
         return *this;
@@ -422,6 +452,46 @@ public:
 
     PipelineBuilder& add_zscore_post(size_t window_size = 0) {
         detail::check_rc(::pysad_pipeline_builder_push_zscore_post(handle_.get(), window_size), "add_zscore_post failed");
+        return *this;
+    }
+
+    PipelineBuilder& add_median_post(size_t window_size = 0) {
+        detail::check_rc(::pysad_pipeline_builder_push_median_post(handle_.get(), window_size), "add_median_post failed");
+        return *this;
+    }
+
+    PipelineBuilder& add_threshold_filter(double threshold) {
+        detail::check_rc(::pysad_pipeline_builder_push_threshold_filter(handle_.get(), threshold), "add_threshold_filter failed");
+        return *this;
+    }
+
+    PipelineBuilder& add_quantile_filter(double q = 0.95) {
+        detail::check_rc(::pysad_pipeline_builder_push_quantile_filter(handle_.get(), q), "add_quantile_filter failed");
+        return *this;
+    }
+
+    PipelineBuilder& add_nonparametric_dynamic_threshold(size_t window_size = 2100, double span = 105.0, double p = 0.13, std::span<const double> z_values = {}) {
+        detail::check_rc(::pysad_pipeline_builder_push_nonparametric_dynamic_threshold(handle_.get(), window_size, span, p, z_values.empty() ? nullptr : z_values.data(), z_values.size()), "add_nonparametric_dynamic_threshold failed");
+        return *this;
+    }
+
+    PipelineBuilder& add_gaussian_tail(size_t window_size = 8000, size_t short_window_size = 10) {
+        detail::check_rc(::pysad_pipeline_builder_push_gaussian_tail(handle_.get(), window_size, short_window_size), "add_gaussian_tail failed");
+        return *this;
+    }
+
+    PipelineBuilder& add_anomaly_likelihood(size_t learning_period = 288, size_t num_estimation_samples = 100, size_t window_size = 8640, size_t reestimation_period = 100, size_t short_window_size = 10) {
+        detail::check_rc(::pysad_pipeline_builder_push_anomaly_likelihood(handle_.get(), learning_period, num_estimation_samples, window_size, reestimation_period, short_window_size), "add_anomaly_likelihood failed");
+        return *this;
+    }
+
+    PipelineBuilder& add_spot(double q = 0.0001, size_t num_init = 1000, double level = 0.98, size_t depth = 0, size_t max_peaks = 1000) {
+        detail::check_rc(::pysad_pipeline_builder_push_spot(handle_.get(), q, num_init, level, depth, max_peaks), "add_spot failed");
+        return *this;
+    }
+
+    PipelineBuilder& add_conformal_tsfm(double alpha, double gamma, size_t window_size = 500, const char* method = "simple", double momentum_bw = 0.95, bool clip_alpha = true) {
+        detail::check_rc(::pysad_pipeline_builder_push_conformal_tsfm(handle_.get(), alpha, gamma, window_size, method, momentum_bw, clip_alpha), "add_conformal_tsfm failed");
         return *this;
     }
 
@@ -731,7 +801,72 @@ public:
         : Detector(Detector::zero_shot_embedding(anchors, num_anchors, embedding_dim, temperature, normalize)) {}
 };
 
-// Drift Meters, Postprocessors, and Metrics RAII wrappers
+// Preprocessors, Drift Meters, Postprocessors, Calibrators, and Metrics RAII wrappers
+class Preprocessor {
+public:
+    Preprocessor() = default;
+    explicit Preprocessor(PySadPreprocessor* raw, size_t out_multiplier = 1, size_t fixed_out = 0) noexcept
+        : handle_(raw), out_multiplier_(out_multiplier), fixed_out_(fixed_out) {}
+    Preprocessor(const Preprocessor&) = delete;
+    Preprocessor& operator=(const Preprocessor&) = delete;
+    Preprocessor(Preprocessor&&) noexcept = default;
+    Preprocessor& operator=(Preprocessor&&) noexcept = default;
+
+    static Preprocessor standard_scaler() {
+        return Preprocessor(detail::check_ptr(::pysad_preprocessor_new_standard_scaler(), "Failed to create StandardScaler"));
+    }
+
+    static Preprocessor min_max_scaler() {
+        return Preprocessor(detail::check_ptr(::pysad_preprocessor_new_min_max_scaler(), "Failed to create MinMaxScaler"));
+    }
+
+    static Preprocessor instance_standard_scaler() {
+        return Preprocessor(detail::check_ptr(::pysad_preprocessor_new_instance_standard_scaler(), "Failed to create InstanceStandardScaler"));
+    }
+
+    static Preprocessor instance_unit_norm_scaler(double pow = 2.0) {
+        return Preprocessor(detail::check_ptr(::pysad_preprocessor_new_instance_unit_norm_scaler(pow), "Failed to create InstanceUnitNormScaler"));
+    }
+
+    static Preprocessor shingle(size_t shingle_size) {
+        return Preprocessor(detail::check_ptr(::pysad_preprocessor_new_shingle(shingle_size), "Failed to create ShingleTransformer"), shingle_size, 0);
+    }
+
+    static Preprocessor seasonal_trend_decomposer(size_t season_length, size_t trend_window = 0) {
+        return Preprocessor(detail::check_ptr(::pysad_preprocessor_new_seasonal_trend_decomposer(season_length, trend_window), "Failed to create SeasonalTrendDecomposer"));
+    }
+
+    static Preprocessor streamhash(size_t num_components, double density = 1.0 / 3.0) {
+        return Preprocessor(detail::check_ptr(::pysad_preprocessor_new_streamhash(num_components, density), "Failed to create StreamhashProjector"), 1, num_components);
+    }
+
+    std::vector<double> fit_transform_partial(std::span<const double> x, size_t max_out_dim = 0) {
+        const size_t cap = max_out_dim > 0 ? max_out_dim : (fixed_out_ > 0 ? fixed_out_ : x.size() * out_multiplier_);
+        std::vector<double> out(cap);
+        size_t out_len = 0;
+        detail::check_rc(::pysad_preprocessor_fit_transform_partial(handle_.get(), x.data(), x.size(), out.data(), out.size(), &out_len), "preprocessor fit_transform_partial failed");
+        out.resize(out_len);
+        return out;
+    }
+
+    std::vector<double> transform_partial(std::span<const double> x, size_t max_out_dim = 0) const {
+        const size_t cap = max_out_dim > 0 ? max_out_dim : (fixed_out_ > 0 ? fixed_out_ : x.size() * out_multiplier_);
+        std::vector<double> out(cap);
+        size_t out_len = 0;
+        detail::check_rc(::pysad_preprocessor_transform_partial(handle_.get(), x.data(), x.size(), out.data(), out.size(), &out_len), "preprocessor transform_partial failed");
+        out.resize(out_len);
+        return out;
+    }
+
+private:
+    struct Deleter {
+        void operator()(PySadPreprocessor* p) const noexcept { ::pysad_preprocessor_free(p); }
+    };
+    std::unique_ptr<PySadPreprocessor, Deleter> handle_;
+    size_t out_multiplier_ = 1;
+    size_t fixed_out_ = 0;
+};
+
 class DriftMeter {
 public:
     DriftMeter() = default;
@@ -799,6 +934,38 @@ public:
 
     static Postprocessor zscore(size_t window_size = 0) {
         return Postprocessor(detail::check_ptr(::pysad_postprocessor_new_zscore(window_size), "Failed to create ZScorePostprocessor"));
+    }
+
+    static Postprocessor median(size_t window_size = 0) {
+        return Postprocessor(detail::check_ptr(::pysad_postprocessor_new_median(window_size), "Failed to create MedianPostprocessor"));
+    }
+
+    static Postprocessor threshold_filter(double threshold) {
+        return Postprocessor(detail::check_ptr(::pysad_postprocessor_new_threshold_filter(threshold), "Failed to create ThresholdFilter"));
+    }
+
+    static Postprocessor quantile_filter(double q = 0.95) {
+        return Postprocessor(detail::check_ptr(::pysad_postprocessor_new_quantile_filter(q), "Failed to create QuantileFilter"));
+    }
+
+    static Postprocessor nonparametric_dynamic_threshold(size_t window_size = 2100, double span = 105.0, double p = 0.13, std::span<const double> z_values = {}) {
+        return Postprocessor(detail::check_ptr(::pysad_postprocessor_new_nonparametric_dynamic_threshold(window_size, span, p, z_values.empty() ? nullptr : z_values.data(), z_values.size()), "Failed to create NonparametricDynamicThresholdPostprocessor"));
+    }
+
+    static Postprocessor gaussian_tail(size_t window_size = 8000, size_t short_window_size = 10) {
+        return Postprocessor(detail::check_ptr(::pysad_postprocessor_new_gaussian_tail(window_size, short_window_size), "Failed to create GaussianTailProbabilityCalibrator"));
+    }
+
+    static Postprocessor anomaly_likelihood(size_t learning_period = 288, size_t num_estimation_samples = 100, size_t window_size = 8640, size_t reestimation_period = 100, size_t short_window_size = 10) {
+        return Postprocessor(detail::check_ptr(::pysad_postprocessor_new_anomaly_likelihood(learning_period, num_estimation_samples, window_size, reestimation_period, short_window_size), "Failed to create AnomalyLikelihoodProbabilityCalibrator"));
+    }
+
+    static Postprocessor spot(double q = 0.0001, size_t num_init = 1000, double level = 0.98, size_t depth = 0, size_t max_peaks = 1000) {
+        return Postprocessor(detail::check_ptr(::pysad_postprocessor_new_spot(q, num_init, level, depth, max_peaks), "Failed to create SPOTProbabilityCalibrator"));
+    }
+
+    static Postprocessor conformal_tsfm(double alpha, double gamma, size_t window_size = 500, const char* method = "simple", double momentum_bw = 0.95, bool clip_alpha = true) {
+        return Postprocessor(detail::check_ptr(::pysad_postprocessor_new_conformal_tsfm(alpha, gamma, window_size, method, momentum_bw, clip_alpha), "Failed to create ConformalTSFMCalibrator"));
     }
 
     double fit_transform_scalar(double score) {

@@ -204,21 +204,47 @@ PySadDetector* pysad_detector_new_zero_shot_embedding(const double* anchors, siz
 PySadPipelineBuilder* pysad_pipeline_builder_new(void);
 void pysad_pipeline_builder_free(PySadPipelineBuilder* ptr);
 int32_t pysad_pipeline_builder_push_standard_scaler(PySadPipelineBuilder* ptr);
+int32_t pysad_pipeline_builder_push_min_max_scaler(PySadPipelineBuilder* ptr);
+int32_t pysad_pipeline_builder_push_instance_standard_scaler(PySadPipelineBuilder* ptr);
+int32_t pysad_pipeline_builder_push_instance_unit_norm_scaler(PySadPipelineBuilder* ptr, double pow);
+int32_t pysad_pipeline_builder_push_shingle(PySadPipelineBuilder* ptr, size_t shingle_size);
+int32_t pysad_pipeline_builder_push_seasonal_trend_decomposer(PySadPipelineBuilder* ptr, size_t season_length, size_t trend_window);
+int32_t pysad_pipeline_builder_push_streamhash(PySadPipelineBuilder* ptr, size_t num_components, double density);
 int32_t pysad_pipeline_builder_push_one_shot_stl(PySadPipelineBuilder* ptr, size_t period, double lam, size_t num_init_periods, size_t num_iterations, size_t shift_window, double shift_threshold);
 int32_t pysad_pipeline_builder_set_detector(PySadPipelineBuilder* ptr, PySadDetector* det);
 int32_t pysad_pipeline_builder_push_conformal(PySadPipelineBuilder* ptr, size_t window_size);
 int32_t pysad_pipeline_builder_push_average_post(PySadPipelineBuilder* ptr, size_t window_size);
 int32_t pysad_pipeline_builder_push_max_post(PySadPipelineBuilder* ptr, size_t window_size);
 int32_t pysad_pipeline_builder_push_zscore_post(PySadPipelineBuilder* ptr, size_t window_size);
+int32_t pysad_pipeline_builder_push_median_post(PySadPipelineBuilder* ptr, size_t window_size);
+int32_t pysad_pipeline_builder_push_threshold_filter(PySadPipelineBuilder* ptr, double threshold);
+int32_t pysad_pipeline_builder_push_quantile_filter(PySadPipelineBuilder* ptr, double q);
+int32_t pysad_pipeline_builder_push_nonparametric_dynamic_threshold(PySadPipelineBuilder* ptr, size_t window_size, double span, double p, const double* z_values, size_t z_len);
+int32_t pysad_pipeline_builder_push_gaussian_tail(PySadPipelineBuilder* ptr, size_t window_size, size_t short_window_size);
+int32_t pysad_pipeline_builder_push_anomaly_likelihood(PySadPipelineBuilder* ptr, size_t learning_period, size_t num_estimation_samples, size_t window_size, size_t reestimation_period, size_t short_window_size);
+int32_t pysad_pipeline_builder_push_spot(PySadPipelineBuilder* ptr, double q, size_t num_init, double level, size_t depth, size_t max_peaks);
+int32_t pysad_pipeline_builder_push_conformal_tsfm(PySadPipelineBuilder* ptr, double alpha, double gamma, size_t window_size, const char* method, double momentum_bw, bool clip_alpha);
 PySadPipeline* pysad_pipeline_builder_build(PySadPipelineBuilder* ptr);
 void pysad_pipeline_free(PySadPipeline* ptr);
 int32_t pysad_pipeline_fit_score_batch(PySadPipeline* ptr, const double* x, size_t n, size_t dim, double* out_scores);
 int32_t pysad_pipeline_score_batch(PySadPipeline* ptr, const double* x, size_t n, size_t dim, double* out_scores);
 
-/* Drift Meters, Postprocessors, and Metrics C ABI */
+/* Preprocessors, Drift Meters, Postprocessors, Calibrators, and Metrics C ABI */
+typedef struct PySadPreprocessor PySadPreprocessor;
 typedef struct PySadDriftMeter PySadDriftMeter;
 typedef struct PySadPostprocessor PySadPostprocessor;
 typedef struct PySadMetric PySadMetric;
+
+PySadPreprocessor* pysad_preprocessor_new_standard_scaler(void);
+PySadPreprocessor* pysad_preprocessor_new_min_max_scaler(void);
+PySadPreprocessor* pysad_preprocessor_new_instance_standard_scaler(void);
+PySadPreprocessor* pysad_preprocessor_new_instance_unit_norm_scaler(double pow);
+PySadPreprocessor* pysad_preprocessor_new_shingle(size_t shingle_size);
+PySadPreprocessor* pysad_preprocessor_new_seasonal_trend_decomposer(size_t season_length, size_t trend_window);
+PySadPreprocessor* pysad_preprocessor_new_streamhash(size_t num_components, double density);
+void pysad_preprocessor_free(PySadPreprocessor* ptr);
+int32_t pysad_preprocessor_fit_transform_partial(PySadPreprocessor* ptr, const double* x, size_t dim, double* out, size_t out_cap, size_t* out_len);
+int32_t pysad_preprocessor_transform_partial(PySadPreprocessor* ptr, const double* x, size_t dim, double* out, size_t out_cap, size_t* out_len);
 
 PySadDriftMeter* pysad_drift_meter_new_adwin(double delta, size_t max_buckets);
 PySadDriftMeter* pysad_drift_meter_new_ddm(double warning_level, double drift_level, size_t min_num_items);
@@ -232,6 +258,14 @@ bool pysad_drift_meter_drift_detected(const PySadDriftMeter* ptr);
 PySadPostprocessor* pysad_postprocessor_new_average(size_t window_size);
 PySadPostprocessor* pysad_postprocessor_new_max(size_t window_size);
 PySadPostprocessor* pysad_postprocessor_new_zscore(size_t window_size);
+PySadPostprocessor* pysad_postprocessor_new_median(size_t window_size);
+PySadPostprocessor* pysad_postprocessor_new_threshold_filter(double threshold);
+PySadPostprocessor* pysad_postprocessor_new_quantile_filter(double q);
+PySadPostprocessor* pysad_postprocessor_new_nonparametric_dynamic_threshold(size_t window_size, double span, double p, const double* z_values, size_t z_len);
+PySadPostprocessor* pysad_postprocessor_new_gaussian_tail(size_t window_size, size_t short_window_size);
+PySadPostprocessor* pysad_postprocessor_new_anomaly_likelihood(size_t learning_period, size_t num_estimation_samples, size_t window_size, size_t reestimation_period, size_t short_window_size);
+PySadPostprocessor* pysad_postprocessor_new_spot(double q, size_t num_init, double level, size_t depth, size_t max_peaks);
+PySadPostprocessor* pysad_postprocessor_new_conformal_tsfm(double alpha, double gamma, size_t window_size, const char* method, double momentum_bw, bool clip_alpha);
 void pysad_postprocessor_free(PySadPostprocessor* ptr);
 int32_t pysad_postprocessor_fit_transform_scalar(PySadPostprocessor* ptr, double score, double* out_score);
 int32_t pysad_postprocessor_transform_scalar(const PySadPostprocessor* ptr, double score, double* out_score);

@@ -14,12 +14,18 @@ pip install pysad-kernels
 
 PySAD automatically detects `pysad_kernels` at runtime and transparently falls back to NumPy when it is not installed.
 
-## Accelerated Kernels
+## Accelerated Engines
 
-- `HalfSpaceTrees`: `half_space_trees_path` routes instances through tree heaps.
-- `RobustRandomCutForest`: `rrcf_route_to_leaf` and `rrcf_codisp_sum` accelerate dynamic tree traversal and collusive displacement scoring.
-- `LODA`: `loda_neg_log_densities` accelerates projection density scoring.
-- `StreamKMPlusPlus`: `streamkm_lloyd` accelerates weighted Lloyd coreset clustering.
+`pysad_kernels` ships **89 native Rust engines** spanning:
+
+- **63 streaming detectors** (62 detector engines, with `SeasonalESD` and `SeasonalHybridESD` sharing `SeasonalEsdEngine`)
+- **9 preprocessors, projectors & log parsers** (`StandardScaler`, `MinMaxScaler`, `InstanceStandardScaler`, `InstanceUnitNormScaler`, `ShingleTransformer`, `SeasonalTrendDecomposer`, `StreamhashProjector`, `OneShotSTL`, `DrainLogParser`)
+- **7 score postprocessors & dynamic filters** (`AveragePostprocessor`, `MaxPostprocessor`, `MedianPostprocessor`, `ZScorePostprocessor`, `ThresholdFilter`, `QuantileFilter`, `NonparametricDynamicThresholdPostprocessor`)
+- **5 probability calibrators** (`ConformalProbabilityCalibrator`, `GaussianTailProbabilityCalibrator`, `AnomalyLikelihoodProbabilityCalibrator`, `SPOTProbabilityCalibrator`, `ConformalTSFMCalibrator`)
+- **4 drift meters & 2 streaming metrics** (`ADWINMeter`, `DDMMeter`, `EDDMMeter`, `PageHinkleyMeter`, `TimeDecayedAUROCMetric`, `WindowedMetric`)
+- **Fused composite execution:** `StreamPipeline`, `ModelEnsemble`, and `DriftAdaptiveDetector` run supported components across a single native boundary, and `run_multi_stream_fit_score` parallelizes independent streams with Rayon.
+
+See the [optional Rust kernels documentation](https://pysad.readthedocs.io/en/stable/benchmarks/kernels.html) for the full component list and measured speedups.
 
 ## Links
 

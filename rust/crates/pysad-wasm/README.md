@@ -43,10 +43,11 @@ const score = model.fitScorePartial(new Float64Array([1.0, 2.0]));
 
 ## Included Components
 
-- **38 streaming detectors:** `HalfSpaceTrees`, `Loda`, `Rrcf`, `ExactStorm`, `Pewma`, `Mad`, `Sad`, `KnnCad`, `RsHash`, `XStream`, `OnlineIsolationForest`, `Damp`, `Sand`, `Expose`, `SdoStream`, `Loop`, `Teda`, `MStream`, `IncrementalLof`, `OnlineOcsvm`, `Midas`, `StreamKmPlusPlus`, `FluxEv`, `DenStream`, `KitNet`, `Absad`, `Dilof`, `Milof`, `ThreshLeap`, `Nets`, `Mcod`, `Cpod`, `Kelos`, `Stare`, `AnyOut`, `ApproxStorm`, `D3`, `OnlineKMeans`
+- **62 streaming detector classes (covering 63 PySAD detectors):** `HalfSpaceTrees`, `Loda`, `Rrcf`, `ExactStorm`, `Pewma`, `Mad`, `Sad`, `KnnCad`, `RsHash`, `XStream`, `OnlineIsolationForest`, `Damp`, `Sand`, `Expose`, `SdoStream`, `Loop`, `Teda`, `MStream`, `IncrementalLof`, `OnlineOcsvm`, `Midas`, `StreamKmPlusPlus`, `FluxEv`, `DenStream`, `KitNet`, `Absad`, `Dilof`, `Milof`, `ThreshLeap`, `Nets`, `Mcod`, `Cpod`, `Kelos`, `Stare`, `AnyOut`, `ApproxStorm`, `D3`, `OnlineKMeans`, `StreamingRhf`, `RsForest`, `MemStream`, `SmartSifter`, `SeasonalEsd`, `Htm`, `Inqmad`, `FeedbackHst`, `Gnga`, `Idks`, `MatrixProfile`, `PcbIsolationForest`, `OeSNNUAD`, `SedanSpot`, `ChangeFinder`, `StreamingAutoregressiveDetector`, `SpectralResidual`, `LocalPolynomialDetector`, `ADeMS`, `FRAHST`, `RelativeEntropy`, `HoltWinters`, `CostSensitiveStreamModel`, `ZeroShotEmbeddingDetector`
+- **9 preprocessors, projectors & log parsers:** `StandardScaler`, `MinMaxScaler`, `InstanceStandardScaler`, `InstanceUnitNormScaler`, `ShingleTransformer`, `SeasonalTrendDecomposer`, `StreamhashProjector`, `OneShotStl`, `DrainLogParser`
+- **7 score postprocessors & dynamic filters:** `AveragePostprocessor`, `MaxPostprocessor`, `MedianPostprocessor`, `ZScorePostprocessor`, `ThresholdFilter`, `QuantileFilter`, `NonparametricDynamicThresholdPostprocessor`
+- **5 probability calibrators:** `ConformalCalibrator`, `GaussianTailProbabilityCalibrator`, `AnomalyLikelihoodProbabilityCalibrator`, `SPOTProbabilityCalibrator`, `ConformalTSFMCalibrator`
 - **4 drift detectors:** `Adwin`, `Ddm`, `Eddm`, `PageHinkley`
-- **4 preprocessors & calibrators:** `StandardScaler`, `ConformalCalibrator`, `OneShotStl`, `DrainLogParser`
-- **3 score postprocessors:** `AveragePostprocessor`, `MaxPostprocessor`, `ZScorePostprocessor`
 - **2 streaming metrics:** `TimeDecayedAuroc`, `WindowedAuroc`
 
 ## License

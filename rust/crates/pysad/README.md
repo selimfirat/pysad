@@ -6,10 +6,13 @@ Pure-Rust streaming anomaly detection library (**zero Python dependency**) — t
 
 ## Features
 
-- **Streaming-first `O(1)` / bounded-memory detectors:** `HalfSpaceTrees`, `RobustRandomCutForest` (`RrcfEngine`), `LODA`, `ExactStorm`, `xStream`, `OnlineIsolationForest`, `DAMP`, `SAND`, `PEWMA`, `TEDA`, `MAD`, `SAD`, `KNN-CAD`, `RSHash`, `EXPoSE`, `SDOstream`, `LoOP`, `MStream`, `IncrementalLOF`, `OnlineOneClassSVM`, `MIDAS`, `FluxEV`, `DenStream`, `KitNET`, `ABSAD`, `DILOF`, `MiLOF`, and `StreamKM++`.
-- **Transforms & calibration:** `StandardScaler`, `OneShotSTL` online seasonal-trend decomposition, `Conformal` probability calibration, `DRAIN`, and score postprocessors (`Average`, `Max`, `ZScore`).
-- **Drift & prequential metrics:** `ADWIN`, `DDM`, `EDDM`, `PageHinkley`, `TimeDecayedAUROC`, and `WindowedAUROC`.
-- **Portable `"PSAD"` snapshots:** Serialize fitted streaming state via `to_bytes()` / `from_bytes()` and load identically across Rust, Python (`pysad`), and C/C++20 (`pysad-c`).
+- **89 Rust engines covering 63 streaming detectors (62 detector engines, with `SeasonalESD` and `SeasonalHybridESD` sharing `SeasonalEsdEngine`):** `ABSAD`, `ADeMS`, `AnyOut`, `ApproxStorm`, `ChangeFinder`, `CostSensitiveStreamModel`, `CPOD`, `D3`, `DAMP`, `DenStream`, `DILOF`, `ExactStorm`, `EXPoSE`, `FeedbackHST`, `FluxEV`, `FRAHST`, `GNGA`, `HalfSpaceTrees`, `HoltWinters`, `HTM`, `IDKS`, `IncrementalLOF`, `Inqmad`, `KELOS`, `KitNet`, `KNNCAD`, `LocalOutlierProbability`, `LocalPolynomialDetector`, `LODA`, `MatrixProfile`, `MCOD`, `MedianAbsoluteDeviation`, `MemStream`, `MIDAS`, `MiLOF`, `MStream`, `NETS`, `OeSNNUAD`, `OnlineIsolationForest`, `OnlineKMeans`, `OnlineOneClassSVM`, `PCBIsolationForest`, `PEWMA`, `RelativeEntropy`, `RobustRandomCutForest`, `RSForest`, `RSHash`, `SAND`, `SDOstream`, `SeasonalESD`, `SeasonalHybridESD`, `SedanSpot`, `SmartSifter`, `SpectralResidual`, `StandardAbsoluteDeviation`, `STARE`, `StreamingAutoregressiveDetector`, `StreamingRHF`, `StreamKMPlusPlus`, `TEDA`, `ThreshLEAP`, `xStream`, and `ZeroShotEmbeddingDetector`.
+- **9 preprocessors, projectors & log parsers:** `StandardScaler`, `MinMaxScaler`, `InstanceStandardScaler`, `InstanceUnitNormScaler`, `ShingleTransformer`, `SeasonalTrendDecomposer`, `StreamhashProjector`, `OneShotSTL`, and `DrainLogParser`.
+- **7 score postprocessors & dynamic filters:** `Average`, `Max`, `Median`, `ZScore`, `ThresholdFilter`, `QuantileFilter`, and `NonparametricDynamicThreshold`.
+- **5 probability calibrators:** `Conformal`, `GaussianTail`, `AnomalyLikelihood`, `SPOT`, and `ConformalTSFM`.
+- **4 drift meters & 2 streaming metrics:** `ADWIN`, `DDM`, `EDDM`, `PageHinkley`, `TimeDecayedAUROC`, and `WindowedAUROC`.
+- **Fused composite execution:** `StreamPipeline`, `ModelEnsemble`, and `DriftAdaptiveDetector` run supported components inside a single native boundary, with optional Rayon multi-stream parallelism.
+- **Portable `"PSAD"` snapshots:** Serialize fitted streaming state via `to_bytes()` / `from_bytes()` and load identically across Rust, Python (`pysad`), C/C++20 (`pysad-c`), and WebAssembly (`pysad`).
 - **Bit-for-bit Python seed parity:** Includes an internal `Mt19937` implementation matching NumPy's RandomState draws for randomized algorithms.
 
 ## Installation

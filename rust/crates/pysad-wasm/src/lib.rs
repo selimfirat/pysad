@@ -36,11 +36,21 @@ use pysad::statistics::{
     page_hinkley::PageHinkleyEngine,
 };
 use pysad::transforms::{
+    calibrators::{
+        AnomalyLikelihoodCalibratorEngine, ConformalTsfmCalibratorEngine,
+        GaussianTailCalibratorEngine, SpotCalibratorEngine,
+    },
     conformal::ConformalEngine,
     drain::DrainEngine,
     one_shot_stl::OneShotStlEngine,
     postprocessors::{
-        AveragePostprocessorEngine, MaxPostprocessorEngine, ZScorePostprocessorEngine,
+        AveragePostprocessorEngine, MaxPostprocessorEngine, MedianPostprocessorEngine,
+        NonparametricDynamicThresholdEngine, QuantileFilterEngine, ThresholdFilterEngine,
+        ZScorePostprocessorEngine,
+    },
+    preprocessors::{
+        InstanceStandardScalerEngine, InstanceUnitNormScalerEngine, MinMaxScalerEngine,
+        SeasonalTrendDecomposerEngine, ShingleTransformerEngine, StreamhashProjectorEngine,
     },
     standard_scaler::StandardScalerEngine,
 };
@@ -2019,6 +2029,959 @@ impl DrainLogParser {
 }
 
 // =========================================================================
+// 6 Wave F Preprocessors & Projectors
+// =========================================================================
+
+#[wasm_bindgen]
+pub struct MinMaxScaler {
+    inner: MinMaxScalerEngine,
+}
+
+#[wasm_bindgen]
+impl MinMaxScaler {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> MinMaxScaler {
+        Self {
+            inner: MinMaxScalerEngine::new(),
+        }
+    }
+
+    #[wasm_bindgen(js_name = fitPartial)]
+    pub fn fit_partial(&mut self, x: &[f64]) -> Result<(), JsError> {
+        self.inner.fit_partial(x).map_err(to_js_err)
+    }
+
+    #[wasm_bindgen(js_name = transformPartial)]
+    pub fn transform_partial(&self, x: &[f64]) -> Result<Vec<f64>, JsError> {
+        let mut out = vec![0.0f64; x.len()];
+        self.inner.transform_into(x, &mut out).map_err(to_js_err)?;
+        Ok(out)
+    }
+
+    #[wasm_bindgen(js_name = fitTransformPartial)]
+    pub fn fit_transform_partial(&mut self, x: &[f64]) -> Result<Vec<f64>, JsError> {
+        let mut out = vec![0.0f64; x.len()];
+        self.inner
+            .fit_transform_partial_into(x, &mut out)
+            .map_err(to_js_err)?;
+        Ok(out)
+    }
+
+    #[wasm_bindgen(js_name = transformBatch)]
+    pub fn transform_batch(
+        &self,
+        x: &[f64],
+        num_instances: usize,
+        num_features: usize,
+    ) -> Result<Vec<f64>, JsError> {
+        check_batch_shape(x.len(), num_instances, num_features).map_err(to_js_err)?;
+        let mut out = vec![0.0f64; x.len()];
+        self.inner
+            .transform_batch(x, num_instances, num_features, &mut out)
+            .map_err(to_js_err)?;
+        Ok(out)
+    }
+
+    #[wasm_bindgen(js_name = fitTransformBatch)]
+    pub fn fit_transform_batch(
+        &mut self,
+        x: &[f64],
+        num_instances: usize,
+        num_features: usize,
+    ) -> Result<Vec<f64>, JsError> {
+        check_batch_shape(x.len(), num_instances, num_features).map_err(to_js_err)?;
+        let mut out = vec![0.0f64; x.len()];
+        self.inner
+            .fit_transform_batch(x, num_instances, num_features, &mut out)
+            .map_err(to_js_err)?;
+        Ok(out)
+    }
+
+    #[wasm_bindgen(js_name = toBytes)]
+    pub fn to_bytes(&self) -> Vec<u8> {
+        self.inner.to_bytes()
+    }
+
+    #[wasm_bindgen(js_name = fromBytes)]
+    pub fn from_bytes(bytes: &[u8]) -> Result<MinMaxScaler, JsError> {
+        Ok(Self {
+            inner: MinMaxScalerEngine::from_bytes(bytes).map_err(to_js_err)?,
+        })
+    }
+}
+
+#[wasm_bindgen]
+pub struct InstanceStandardScaler {
+    inner: InstanceStandardScalerEngine,
+}
+
+#[wasm_bindgen]
+impl InstanceStandardScaler {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> InstanceStandardScaler {
+        Self {
+            inner: InstanceStandardScalerEngine::new(),
+        }
+    }
+
+    #[wasm_bindgen(js_name = fitPartial)]
+    pub fn fit_partial(&mut self, x: &[f64]) -> Result<(), JsError> {
+        self.inner.fit_partial(x).map_err(to_js_err)
+    }
+
+    #[wasm_bindgen(js_name = transformPartial)]
+    pub fn transform_partial(&self, x: &[f64]) -> Result<Vec<f64>, JsError> {
+        let mut out = vec![0.0f64; x.len()];
+        self.inner.transform_into(x, &mut out).map_err(to_js_err)?;
+        Ok(out)
+    }
+
+    #[wasm_bindgen(js_name = fitTransformPartial)]
+    pub fn fit_transform_partial(&mut self, x: &[f64]) -> Result<Vec<f64>, JsError> {
+        let mut out = vec![0.0f64; x.len()];
+        self.inner
+            .fit_transform_partial_into(x, &mut out)
+            .map_err(to_js_err)?;
+        Ok(out)
+    }
+
+    #[wasm_bindgen(js_name = transformBatch)]
+    pub fn transform_batch(
+        &self,
+        x: &[f64],
+        num_instances: usize,
+        num_features: usize,
+    ) -> Result<Vec<f64>, JsError> {
+        check_batch_shape(x.len(), num_instances, num_features).map_err(to_js_err)?;
+        let mut out = vec![0.0f64; x.len()];
+        self.inner
+            .transform_batch(x, num_instances, num_features, &mut out)
+            .map_err(to_js_err)?;
+        Ok(out)
+    }
+
+    #[wasm_bindgen(js_name = fitTransformBatch)]
+    pub fn fit_transform_batch(
+        &mut self,
+        x: &[f64],
+        num_instances: usize,
+        num_features: usize,
+    ) -> Result<Vec<f64>, JsError> {
+        self.transform_batch(x, num_instances, num_features)
+    }
+
+    #[wasm_bindgen(js_name = toBytes)]
+    pub fn to_bytes(&self) -> Vec<u8> {
+        self.inner.to_bytes()
+    }
+
+    #[wasm_bindgen(js_name = fromBytes)]
+    pub fn from_bytes(bytes: &[u8]) -> Result<InstanceStandardScaler, JsError> {
+        Ok(Self {
+            inner: InstanceStandardScalerEngine::from_bytes(bytes).map_err(to_js_err)?,
+        })
+    }
+}
+
+#[wasm_bindgen]
+pub struct InstanceUnitNormScaler {
+    inner: InstanceUnitNormScalerEngine,
+}
+
+#[wasm_bindgen]
+impl InstanceUnitNormScaler {
+    #[wasm_bindgen(constructor)]
+    pub fn new(pow: f64) -> InstanceUnitNormScaler {
+        Self {
+            inner: InstanceUnitNormScalerEngine::new(pow),
+        }
+    }
+
+    #[wasm_bindgen(js_name = fitPartial)]
+    pub fn fit_partial(&mut self, x: &[f64]) -> Result<(), JsError> {
+        self.inner.fit_partial(x).map_err(to_js_err)
+    }
+
+    #[wasm_bindgen(js_name = transformPartial)]
+    pub fn transform_partial(&self, x: &[f64]) -> Result<Vec<f64>, JsError> {
+        let mut out = vec![0.0f64; x.len()];
+        self.inner.transform_into(x, &mut out).map_err(to_js_err)?;
+        Ok(out)
+    }
+
+    #[wasm_bindgen(js_name = fitTransformPartial)]
+    pub fn fit_transform_partial(&mut self, x: &[f64]) -> Result<Vec<f64>, JsError> {
+        let mut out = vec![0.0f64; x.len()];
+        self.inner
+            .fit_transform_partial_into(x, &mut out)
+            .map_err(to_js_err)?;
+        Ok(out)
+    }
+
+    #[wasm_bindgen(js_name = transformBatch)]
+    pub fn transform_batch(
+        &self,
+        x: &[f64],
+        num_instances: usize,
+        num_features: usize,
+    ) -> Result<Vec<f64>, JsError> {
+        check_batch_shape(x.len(), num_instances, num_features).map_err(to_js_err)?;
+        let mut out = vec![0.0f64; x.len()];
+        self.inner
+            .transform_batch(x, num_instances, num_features, &mut out)
+            .map_err(to_js_err)?;
+        Ok(out)
+    }
+
+    #[wasm_bindgen(js_name = fitTransformBatch)]
+    pub fn fit_transform_batch(
+        &mut self,
+        x: &[f64],
+        num_instances: usize,
+        num_features: usize,
+    ) -> Result<Vec<f64>, JsError> {
+        self.transform_batch(x, num_instances, num_features)
+    }
+
+    #[wasm_bindgen(js_name = toBytes)]
+    pub fn to_bytes(&self) -> Vec<u8> {
+        self.inner.to_bytes()
+    }
+
+    #[wasm_bindgen(js_name = fromBytes)]
+    pub fn from_bytes(bytes: &[u8]) -> Result<InstanceUnitNormScaler, JsError> {
+        Ok(Self {
+            inner: InstanceUnitNormScalerEngine::from_bytes(bytes).map_err(to_js_err)?,
+        })
+    }
+}
+
+#[wasm_bindgen]
+pub struct ShingleTransformer {
+    inner: ShingleTransformerEngine,
+}
+
+#[wasm_bindgen]
+impl ShingleTransformer {
+    #[wasm_bindgen(constructor)]
+    pub fn new(shingle_size: usize) -> Result<ShingleTransformer, JsError> {
+        Ok(Self {
+            inner: ShingleTransformerEngine::new(shingle_size).map_err(to_js_err)?,
+        })
+    }
+
+    #[wasm_bindgen(js_name = fitPartial)]
+    pub fn fit_partial(&mut self, x: &[f64]) -> Result<(), JsError> {
+        self.inner.fit_partial(x).map_err(to_js_err)
+    }
+
+    #[wasm_bindgen(js_name = transformPartial)]
+    pub fn transform_partial(&self, x: &[f64]) -> Result<Vec<f64>, JsError> {
+        let mut out = Vec::new();
+        self.inner.transform_into(x, &mut out).map_err(to_js_err)?;
+        Ok(out)
+    }
+
+    #[wasm_bindgen(js_name = fitTransformPartial)]
+    pub fn fit_transform_partial(&mut self, x: &[f64]) -> Result<Vec<f64>, JsError> {
+        let mut out = Vec::new();
+        self.inner
+            .fit_transform_partial_into(x, &mut out)
+            .map_err(to_js_err)?;
+        Ok(out)
+    }
+
+    #[wasm_bindgen(js_name = transformBatch)]
+    pub fn transform_batch(
+        &self,
+        x: &[f64],
+        num_instances: usize,
+        num_features: usize,
+    ) -> Result<Vec<f64>, JsError> {
+        check_batch_shape(x.len(), num_instances, num_features).map_err(to_js_err)?;
+        self.inner
+            .transform_batch(x, num_instances, num_features)
+            .map_err(to_js_err)
+    }
+
+    #[wasm_bindgen(js_name = fitTransformBatch)]
+    pub fn fit_transform_batch(
+        &mut self,
+        x: &[f64],
+        num_instances: usize,
+        num_features: usize,
+    ) -> Result<Vec<f64>, JsError> {
+        check_batch_shape(x.len(), num_instances, num_features).map_err(to_js_err)?;
+        self.inner
+            .fit_transform_batch(x, num_instances, num_features)
+            .map_err(to_js_err)
+    }
+
+    #[wasm_bindgen(js_name = toBytes)]
+    pub fn to_bytes(&self) -> Vec<u8> {
+        self.inner.to_bytes()
+    }
+
+    #[wasm_bindgen(js_name = fromBytes)]
+    pub fn from_bytes(bytes: &[u8]) -> Result<ShingleTransformer, JsError> {
+        Ok(Self {
+            inner: ShingleTransformerEngine::from_bytes(bytes).map_err(to_js_err)?,
+        })
+    }
+}
+
+#[wasm_bindgen]
+pub struct SeasonalTrendDecomposer {
+    inner: SeasonalTrendDecomposerEngine,
+}
+
+#[wasm_bindgen]
+impl SeasonalTrendDecomposer {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        season_length: usize,
+        trend_window: Option<usize>,
+    ) -> Result<SeasonalTrendDecomposer, JsError> {
+        Ok(Self {
+            inner: SeasonalTrendDecomposerEngine::new(season_length, trend_window)
+                .map_err(to_js_err)?,
+        })
+    }
+
+    #[wasm_bindgen(js_name = fitPartial)]
+    pub fn fit_partial(&mut self, x: &[f64]) -> Result<(), JsError> {
+        self.inner.fit_partial(x).map_err(to_js_err)
+    }
+
+    #[wasm_bindgen(js_name = transformPartial)]
+    pub fn transform_partial(&self, x: &[f64]) -> Result<Vec<f64>, JsError> {
+        let mut out = vec![0.0f64; x.len()];
+        self.inner.transform_into(x, &mut out).map_err(to_js_err)?;
+        Ok(out)
+    }
+
+    #[wasm_bindgen(js_name = fitTransformPartial)]
+    pub fn fit_transform_partial(&mut self, x: &[f64]) -> Result<Vec<f64>, JsError> {
+        let mut out = vec![0.0f64; x.len()];
+        self.inner
+            .fit_transform_partial_into(x, &mut out)
+            .map_err(to_js_err)?;
+        Ok(out)
+    }
+
+    #[wasm_bindgen(js_name = transformBatch)]
+    pub fn transform_batch(
+        &self,
+        x: &[f64],
+        num_instances: usize,
+        num_features: usize,
+    ) -> Result<Vec<f64>, JsError> {
+        check_batch_shape(x.len(), num_instances, num_features).map_err(to_js_err)?;
+        let mut out = vec![0.0f64; x.len()];
+        self.inner
+            .transform_batch(x, num_instances, num_features, &mut out)
+            .map_err(to_js_err)?;
+        Ok(out)
+    }
+
+    #[wasm_bindgen(js_name = fitTransformBatch)]
+    pub fn fit_transform_batch(
+        &mut self,
+        x: &[f64],
+        num_instances: usize,
+        num_features: usize,
+    ) -> Result<Vec<f64>, JsError> {
+        check_batch_shape(x.len(), num_instances, num_features).map_err(to_js_err)?;
+        let mut out = vec![0.0f64; x.len()];
+        self.inner
+            .fit_transform_batch(x, num_instances, num_features, &mut out)
+            .map_err(to_js_err)?;
+        Ok(out)
+    }
+
+    #[wasm_bindgen(js_name = toBytes)]
+    pub fn to_bytes(&self) -> Vec<u8> {
+        self.inner.to_bytes()
+    }
+
+    #[wasm_bindgen(js_name = fromBytes)]
+    pub fn from_bytes(bytes: &[u8]) -> Result<SeasonalTrendDecomposer, JsError> {
+        Ok(Self {
+            inner: SeasonalTrendDecomposerEngine::from_bytes(bytes).map_err(to_js_err)?,
+        })
+    }
+}
+
+#[wasm_bindgen]
+pub struct StreamhashProjector {
+    inner: StreamhashProjectorEngine,
+}
+
+#[wasm_bindgen]
+impl StreamhashProjector {
+    #[wasm_bindgen(constructor)]
+    pub fn new(num_components: usize, density: f64) -> Result<StreamhashProjector, JsError> {
+        Ok(Self {
+            inner: StreamhashProjectorEngine::new(num_components, density).map_err(to_js_err)?,
+        })
+    }
+
+    #[wasm_bindgen(js_name = fitPartial)]
+    pub fn fit_partial(&mut self, x: &[f64]) -> Result<(), JsError> {
+        self.inner.fit_partial(x).map_err(to_js_err)
+    }
+
+    #[wasm_bindgen(js_name = transformPartial)]
+    pub fn transform_partial(&mut self, x: &[f64]) -> Result<Vec<f64>, JsError> {
+        let mut out = Vec::new();
+        self.inner.transform_into(x, &mut out).map_err(to_js_err)?;
+        Ok(out)
+    }
+
+    #[wasm_bindgen(js_name = fitTransformPartial)]
+    pub fn fit_transform_partial(&mut self, x: &[f64]) -> Result<Vec<f64>, JsError> {
+        let mut out = Vec::new();
+        self.inner
+            .fit_transform_partial_into(x, &mut out)
+            .map_err(to_js_err)?;
+        Ok(out)
+    }
+
+    #[wasm_bindgen(js_name = transformBatch)]
+    pub fn transform_batch(
+        &mut self,
+        x: &[f64],
+        num_instances: usize,
+        num_features: usize,
+    ) -> Result<Vec<f64>, JsError> {
+        check_batch_shape(x.len(), num_instances, num_features).map_err(to_js_err)?;
+        Ok(self.inner.transform_batch(x, num_instances, num_features))
+    }
+
+    #[wasm_bindgen(js_name = fitTransformBatch)]
+    pub fn fit_transform_batch(
+        &mut self,
+        x: &[f64],
+        num_instances: usize,
+        num_features: usize,
+    ) -> Result<Vec<f64>, JsError> {
+        self.transform_batch(x, num_instances, num_features)
+    }
+
+    #[wasm_bindgen(js_name = toBytes)]
+    pub fn to_bytes(&self) -> Vec<u8> {
+        self.inner.to_bytes()
+    }
+
+    #[wasm_bindgen(js_name = fromBytes)]
+    pub fn from_bytes(bytes: &[u8]) -> Result<StreamhashProjector, JsError> {
+        Ok(Self {
+            inner: StreamhashProjectorEngine::from_bytes(bytes).map_err(to_js_err)?,
+        })
+    }
+}
+
+// =========================================================================
+// 4 Wave F Postprocessors
+// =========================================================================
+
+#[wasm_bindgen]
+pub struct MedianPostprocessor {
+    inner: MedianPostprocessorEngine,
+}
+
+#[wasm_bindgen]
+impl MedianPostprocessor {
+    #[wasm_bindgen(constructor)]
+    pub fn new(window_size: Option<usize>) -> Result<MedianPostprocessor, JsError> {
+        Ok(Self {
+            inner: MedianPostprocessorEngine::new(window_size).map_err(to_js_err)?,
+        })
+    }
+
+    #[wasm_bindgen(js_name = fitPartial)]
+    pub fn fit_partial(&mut self, score: f64) {
+        self.inner.fit_scalar(score);
+    }
+
+    #[wasm_bindgen(js_name = transformPartial)]
+    pub fn transform_partial(&self) -> f64 {
+        self.inner.transform_scalar()
+    }
+
+    #[wasm_bindgen(js_name = fitTransformPartial)]
+    pub fn fit_transform_partial(&mut self, score: f64) -> f64 {
+        self.inner.fit_transform_scalar(score)
+    }
+
+    #[wasm_bindgen(js_name = transformBatch)]
+    pub fn transform_batch(&self, scores: &[f64]) -> Vec<f64> {
+        let v = self.inner.transform_scalar();
+        vec![v; scores.len()]
+    }
+
+    #[wasm_bindgen(js_name = fitTransformBatch)]
+    pub fn fit_transform_batch(&mut self, scores: &[f64]) -> Vec<f64> {
+        scores
+            .iter()
+            .map(|&s| self.inner.fit_transform_scalar(s))
+            .collect()
+    }
+
+    #[wasm_bindgen(js_name = toBytes)]
+    pub fn to_bytes(&self) -> Vec<u8> {
+        self.inner.to_bytes()
+    }
+
+    #[wasm_bindgen(js_name = fromBytes)]
+    pub fn from_bytes(bytes: &[u8]) -> Result<MedianPostprocessor, JsError> {
+        Ok(Self {
+            inner: MedianPostprocessorEngine::from_bytes(bytes).map_err(to_js_err)?,
+        })
+    }
+}
+
+#[wasm_bindgen]
+pub struct ThresholdFilter {
+    inner: ThresholdFilterEngine,
+}
+
+#[wasm_bindgen]
+impl ThresholdFilter {
+    #[wasm_bindgen(constructor)]
+    pub fn new(threshold: f64) -> ThresholdFilter {
+        Self {
+            inner: ThresholdFilterEngine::new(threshold),
+        }
+    }
+
+    #[wasm_bindgen(js_name = fitPartial)]
+    pub fn fit_partial(&mut self, score: f64) {
+        self.inner.fit_scalar(score);
+    }
+
+    #[wasm_bindgen(js_name = transformPartial)]
+    pub fn transform_partial(&self, score: f64) -> f64 {
+        self.inner.transform_scalar(score)
+    }
+
+    #[wasm_bindgen(js_name = fitTransformPartial)]
+    pub fn fit_transform_partial(&mut self, score: f64) -> f64 {
+        self.inner.fit_transform_scalar(score)
+    }
+
+    #[wasm_bindgen(js_name = transformBatch)]
+    pub fn transform_batch(&self, scores: &[f64]) -> Vec<f64> {
+        scores.iter().map(|&s| self.inner.transform_scalar(s)).collect()
+    }
+
+    #[wasm_bindgen(js_name = fitTransformBatch)]
+    pub fn fit_transform_batch(&mut self, scores: &[f64]) -> Vec<f64> {
+        scores
+            .iter()
+            .map(|&s| self.inner.fit_transform_scalar(s))
+            .collect()
+    }
+
+    #[wasm_bindgen(js_name = toBytes)]
+    pub fn to_bytes(&self) -> Vec<u8> {
+        self.inner.to_bytes()
+    }
+
+    #[wasm_bindgen(js_name = fromBytes)]
+    pub fn from_bytes(bytes: &[u8]) -> Result<ThresholdFilter, JsError> {
+        Ok(Self {
+            inner: ThresholdFilterEngine::from_bytes(bytes).map_err(to_js_err)?,
+        })
+    }
+}
+
+#[wasm_bindgen]
+pub struct QuantileFilter {
+    inner: QuantileFilterEngine,
+}
+
+#[wasm_bindgen]
+impl QuantileFilter {
+    #[wasm_bindgen(constructor)]
+    pub fn new(q: f64) -> Result<QuantileFilter, JsError> {
+        Ok(Self {
+            inner: QuantileFilterEngine::new(q).map_err(to_js_err)?,
+        })
+    }
+
+    #[wasm_bindgen(js_name = fitPartial)]
+    pub fn fit_partial(&mut self, score: f64) {
+        self.inner.fit_scalar(score);
+    }
+
+    #[wasm_bindgen(js_name = transformPartial)]
+    pub fn transform_partial(&self, score: f64) -> f64 {
+        self.inner.transform_scalar(score)
+    }
+
+    #[wasm_bindgen(js_name = fitTransformPartial)]
+    pub fn fit_transform_partial(&mut self, score: f64) -> f64 {
+        self.inner.fit_transform_scalar(score)
+    }
+
+    #[wasm_bindgen(js_name = transformBatch)]
+    pub fn transform_batch(&self, scores: &[f64]) -> Vec<f64> {
+        scores.iter().map(|&s| self.inner.transform_scalar(s)).collect()
+    }
+
+    #[wasm_bindgen(js_name = fitTransformBatch)]
+    pub fn fit_transform_batch(&mut self, scores: &[f64]) -> Vec<f64> {
+        scores
+            .iter()
+            .map(|&s| self.inner.fit_transform_scalar(s))
+            .collect()
+    }
+
+    #[wasm_bindgen(js_name = toBytes)]
+    pub fn to_bytes(&self) -> Vec<u8> {
+        self.inner.to_bytes()
+    }
+
+    #[wasm_bindgen(js_name = fromBytes)]
+    pub fn from_bytes(bytes: &[u8]) -> Result<QuantileFilter, JsError> {
+        Ok(Self {
+            inner: QuantileFilterEngine::from_bytes(bytes).map_err(to_js_err)?,
+        })
+    }
+}
+
+#[wasm_bindgen]
+pub struct NonparametricDynamicThresholdPostprocessor {
+    inner: NonparametricDynamicThresholdEngine,
+}
+
+#[wasm_bindgen]
+impl NonparametricDynamicThresholdPostprocessor {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        window_size: usize,
+        span: f64,
+        p: f64,
+        z_values: Option<Vec<f64>>,
+    ) -> Result<NonparametricDynamicThresholdPostprocessor, JsError> {
+        Ok(Self {
+            inner: NonparametricDynamicThresholdEngine::new(window_size, span, p, z_values)
+                .map_err(to_js_err)?,
+        })
+    }
+
+    #[wasm_bindgen(js_name = fitPartial)]
+    pub fn fit_partial(&mut self, score: f64) -> Result<(), JsError> {
+        self.inner.fit_scalar(score).map_err(to_js_err)
+    }
+
+    #[wasm_bindgen(js_name = transformPartial)]
+    pub fn transform_partial(&self) -> f64 {
+        self.inner.transform_scalar()
+    }
+
+    #[wasm_bindgen(js_name = fitTransformPartial)]
+    pub fn fit_transform_partial(&mut self, score: f64) -> Result<f64, JsError> {
+        self.inner.fit_transform_scalar(score).map_err(to_js_err)
+    }
+
+    #[wasm_bindgen(js_name = transformBatch)]
+    pub fn transform_batch(&self, scores: &[f64]) -> Vec<f64> {
+        let v = self.inner.transform_scalar();
+        vec![v; scores.len()]
+    }
+
+    #[wasm_bindgen(js_name = fitTransformBatch)]
+    pub fn fit_transform_batch(&mut self, scores: &[f64]) -> Result<Vec<f64>, JsError> {
+        let mut out = Vec::with_capacity(scores.len());
+        for &s in scores {
+            out.push(self.inner.fit_transform_scalar(s).map_err(to_js_err)?);
+        }
+        Ok(out)
+    }
+
+    #[wasm_bindgen(js_name = toBytes)]
+    pub fn to_bytes(&self) -> Vec<u8> {
+        self.inner.to_bytes()
+    }
+
+    #[wasm_bindgen(js_name = fromBytes)]
+    pub fn from_bytes(bytes: &[u8]) -> Result<NonparametricDynamicThresholdPostprocessor, JsError> {
+        Ok(Self {
+            inner: NonparametricDynamicThresholdEngine::from_bytes(bytes).map_err(to_js_err)?,
+        })
+    }
+}
+
+// =========================================================================
+// 4 Wave F Probability Calibrators
+// =========================================================================
+
+#[wasm_bindgen]
+pub struct GaussianTailProbabilityCalibrator {
+    inner: GaussianTailCalibratorEngine,
+}
+
+#[wasm_bindgen]
+impl GaussianTailProbabilityCalibrator {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        window_size: Option<usize>,
+        short_window_size: usize,
+    ) -> Result<GaussianTailProbabilityCalibrator, JsError> {
+        Ok(Self {
+            inner: GaussianTailCalibratorEngine::new(window_size, short_window_size)
+                .map_err(to_js_err)?,
+        })
+    }
+
+    #[wasm_bindgen(js_name = fitPartial)]
+    pub fn fit_partial(&mut self, score: f64) {
+        self.inner.fit_scalar(score);
+    }
+
+    #[wasm_bindgen(js_name = transformPartial)]
+    pub fn transform_partial(&self, score: f64) -> f64 {
+        self.inner.transform_scalar(score)
+    }
+
+    #[wasm_bindgen(js_name = fitTransformPartial)]
+    pub fn fit_transform_partial(&mut self, score: f64) -> f64 {
+        self.inner.fit_transform_scalar(score)
+    }
+
+    #[wasm_bindgen(js_name = transformBatch)]
+    pub fn transform_batch(&self, scores: &[f64]) -> Vec<f64> {
+        let mut out = vec![0.0f64; scores.len()];
+        self.inner.transform_batch(scores, &mut out);
+        out
+    }
+
+    #[wasm_bindgen(js_name = fitTransformBatch)]
+    pub fn fit_transform_batch(&mut self, scores: &[f64]) -> Vec<f64> {
+        let mut out = vec![0.0f64; scores.len()];
+        self.inner.fit_transform_batch(scores, &mut out);
+        out
+    }
+
+    #[wasm_bindgen(js_name = toBytes)]
+    pub fn to_bytes(&self) -> Vec<u8> {
+        self.inner.to_bytes()
+    }
+
+    #[wasm_bindgen(js_name = fromBytes)]
+    pub fn from_bytes(bytes: &[u8]) -> Result<GaussianTailProbabilityCalibrator, JsError> {
+        Ok(Self {
+            inner: GaussianTailCalibratorEngine::from_bytes(bytes).map_err(to_js_err)?,
+        })
+    }
+}
+
+#[wasm_bindgen]
+pub struct AnomalyLikelihoodProbabilityCalibrator {
+    inner: AnomalyLikelihoodCalibratorEngine,
+}
+
+#[wasm_bindgen]
+impl AnomalyLikelihoodProbabilityCalibrator {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        learning_period: usize,
+        num_estimation_samples: usize,
+        window_size: usize,
+        reestimation_period: usize,
+        short_window_size: usize,
+    ) -> Result<AnomalyLikelihoodProbabilityCalibrator, JsError> {
+        Ok(Self {
+            inner: AnomalyLikelihoodCalibratorEngine::new(
+                learning_period,
+                num_estimation_samples,
+                window_size,
+                reestimation_period,
+                short_window_size,
+            )
+            .map_err(to_js_err)?,
+        })
+    }
+
+    #[wasm_bindgen(js_name = fitPartial)]
+    pub fn fit_partial(&mut self, score: f64) {
+        self.inner.fit_scalar(score);
+    }
+
+    #[wasm_bindgen(js_name = transformPartial)]
+    pub fn transform_partial(&self, score: f64) -> f64 {
+        self.inner.transform_scalar(score)
+    }
+
+    #[wasm_bindgen(js_name = fitTransformPartial)]
+    pub fn fit_transform_partial(&mut self, score: f64) -> f64 {
+        self.inner.fit_transform_scalar(score)
+    }
+
+    #[wasm_bindgen(js_name = transformBatch)]
+    pub fn transform_batch(&self, scores: &[f64]) -> Vec<f64> {
+        let mut out = vec![0.0f64; scores.len()];
+        self.inner.transform_batch(scores, &mut out);
+        out
+    }
+
+    #[wasm_bindgen(js_name = fitTransformBatch)]
+    pub fn fit_transform_batch(&mut self, scores: &[f64]) -> Vec<f64> {
+        let mut out = vec![0.0f64; scores.len()];
+        self.inner.fit_transform_batch(scores, &mut out);
+        out
+    }
+
+    #[wasm_bindgen(js_name = toBytes)]
+    pub fn to_bytes(&self) -> Vec<u8> {
+        self.inner.to_bytes()
+    }
+
+    #[wasm_bindgen(js_name = fromBytes)]
+    pub fn from_bytes(bytes: &[u8]) -> Result<AnomalyLikelihoodProbabilityCalibrator, JsError> {
+        Ok(Self {
+            inner: AnomalyLikelihoodCalibratorEngine::from_bytes(bytes).map_err(to_js_err)?,
+        })
+    }
+}
+
+#[wasm_bindgen]
+pub struct SPOTProbabilityCalibrator {
+    inner: SpotCalibratorEngine,
+}
+
+#[wasm_bindgen]
+impl SPOTProbabilityCalibrator {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        q: f64,
+        num_init: usize,
+        level: f64,
+        depth: usize,
+        max_peaks: usize,
+    ) -> Result<SPOTProbabilityCalibrator, JsError> {
+        Ok(Self {
+            inner: SpotCalibratorEngine::new(q, num_init, level, depth, max_peaks)
+                .map_err(to_js_err)?,
+        })
+    }
+
+    #[wasm_bindgen(js_name = fitPartial)]
+    pub fn fit_partial(&mut self, score: f64) {
+        self.inner.fit_scalar(score);
+    }
+
+    #[wasm_bindgen(js_name = transformPartial)]
+    pub fn transform_partial(&self, score: f64) -> f64 {
+        self.inner.transform_scalar(score)
+    }
+
+    #[wasm_bindgen(js_name = fitTransformPartial)]
+    pub fn fit_transform_partial(&mut self, score: f64) -> f64 {
+        self.inner.fit_transform_scalar(score)
+    }
+
+    #[wasm_bindgen(js_name = transformBatch)]
+    pub fn transform_batch(&self, scores: &[f64]) -> Vec<f64> {
+        let mut out = vec![0.0f64; scores.len()];
+        self.inner.transform_batch(scores, &mut out);
+        out
+    }
+
+    #[wasm_bindgen(js_name = fitTransformBatch)]
+    pub fn fit_transform_batch(&mut self, scores: &[f64]) -> Vec<f64> {
+        let mut out = vec![0.0f64; scores.len()];
+        self.inner.fit_transform_batch(scores, &mut out);
+        out
+    }
+
+    #[wasm_bindgen(js_name = toBytes)]
+    pub fn to_bytes(&self) -> Vec<u8> {
+        self.inner.to_bytes()
+    }
+
+    #[wasm_bindgen(js_name = fromBytes)]
+    pub fn from_bytes(bytes: &[u8]) -> Result<SPOTProbabilityCalibrator, JsError> {
+        Ok(Self {
+            inner: SpotCalibratorEngine::from_bytes(bytes).map_err(to_js_err)?,
+        })
+    }
+}
+
+#[wasm_bindgen]
+pub struct ConformalTSFMCalibrator {
+    inner: ConformalTsfmCalibratorEngine,
+}
+
+#[wasm_bindgen]
+impl ConformalTSFMCalibrator {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        alpha: f64,
+        gamma: f64,
+        window_size: usize,
+        method: &str,
+        momentum_bw: f64,
+        clip_alpha: bool,
+    ) -> Result<ConformalTSFMCalibrator, JsError> {
+        Ok(Self {
+            inner: ConformalTsfmCalibratorEngine::new(
+                alpha,
+                gamma,
+                window_size,
+                method,
+                momentum_bw,
+                clip_alpha,
+            )
+            .map_err(to_js_err)?,
+        })
+    }
+
+    #[wasm_bindgen(js_name = fitPartial)]
+    pub fn fit_partial(&mut self, score: f64) {
+        self.inner.fit_scalar(score);
+    }
+
+    #[wasm_bindgen(js_name = transformPartial)]
+    pub fn transform_partial(&self, score: f64) -> f64 {
+        self.inner.transform_scalar(score)
+    }
+
+    #[wasm_bindgen(js_name = fitTransformPartial)]
+    pub fn fit_transform_partial(&mut self, score: f64) -> f64 {
+        self.inner.fit_transform_scalar(score)
+    }
+
+    #[wasm_bindgen(js_name = transformBatch)]
+    pub fn transform_batch(&self, scores: &[f64]) -> Vec<f64> {
+        let mut out = vec![0.0f64; scores.len()];
+        self.inner.transform_batch(scores, &mut out);
+        out
+    }
+
+    #[wasm_bindgen(js_name = fitTransformBatch)]
+    pub fn fit_transform_batch(&mut self, scores: &[f64]) -> Vec<f64> {
+        let mut out = vec![0.0f64; scores.len()];
+        self.inner.fit_transform_batch(scores, &mut out);
+        out
+    }
+
+    #[wasm_bindgen(js_name = toBytes)]
+    pub fn to_bytes(&self) -> Vec<u8> {
+        self.inner.to_bytes()
+    }
+
+    #[wasm_bindgen(js_name = fromBytes)]
+    pub fn from_bytes(bytes: &[u8]) -> Result<ConformalTSFMCalibrator, JsError> {
+        Ok(Self {
+            inner: ConformalTsfmCalibratorEngine::from_bytes(bytes).map_err(to_js_err)?,
+        })
+    }
+}
+
+// =========================================================================
 // 2 Streaming Evaluation Metrics
 // =========================================================================
 
@@ -2400,5 +3363,71 @@ mod tests {
             ZeroShotEmbeddingEngine::to_bytes,
             ZeroShotEmbeddingEngine::from_bytes,
         );
+    }
+
+    #[test]
+    fn wave_f_engines_run_and_roundtrip() {
+        let data = [0.2, 0.5, 0.8, 0.4, 0.7, 1.0, 0.1, 0.3, 0.6];
+        let mut out = vec![0.0f64; 9];
+
+        let mut mm = MinMaxScalerEngine::new();
+        mm.fit_transform_batch(&data, 3, 3, &mut out).unwrap();
+        assert!(MinMaxScalerEngine::from_bytes(&mm.to_bytes()).is_ok());
+
+        let iss = InstanceStandardScalerEngine::new();
+        iss.transform_batch(&data, 3, 3, &mut out).unwrap();
+        assert!(InstanceStandardScalerEngine::from_bytes(&iss.to_bytes()).is_ok());
+
+        let iun = InstanceUnitNormScalerEngine::new(2.0);
+        iun.transform_batch(&data, 3, 3, &mut out).unwrap();
+        assert!(InstanceUnitNormScalerEngine::from_bytes(&iun.to_bytes()).is_ok());
+
+        let mut sh = ShingleTransformerEngine::new(2).unwrap();
+        let sh_out = sh.fit_transform_batch(&data, 3, 3).unwrap();
+        assert_eq!(sh_out.len(), 18);
+        assert!(ShingleTransformerEngine::from_bytes(&sh.to_bytes()).is_ok());
+
+        let mut dec = SeasonalTrendDecomposerEngine::new(2, None).unwrap();
+        dec.fit_transform_batch(&data, 3, 3, &mut out).unwrap();
+        assert!(SeasonalTrendDecomposerEngine::from_bytes(&dec.to_bytes()).is_ok());
+
+        let mut sp = StreamhashProjectorEngine::new(2, 1.0 / 3.0).unwrap();
+        let sp_out = sp.transform_batch(&data, 3, 3);
+        assert_eq!(sp_out.len(), 6);
+        assert!(StreamhashProjectorEngine::from_bytes(&sp.to_bytes()).is_ok());
+
+        let scores = [0.1, 0.2, 0.5, 0.8, 0.9, 1.5, 0.3, 0.4];
+        let mut med = MedianPostprocessorEngine::new(Some(4)).unwrap();
+        assert!(med.fit_transform_scalar(0.5).is_finite());
+        assert!(MedianPostprocessorEngine::from_bytes(&med.to_bytes()).is_ok());
+
+        let thr = ThresholdFilterEngine::new(0.5);
+        assert_eq!(thr.transform_scalar(0.8), 1.0);
+        assert!(ThresholdFilterEngine::from_bytes(&thr.to_bytes()).is_ok());
+
+        let mut qf = QuantileFilterEngine::new(0.8).unwrap();
+        assert!(qf.fit_transform_scalar(0.5).is_finite());
+        assert!(QuantileFilterEngine::from_bytes(&qf.to_bytes()).is_ok());
+
+        let mut ndt = NonparametricDynamicThresholdEngine::new(16, 4.0, 0.13, None).unwrap();
+        assert!(ndt.fit_transform_scalar(0.5).unwrap().is_finite());
+        assert!(NonparametricDynamicThresholdEngine::from_bytes(&ndt.to_bytes()).is_ok());
+
+        let mut cal_out = vec![0.0f64; scores.len()];
+        let mut gt = GaussianTailCalibratorEngine::new(Some(16), 2).unwrap();
+        gt.fit_transform_batch(&scores, &mut cal_out);
+        assert!(GaussianTailCalibratorEngine::from_bytes(&gt.to_bytes()).is_ok());
+
+        let mut al = AnomalyLikelihoodCalibratorEngine::new(2, 2, 8, 2, 2).unwrap();
+        al.fit_transform_batch(&scores, &mut cal_out);
+        assert!(AnomalyLikelihoodCalibratorEngine::from_bytes(&al.to_bytes()).is_ok());
+
+        let mut spot = SpotCalibratorEngine::new(0.01, 4, 0.95, 0, 20).unwrap();
+        spot.fit_transform_batch(&scores, &mut cal_out);
+        assert!(SpotCalibratorEngine::from_bytes(&spot.to_bytes()).is_ok());
+
+        let mut ctsfm = ConformalTsfmCalibratorEngine::new(0.1, 0.05, 8, "simple", 0.95, true).unwrap();
+        ctsfm.fit_transform_batch(&scores, &mut cal_out);
+        assert!(ConformalTsfmCalibratorEngine::from_bytes(&ctsfm.to_bytes()).is_ok());
     }
 }

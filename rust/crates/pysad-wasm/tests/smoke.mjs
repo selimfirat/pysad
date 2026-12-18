@@ -132,4 +132,64 @@ okmOrig.fitScoreBatch(tier1Batch, 5, 2);
 const okmRestored = wasm.OnlineKMeans.fromBytes(okmOrig.toBytes());
 assert.ok(Math.abs(okmRestored.scorePartial(probe) - okmOrig.scorePartial(probe)) < 1e-12);
 
+// 6. Wave F preprocessors, projectors, postprocessors, and calibrators
+const wfData = new Float64Array([0.2, 0.5, 0.8, 0.4, 0.7, 1.0, 0.1, 0.3, 0.6]);
+const wfScores = new Float64Array([0.1, 0.2, 0.5, 0.8, 0.9, 1.5, 0.3, 0.4]);
+
+const mm = new wasm.MinMaxScaler();
+assert.equal(mm.fitTransformBatch(wfData, 3, 3).length, 9);
+assert.equal(wasm.MinMaxScaler.fromBytes(mm.toBytes()).transformPartial(new Float64Array([0.2, 0.5, 0.8])).length, 3);
+
+const iss = new wasm.InstanceStandardScaler();
+assert.equal(iss.fitTransformBatch(wfData, 3, 3).length, 9);
+assert.equal(wasm.InstanceStandardScaler.fromBytes(iss.toBytes()).transformPartial(new Float64Array([0.2, 0.5, 0.8])).length, 3);
+
+const iun = new wasm.InstanceUnitNormScaler(2.0);
+assert.equal(iun.fitTransformBatch(wfData, 3, 3).length, 9);
+assert.equal(wasm.InstanceUnitNormScaler.fromBytes(iun.toBytes()).transformPartial(new Float64Array([0.2, 0.5, 0.8])).length, 3);
+
+const sh = new wasm.ShingleTransformer(2);
+assert.equal(sh.fitTransformBatch(wfData, 3, 3).length, 18);
+assert.equal(wasm.ShingleTransformer.fromBytes(sh.toBytes()).transformPartial(new Float64Array([0.2, 0.5, 0.8])).length, 6);
+
+const dec = new wasm.SeasonalTrendDecomposer(2, undefined);
+assert.equal(dec.fitTransformBatch(wfData, 3, 3).length, 9);
+assert.equal(wasm.SeasonalTrendDecomposer.fromBytes(dec.toBytes()).transformPartial(new Float64Array([0.2, 0.5, 0.8])).length, 3);
+
+const sp = new wasm.StreamhashProjector(2, 1.0 / 3.0);
+assert.equal(sp.fitTransformBatch(wfData, 3, 3).length, 6);
+assert.equal(wasm.StreamhashProjector.fromBytes(sp.toBytes()).transformPartial(new Float64Array([0.2, 0.5, 0.8])).length, 2);
+
+const med = new wasm.MedianPostprocessor(4);
+assert.equal(med.fitTransformBatch(wfScores).length, wfScores.length);
+assert.ok(Number.isFinite(wasm.MedianPostprocessor.fromBytes(med.toBytes()).transformPartial()));
+
+const thr = new wasm.ThresholdFilter(0.5);
+assert.equal(thr.fitTransformPartial(0.8), 1.0);
+assert.equal(wasm.ThresholdFilter.fromBytes(thr.toBytes()).transformPartial(0.2), 0.0);
+
+const qf = new wasm.QuantileFilter(0.8);
+assert.equal(qf.fitTransformBatch(wfScores).length, wfScores.length);
+assert.ok(Number.isFinite(wasm.QuantileFilter.fromBytes(qf.toBytes()).transformPartial(0.9)));
+
+const ndt = new wasm.NonparametricDynamicThresholdPostprocessor(16, 4.0, 0.13, undefined);
+assert.equal(ndt.fitTransformBatch(wfScores).length, wfScores.length);
+assert.ok(Number.isFinite(wasm.NonparametricDynamicThresholdPostprocessor.fromBytes(ndt.toBytes()).transformPartial()));
+
+const gt = new wasm.GaussianTailProbabilityCalibrator(16, 2);
+assert.equal(gt.fitTransformBatch(wfScores).length, wfScores.length);
+assert.ok(Number.isFinite(wasm.GaussianTailProbabilityCalibrator.fromBytes(gt.toBytes()).transformPartial(0.7)));
+
+const al = new wasm.AnomalyLikelihoodProbabilityCalibrator(2, 2, 8, 2, 2);
+assert.equal(al.fitTransformBatch(wfScores).length, wfScores.length);
+assert.ok(Number.isFinite(wasm.AnomalyLikelihoodProbabilityCalibrator.fromBytes(al.toBytes()).transformPartial(0.7)));
+
+const spot = new wasm.SPOTProbabilityCalibrator(0.01, 4, 0.95, 0, 20);
+assert.equal(spot.fitTransformBatch(wfScores).length, wfScores.length);
+assert.ok(Number.isFinite(wasm.SPOTProbabilityCalibrator.fromBytes(spot.toBytes()).transformPartial(0.7)));
+
+const ctsfm = new wasm.ConformalTSFMCalibrator(0.1, 0.05, 8, "simple", 0.95, true);
+assert.equal(ctsfm.fitTransformBatch(wfScores).length, wfScores.length);
+assert.ok(Number.isFinite(wasm.ConformalTSFMCalibrator.fromBytes(ctsfm.toBytes()).transformPartial(0.7)));
+
 console.log("pysad-wasm npm smoke tests passed");

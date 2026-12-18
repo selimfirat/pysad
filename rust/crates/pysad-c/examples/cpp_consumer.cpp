@@ -122,6 +122,41 @@ int main() {
     double z_hi = zpost.fit_transform_scalar(5.0);
     CHECK(z_hi > 5.0, "ZScorePostprocessor flags elevated score");
 
+    // 5. Wave F preprocessors, postprocessors, calibrators, and fused pipeline
+    auto mm = pysad::Preprocessor::min_max_scaler();
+    auto sh = pysad::Preprocessor::shingle(2);
+    auto sp = pysad::Preprocessor::streamhash(2, 1.0 / 3.0);
+    auto mm_out = mm.fit_transform_partial(std::span<const double>{pt.data(), 3});
+    auto sh_out = sh.fit_transform_partial(std::span<const double>{pt.data(), 3});
+    auto sp_out = sp.fit_transform_partial(std::span<const double>{pt.data(), 3});
+    CHECK(mm_out.size() == 3 && sh_out.size() == 6 && sp_out.size() == 2, "Wave F preprocessors output sizes");
+
+    auto med = pysad::Postprocessor::median(8);
+    auto thr = pysad::Postprocessor::threshold_filter(0.5);
+    auto qf = pysad::Postprocessor::quantile_filter(0.9);
+    auto ndt = pysad::Postprocessor::nonparametric_dynamic_threshold(16, 4.0, 0.13);
+    auto gt = pysad::Postprocessor::gaussian_tail(16, 3);
+    auto al = pysad::Postprocessor::anomaly_likelihood(4, 4, 12, 4, 3);
+    auto spot = pysad::Postprocessor::spot(0.01, 10, 0.95, 0, 20);
+    auto ctsfm = pysad::Postprocessor::conformal_tsfm(0.1, 0.05, 16, "simple", 0.95, true);
+    CHECK(std::isfinite(med.fit_transform_scalar(0.6)) &&
+              thr.fit_transform_scalar(0.8) == 1.0 &&
+              std::isfinite(qf.fit_transform_scalar(0.6)) &&
+              std::isfinite(ndt.fit_transform_scalar(0.6)) &&
+              std::isfinite(gt.fit_transform_scalar(0.6)) &&
+              std::isfinite(al.fit_transform_scalar(0.6)) &&
+              std::isfinite(spot.fit_transform_scalar(0.6)) &&
+              std::isfinite(ctsfm.fit_transform_scalar(0.6)),
+          "Wave F postprocessors and calibrators valid");
+
+    auto pipe_f = pysad::PipelineBuilder{}
+                      .add_min_max_scaler()
+                      .set_detector(pysad::Detector::exact_storm(64, 1.0, 32, 0.05))
+                      .add_quantile_filter(0.9)
+                      .build();
+    auto pipe_f_out = pipe_f.fit_score_batch(mv, 120, 3);
+    CHECK(pipe_f_out.size() == 120 && std::isfinite(pipe_f_out.back()), "Wave F fused pipeline valid");
+
     auto td_auc = pysad::Metric::time_decayed_auroc(0.95);
     auto win_auc = pysad::Metric::windowed_auroc(6, true);
     std::vector<int64_t> y_true{0, 0, 0, 1, 1, 1, 0, 0, 0, 1, 1, 1};

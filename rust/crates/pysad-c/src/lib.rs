@@ -1,7 +1,7 @@
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
 use std::cell::RefCell;
-use std::ffi::{c_char, CString};
+use std::ffi::{c_char, CStr, CString};
 use std::ptr;
 
 use pysad::core::error::{KernelError, KernelResult};
@@ -37,10 +37,20 @@ use pysad::statistics::{
     page_hinkley::PageHinkleyEngine,
 };
 use pysad::transforms::{
+    calibrators::{
+        AnomalyLikelihoodCalibratorEngine, ConformalTsfmCalibratorEngine,
+        GaussianTailCalibratorEngine, SpotCalibratorEngine,
+    },
     conformal::ConformalEngine,
     one_shot_stl::OneShotStlEngine,
     postprocessors::{
-        AveragePostprocessorEngine, MaxPostprocessorEngine, ZScorePostprocessorEngine,
+        AveragePostprocessorEngine, MaxPostprocessorEngine, MedianPostprocessorEngine,
+        NonparametricDynamicThresholdEngine, QuantileFilterEngine, ThresholdFilterEngine,
+        ZScorePostprocessorEngine,
+    },
+    preprocessors::{
+        InstanceStandardScalerEngine, InstanceUnitNormScalerEngine, MinMaxScalerEngine,
+        SeasonalTrendDecomposerEngine, ShingleTransformerEngine, StreamhashProjectorEngine,
     },
     standard_scaler::StandardScalerEngine,
 };
@@ -2081,6 +2091,117 @@ pub extern "C" fn pysad_pipeline_builder_push_standard_scaler(
 }
 
 #[no_mangle]
+pub extern "C" fn pysad_pipeline_builder_push_min_max_scaler(
+    ptr: *mut PySadPipelineBuilder,
+) -> i32 {
+    if ptr.is_null() {
+        set_error("Null pointer");
+        return -1;
+    }
+    unsafe { &mut (*ptr).pre }.push(PreprocessorSlot::MinMaxScaler(MinMaxScalerEngine::new()));
+    0
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_pipeline_builder_push_instance_standard_scaler(
+    ptr: *mut PySadPipelineBuilder,
+) -> i32 {
+    if ptr.is_null() {
+        set_error("Null pointer");
+        return -1;
+    }
+    unsafe { &mut (*ptr).pre }.push(PreprocessorSlot::InstanceStandardScaler(
+        InstanceStandardScalerEngine::new(),
+    ));
+    0
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_pipeline_builder_push_instance_unit_norm_scaler(
+    ptr: *mut PySadPipelineBuilder,
+    pow: f64,
+) -> i32 {
+    if ptr.is_null() {
+        set_error("Null pointer");
+        return -1;
+    }
+    unsafe { &mut (*ptr).pre }.push(PreprocessorSlot::InstanceUnitNormScaler(
+        InstanceUnitNormScalerEngine::new(pow),
+    ));
+    0
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_pipeline_builder_push_shingle(
+    ptr: *mut PySadPipelineBuilder,
+    shingle_size: usize,
+) -> i32 {
+    if ptr.is_null() {
+        set_error("Null pointer");
+        return -1;
+    }
+    match ShingleTransformerEngine::new(shingle_size) {
+        Ok(eng) => {
+            unsafe { &mut (*ptr).pre }.push(PreprocessorSlot::ShingleTransformer(eng));
+            0
+        }
+        Err(e) => {
+            set_kernel_error(e);
+            -1
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_pipeline_builder_push_seasonal_trend_decomposer(
+    ptr: *mut PySadPipelineBuilder,
+    season_length: usize,
+    trend_window: usize,
+) -> i32 {
+    if ptr.is_null() {
+        set_error("Null pointer");
+        return -1;
+    }
+    let tw = if trend_window == 0 {
+        None
+    } else {
+        Some(trend_window)
+    };
+    match SeasonalTrendDecomposerEngine::new(season_length, tw) {
+        Ok(eng) => {
+            unsafe { &mut (*ptr).pre }.push(PreprocessorSlot::SeasonalTrendDecomposer(eng));
+            0
+        }
+        Err(e) => {
+            set_kernel_error(e);
+            -1
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_pipeline_builder_push_streamhash(
+    ptr: *mut PySadPipelineBuilder,
+    num_components: usize,
+    density: f64,
+) -> i32 {
+    if ptr.is_null() {
+        set_error("Null pointer");
+        return -1;
+    }
+    match StreamhashProjectorEngine::new(num_components, density) {
+        Ok(eng) => {
+            unsafe { &mut (*ptr).pre }.push(PreprocessorSlot::StreamhashProjector(eng));
+            0
+        }
+        Err(e) => {
+            set_kernel_error(e);
+            -1
+        }
+    }
+}
+
+#[no_mangle]
 pub extern "C" fn pysad_pipeline_builder_push_one_shot_stl(
     ptr: *mut PySadPipelineBuilder,
     period: usize,
@@ -2205,6 +2326,218 @@ pub extern "C" fn pysad_pipeline_builder_push_zscore_post(
     match ZScorePostprocessorEngine::new(w) {
         Ok(eng) => {
             unsafe { &mut (*ptr).post }.push(PostprocessorSlot::ZScore(eng));
+            0
+        }
+        Err(e) => {
+            set_kernel_error(e);
+            -1
+        }
+    }
+}
+
+fn c_str_or_default<'a>(ptr: *const c_char, default: &'a str) -> KernelResult<&'a str> {
+    if ptr.is_null() {
+        return Ok(default);
+    }
+    unsafe { CStr::from_ptr(ptr) }
+        .to_str()
+        .map_err(|_| KernelError::InvalidArgument("method must be valid UTF-8.".into()))
+}
+
+fn opt_f64_slice(ptr: *const f64, len: usize) -> Option<Vec<f64>> {
+    if ptr.is_null() || len == 0 {
+        None
+    } else {
+        Some(unsafe { std::slice::from_raw_parts(ptr, len) }.to_vec())
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_pipeline_builder_push_median_post(
+    ptr: *mut PySadPipelineBuilder,
+    window_size: usize,
+) -> i32 {
+    if ptr.is_null() {
+        set_error("Null pointer");
+        return -1;
+    }
+    let w = if window_size == 0 { None } else { Some(window_size) };
+    match MedianPostprocessorEngine::new(w) {
+        Ok(eng) => {
+            unsafe { &mut (*ptr).post }.push(PostprocessorSlot::Median(eng));
+            0
+        }
+        Err(e) => {
+            set_kernel_error(e);
+            -1
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_pipeline_builder_push_threshold_filter(
+    ptr: *mut PySadPipelineBuilder,
+    threshold: f64,
+) -> i32 {
+    if ptr.is_null() {
+        set_error("Null pointer");
+        return -1;
+    }
+    unsafe { &mut (*ptr).post }.push(PostprocessorSlot::ThresholdFilter(
+        ThresholdFilterEngine::new(threshold),
+    ));
+    0
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_pipeline_builder_push_quantile_filter(
+    ptr: *mut PySadPipelineBuilder,
+    q: f64,
+) -> i32 {
+    if ptr.is_null() {
+        set_error("Null pointer");
+        return -1;
+    }
+    match QuantileFilterEngine::new(q) {
+        Ok(eng) => {
+            unsafe { &mut (*ptr).post }.push(PostprocessorSlot::QuantileFilter(eng));
+            0
+        }
+        Err(e) => {
+            set_kernel_error(e);
+            -1
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_pipeline_builder_push_nonparametric_dynamic_threshold(
+    ptr: *mut PySadPipelineBuilder,
+    window_size: usize,
+    span: f64,
+    p: f64,
+    z_values: *const f64,
+    z_len: usize,
+) -> i32 {
+    if ptr.is_null() {
+        set_error("Null pointer");
+        return -1;
+    }
+    match NonparametricDynamicThresholdEngine::new(window_size, span, p, opt_f64_slice(z_values, z_len)) {
+        Ok(eng) => {
+            unsafe { &mut (*ptr).post }.push(PostprocessorSlot::NonparametricDynamicThreshold(eng));
+            0
+        }
+        Err(e) => {
+            set_kernel_error(e);
+            -1
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_pipeline_builder_push_gaussian_tail(
+    ptr: *mut PySadPipelineBuilder,
+    window_size: usize,
+    short_window_size: usize,
+) -> i32 {
+    if ptr.is_null() {
+        set_error("Null pointer");
+        return -1;
+    }
+    let w = if window_size == 0 { None } else { Some(window_size) };
+    match GaussianTailCalibratorEngine::new(w, short_window_size) {
+        Ok(eng) => {
+            unsafe { &mut (*ptr).post }.push(PostprocessorSlot::GaussianTail(eng));
+            0
+        }
+        Err(e) => {
+            set_kernel_error(e);
+            -1
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_pipeline_builder_push_anomaly_likelihood(
+    ptr: *mut PySadPipelineBuilder,
+    learning_period: usize,
+    num_estimation_samples: usize,
+    window_size: usize,
+    reestimation_period: usize,
+    short_window_size: usize,
+) -> i32 {
+    if ptr.is_null() {
+        set_error("Null pointer");
+        return -1;
+    }
+    match AnomalyLikelihoodCalibratorEngine::new(
+        learning_period,
+        num_estimation_samples,
+        window_size,
+        reestimation_period,
+        short_window_size,
+    ) {
+        Ok(eng) => {
+            unsafe { &mut (*ptr).post }.push(PostprocessorSlot::AnomalyLikelihood(eng));
+            0
+        }
+        Err(e) => {
+            set_kernel_error(e);
+            -1
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_pipeline_builder_push_spot(
+    ptr: *mut PySadPipelineBuilder,
+    q: f64,
+    num_init: usize,
+    level: f64,
+    depth: usize,
+    max_peaks: usize,
+) -> i32 {
+    if ptr.is_null() {
+        set_error("Null pointer");
+        return -1;
+    }
+    match SpotCalibratorEngine::new(q, num_init, level, depth, max_peaks) {
+        Ok(eng) => {
+            unsafe { &mut (*ptr).post }.push(PostprocessorSlot::Spot(eng));
+            0
+        }
+        Err(e) => {
+            set_kernel_error(e);
+            -1
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_pipeline_builder_push_conformal_tsfm(
+    ptr: *mut PySadPipelineBuilder,
+    alpha: f64,
+    gamma: f64,
+    window_size: usize,
+    method: *const c_char,
+    momentum_bw: f64,
+    clip_alpha: bool,
+) -> i32 {
+    if ptr.is_null() {
+        set_error("Null pointer");
+        return -1;
+    }
+    let method_str = match c_str_or_default(method, "simple") {
+        Ok(s) => s,
+        Err(e) => {
+            set_kernel_error(e);
+            return -1;
+        }
+    };
+    match ConformalTsfmCalibratorEngine::new(alpha, gamma, window_size, method_str, momentum_bw, clip_alpha) {
+        Ok(eng) => {
+            unsafe { &mut (*ptr).post }.push(PostprocessorSlot::ConformalTsfm(eng));
             0
         }
         Err(e) => {
@@ -2469,6 +2802,179 @@ pub extern "C" fn pysad_drift_meter_drift_detected(ptr: *const PySadDriftMeter) 
     unsafe { &(*ptr).0 }.drift_detected()
 }
 
+pub struct PySadPreprocessor(PreprocessorSlot);
+
+fn box_preprocessor<T>(
+    res: KernelResult<T>,
+    wrap: fn(T) -> PreprocessorSlot,
+) -> *mut PySadPreprocessor {
+    match res {
+        Ok(eng) => Box::into_raw(Box::new(PySadPreprocessor(wrap(eng)))),
+        Err(e) => {
+            set_kernel_error(e);
+            ptr::null_mut()
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_preprocessor_new_standard_scaler() -> *mut PySadPreprocessor {
+    Box::into_raw(Box::new(PySadPreprocessor(
+        PreprocessorSlot::StandardScaler(StandardScalerEngine::new()),
+    )))
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_preprocessor_new_min_max_scaler() -> *mut PySadPreprocessor {
+    Box::into_raw(Box::new(PySadPreprocessor(
+        PreprocessorSlot::MinMaxScaler(MinMaxScalerEngine::new()),
+    )))
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_preprocessor_new_instance_standard_scaler() -> *mut PySadPreprocessor {
+    Box::into_raw(Box::new(PySadPreprocessor(
+        PreprocessorSlot::InstanceStandardScaler(InstanceStandardScalerEngine::new()),
+    )))
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_preprocessor_new_instance_unit_norm_scaler(
+    pow: f64,
+) -> *mut PySadPreprocessor {
+    Box::into_raw(Box::new(PySadPreprocessor(
+        PreprocessorSlot::InstanceUnitNormScaler(InstanceUnitNormScalerEngine::new(pow)),
+    )))
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_preprocessor_new_shingle(shingle_size: usize) -> *mut PySadPreprocessor {
+    box_preprocessor(
+        ShingleTransformerEngine::new(shingle_size),
+        PreprocessorSlot::ShingleTransformer,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_preprocessor_new_seasonal_trend_decomposer(
+    season_length: usize,
+    trend_window: usize,
+) -> *mut PySadPreprocessor {
+    let tw = if trend_window == 0 {
+        None
+    } else {
+        Some(trend_window)
+    };
+    box_preprocessor(
+        SeasonalTrendDecomposerEngine::new(season_length, tw),
+        PreprocessorSlot::SeasonalTrendDecomposer,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_preprocessor_new_streamhash(
+    num_components: usize,
+    density: f64,
+) -> *mut PySadPreprocessor {
+    box_preprocessor(
+        StreamhashProjectorEngine::new(num_components, density),
+        PreprocessorSlot::StreamhashProjector,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_preprocessor_free(ptr: *mut PySadPreprocessor) {
+    if !ptr.is_null() {
+        unsafe {
+            drop(Box::from_raw(ptr));
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_preprocessor_fit_transform_partial(
+    ptr: *mut PySadPreprocessor,
+    x: *const f64,
+    dim: usize,
+    out: *mut f64,
+    out_cap: usize,
+    out_len: *mut usize,
+) -> i32 {
+    if ptr.is_null() || out_len.is_null() || (dim > 0 && x.is_null()) {
+        set_error("Null pointer");
+        return -1;
+    }
+    let slice = if dim == 0 {
+        &[]
+    } else {
+        unsafe { std::slice::from_raw_parts(x, dim) }
+    };
+    let mut buf = Vec::with_capacity(dim);
+    if let Err(e) = unsafe { &mut (*ptr).0 }.fit_transform_partial(slice, &mut buf) {
+        set_kernel_error(e);
+        return -1;
+    }
+    if buf.len() > out_cap {
+        set_error("Output buffer too small");
+        return -1;
+    }
+    if !buf.is_empty() {
+        if out.is_null() {
+            set_error("Null pointer");
+            return -1;
+        }
+        unsafe {
+            ptr::copy_nonoverlapping(buf.as_ptr(), out, buf.len());
+        }
+    }
+    unsafe {
+        *out_len = buf.len();
+    }
+    0
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_preprocessor_transform_partial(
+    ptr: *mut PySadPreprocessor,
+    x: *const f64,
+    dim: usize,
+    out: *mut f64,
+    out_cap: usize,
+    out_len: *mut usize,
+) -> i32 {
+    if ptr.is_null() || out_len.is_null() || (dim > 0 && x.is_null()) {
+        set_error("Null pointer");
+        return -1;
+    }
+    let slice = if dim == 0 {
+        &[]
+    } else {
+        unsafe { std::slice::from_raw_parts(x, dim) }
+    };
+    let mut buf = Vec::with_capacity(dim);
+    if let Err(e) = unsafe { &mut (*ptr).0 }.transform_partial(slice, &mut buf) {
+        set_kernel_error(e);
+        return -1;
+    }
+    if buf.len() > out_cap {
+        set_error("Output buffer too small");
+        return -1;
+    }
+    if !buf.is_empty() {
+        if out.is_null() {
+            set_error("Null pointer");
+            return -1;
+        }
+        unsafe {
+            ptr::copy_nonoverlapping(buf.as_ptr(), out, buf.len());
+        }
+    }
+    unsafe {
+        *out_len = buf.len();
+    }
+    0
+}
+
 pub struct PySadPostprocessor(PostprocessorSlot);
 
 fn box_postprocessor<T>(
@@ -2515,6 +3021,126 @@ pub extern "C" fn pysad_postprocessor_new_zscore(window_size: usize) -> *mut PyS
         Some(window_size)
     };
     box_postprocessor(ZScorePostprocessorEngine::new(w), PostprocessorSlot::ZScore)
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_postprocessor_new_median(window_size: usize) -> *mut PySadPostprocessor {
+    let w = if window_size == 0 {
+        None
+    } else {
+        Some(window_size)
+    };
+    box_postprocessor(MedianPostprocessorEngine::new(w), PostprocessorSlot::Median)
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_postprocessor_new_threshold_filter(
+    threshold: f64,
+) -> *mut PySadPostprocessor {
+    Box::into_raw(Box::new(PySadPostprocessor(
+        PostprocessorSlot::ThresholdFilter(ThresholdFilterEngine::new(threshold)),
+    )))
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_postprocessor_new_quantile_filter(q: f64) -> *mut PySadPostprocessor {
+    box_postprocessor(
+        QuantileFilterEngine::new(q),
+        PostprocessorSlot::QuantileFilter,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_postprocessor_new_nonparametric_dynamic_threshold(
+    window_size: usize,
+    span: f64,
+    p: f64,
+    z_values: *const f64,
+    z_len: usize,
+) -> *mut PySadPostprocessor {
+    box_postprocessor(
+        NonparametricDynamicThresholdEngine::new(window_size, span, p, opt_f64_slice(z_values, z_len)),
+        PostprocessorSlot::NonparametricDynamicThreshold,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_postprocessor_new_gaussian_tail(
+    window_size: usize,
+    short_window_size: usize,
+) -> *mut PySadPostprocessor {
+    let w = if window_size == 0 {
+        None
+    } else {
+        Some(window_size)
+    };
+    box_postprocessor(
+        GaussianTailCalibratorEngine::new(w, short_window_size),
+        PostprocessorSlot::GaussianTail,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_postprocessor_new_anomaly_likelihood(
+    learning_period: usize,
+    num_estimation_samples: usize,
+    window_size: usize,
+    reestimation_period: usize,
+    short_window_size: usize,
+) -> *mut PySadPostprocessor {
+    box_postprocessor(
+        AnomalyLikelihoodCalibratorEngine::new(
+            learning_period,
+            num_estimation_samples,
+            window_size,
+            reestimation_period,
+            short_window_size,
+        ),
+        PostprocessorSlot::AnomalyLikelihood,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_postprocessor_new_spot(
+    q: f64,
+    num_init: usize,
+    level: f64,
+    depth: usize,
+    max_peaks: usize,
+) -> *mut PySadPostprocessor {
+    box_postprocessor(
+        SpotCalibratorEngine::new(q, num_init, level, depth, max_peaks),
+        PostprocessorSlot::Spot,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn pysad_postprocessor_new_conformal_tsfm(
+    alpha: f64,
+    gamma: f64,
+    window_size: usize,
+    method: *const c_char,
+    momentum_bw: f64,
+    clip_alpha: bool,
+) -> *mut PySadPostprocessor {
+    let method_str = match c_str_or_default(method, "simple") {
+        Ok(s) => s,
+        Err(e) => {
+            set_kernel_error(e);
+            return ptr::null_mut();
+        }
+    };
+    box_postprocessor(
+        ConformalTsfmCalibratorEngine::new(
+            alpha,
+            gamma,
+            window_size,
+            method_str,
+            momentum_bw,
+            clip_alpha,
+        ),
+        PostprocessorSlot::ConformalTsfm,
+    )
 }
 
 #[no_mangle]
@@ -2832,5 +3458,136 @@ mod tests {
         assert!(pysad_detector_new_online_kmeans(10, 5, 42).is_null());
         assert!(!pysad_last_error().is_null());
         pysad_clear_error();
+    }
+
+    #[test]
+    fn wave_f_c_api_preprocessors_postprocessors_and_pipeline() {
+        let x: [f64; 3] = [0.2, 0.5, 0.8];
+        let mut buf = [0.0f64; 16];
+        let mut out_len = 0usize;
+
+        let pres = [
+            pysad_preprocessor_new_standard_scaler(),
+            pysad_preprocessor_new_min_max_scaler(),
+            pysad_preprocessor_new_instance_standard_scaler(),
+            pysad_preprocessor_new_instance_unit_norm_scaler(2.0),
+            pysad_preprocessor_new_shingle(3),
+            pysad_preprocessor_new_seasonal_trend_decomposer(4, 0),
+            pysad_preprocessor_new_streamhash(4, 1.0 / 3.0),
+        ];
+        for pre in pres {
+            assert!(!pre.is_null());
+            assert_eq!(
+                pysad_preprocessor_fit_transform_partial(
+                    pre,
+                    x.as_ptr(),
+                    3,
+                    buf.as_mut_ptr(),
+                    buf.len(),
+                    &mut out_len,
+                ),
+                0
+            );
+            assert!(out_len > 0 && buf[..out_len].iter().all(|v| v.is_finite()));
+            assert_eq!(
+                pysad_preprocessor_transform_partial(
+                    pre,
+                    x.as_ptr(),
+                    3,
+                    buf.as_mut_ptr(),
+                    buf.len(),
+                    &mut out_len,
+                ),
+                0
+            );
+            assert!(out_len > 0 && buf[..out_len].iter().all(|v| v.is_finite()));
+            pysad_preprocessor_free(pre);
+        }
+
+        // Buffer too small error path
+        let sh = pysad_preprocessor_new_shingle(3);
+        assert_eq!(
+            pysad_preprocessor_fit_transform_partial(sh, x.as_ptr(), 3, buf.as_mut_ptr(), 2, &mut out_len),
+            -1
+        );
+        assert!(!pysad_last_error().is_null());
+        pysad_clear_error();
+        pysad_preprocessor_free(sh);
+
+        let method = CString::new("simple").unwrap();
+        let posts = [
+            pysad_postprocessor_new_median(8),
+            pysad_postprocessor_new_threshold_filter(0.5),
+            pysad_postprocessor_new_quantile_filter(0.9),
+            pysad_postprocessor_new_nonparametric_dynamic_threshold(16, 4.0, 0.13, ptr::null(), 0),
+            pysad_postprocessor_new_gaussian_tail(16, 3),
+            pysad_postprocessor_new_anomaly_likelihood(4, 4, 12, 4, 3),
+            pysad_postprocessor_new_spot(0.01, 10, 0.95, 0, 20),
+            pysad_postprocessor_new_conformal_tsfm(0.1, 0.05, 16, method.as_ptr(), 0.95, true),
+        ];
+        for post in posts {
+            assert!(!post.is_null());
+            let mut val = 0.0;
+            assert_eq!(pysad_postprocessor_fit_transform_scalar(post, 0.6, &mut val), 0);
+            assert!(val.is_finite());
+            assert_eq!(pysad_postprocessor_transform_scalar(post, 0.7, &mut val), 0);
+            assert!(val.is_finite());
+            pysad_postprocessor_free(post);
+        }
+
+        // Fused pipeline with Wave F preprocessors & postprocessors
+        let builder = pysad_pipeline_builder_new();
+        assert_eq!(pysad_pipeline_builder_push_min_max_scaler(builder), 0);
+        assert_eq!(pysad_pipeline_builder_push_instance_standard_scaler(builder), 0);
+        assert_eq!(pysad_pipeline_builder_push_instance_unit_norm_scaler(builder, 2.0), 0);
+        assert_eq!(pysad_pipeline_builder_push_shingle(builder, 2), 0);
+        assert_eq!(pysad_pipeline_builder_push_seasonal_trend_decomposer(builder, 3, 0), 0);
+        assert_eq!(pysad_pipeline_builder_push_streamhash(builder, 3, 1.0 / 3.0), 0);
+        assert_eq!(
+            pysad_pipeline_builder_set_detector(
+                builder,
+                pysad_detector_new_exact_storm(16, 2.0, 8, 0.1),
+            ),
+            0
+        );
+        assert_eq!(pysad_pipeline_builder_push_median_post(builder, 4), 0);
+        assert_eq!(pysad_pipeline_builder_push_threshold_filter(builder, 0.0), 0);
+        assert_eq!(pysad_pipeline_builder_push_quantile_filter(builder, 0.9), 0);
+        assert_eq!(
+            pysad_pipeline_builder_push_nonparametric_dynamic_threshold(
+                builder,
+                16,
+                4.0,
+                0.13,
+                ptr::null(),
+                0,
+            ),
+            0
+        );
+        assert_eq!(pysad_pipeline_builder_push_gaussian_tail(builder, 16, 2), 0);
+        assert_eq!(
+            pysad_pipeline_builder_push_anomaly_likelihood(builder, 4, 4, 12, 4, 2),
+            0
+        );
+        assert_eq!(pysad_pipeline_builder_push_spot(builder, 0.01, 10, 0.95, 0, 20), 0);
+        assert_eq!(
+            pysad_pipeline_builder_push_conformal_tsfm(
+                builder,
+                0.1,
+                0.05,
+                16,
+                method.as_ptr(),
+                0.95,
+                true,
+            ),
+            0
+        );
+        let pipe = pysad_pipeline_builder_build(builder);
+        assert!(!pipe.is_null());
+        let data = [0.0, 0.1, 0.2, 0.1, 0.2, 0.3, 0.2, 0.3, 0.4, 5.0, 5.0, 5.0];
+        let mut out = [0.0f64; 4];
+        assert_eq!(pysad_pipeline_fit_score_batch(pipe, data.as_ptr(), 4, 3, out.as_mut_ptr()), 0);
+        assert!(out.iter().all(|v| v.is_finite()));
+        pysad_pipeline_free(pipe);
     }
 }

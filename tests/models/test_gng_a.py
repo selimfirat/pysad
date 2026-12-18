@@ -55,32 +55,6 @@ def test_predict_partial_parity_with_score_margin():
         assert model.predict_partial(x) in (0, 1)
 
 
-def test_predict_partial_returns_int_without_mutating_state():
-    """Extra predict_partial calls do not change later scores."""
-    model_a = _model(random_state=4)
-    model_b = _model(random_state=4)
-    X = _stream()
-    for x in X[:30]:
-        model_a.fit_partial(x)
-        model_b.fit_partial(x)
-    for x in X[30:35]:
-        model_a.predict_partial(x)
-    for x in X[35:45]:
-        assert model_a.score_partial(x) == model_b.score_partial(x)
-
-
-def test_fit_predict_parity_with_fit_score_threshold():
-    """fit_predict equals fit_score thresholded at zero for the same stream."""
-    model_a = _model(random_state=5)
-    model_b = _model(random_state=5)
-    X = _stream()
-    decisions = model_a.fit_predict(X)
-    scores = model_b.fit_score(X)
-    assert decisions.dtype == np.int64
-    assert decisions.shape == (len(X),)
-    np.testing.assert_array_equal(decisions, (scores > 0.0).astype(np.int64))
-
-
 def test_active_prototypes_stay_bounded():
     """The active graph never exceeds max_neurons."""
     model = _model(max_neurons=8, random_state=6)

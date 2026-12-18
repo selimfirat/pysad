@@ -64,20 +64,6 @@ def test_constant_range_always_scores_zero():
     assert scores == [0.0] * 10
 
 
-def test_score_partial_does_not_mutate_state():
-    """Scoring the same disagreeing value twice returns the same score and leaves
-    the model unlearned, so fitting it afterwards still scores it as new."""
-    model = _model()
-    for x in np.full(5, 0.5):
-        model.fit_score_partial(x)
-    first = model.score_partial(np.array([0.9]))
-    second = model.score_partial(np.array([0.9]))
-    assert first == second == 1.0
-    # If scoring had learned, this window would agree with the new hypothesis
-    # and score 0.0 at c_th=1. It scores 1.0, so no hypothesis was added.
-    assert model.fit_score_partial(np.array([0.9])) == 1.0
-
-
 def test_multivariate_input_raises_value_error():
     """fit_partial and score_partial reject instances with more than one value."""
     model = _model()

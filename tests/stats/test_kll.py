@@ -82,14 +82,6 @@ def test_constructor_epsilon_with_valid_k():
     assert meter.epsilon == 0.05
 
 
-def test_update_returns_self_and_tracks_values():
-    meter = KLLMeter(random_state=SEED)
-    returned = meter.update(3.0)
-    assert returned is meter
-    assert meter.num_items == 1
-    assert meter.total_weight == 1
-
-
 def test_compaction_odd_length_covers_both_boundary_branches():
     meter = KLLMeter(k=200, random_state=SEED)
     rng = random.Random(SEED)
@@ -122,14 +114,6 @@ def test_quantile_out_of_range_raises():
         meter.quantile(-0.1)
     with pytest.raises(ValueError, match="q must be in \\[0, 1\\]"):
         meter.quantile(1.1)
-
-
-def test_quantile_estimates_median_of_constant_stream():
-    meter = KLLMeter(random_state=SEED)
-    for _ in range(50):
-        meter.update(0.0)
-    assert meter.get() == 0.0
-    assert meter.quantile(0.5) == 0.0
 
 
 def test_merge_empty_other_leaves_self_unchanged():

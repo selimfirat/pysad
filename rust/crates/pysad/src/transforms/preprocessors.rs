@@ -386,46 +386,119 @@ impl ShingleTransformerEngine {
         self.fit_partial(x)
     }
 
-    pub fn fit_batch(&mut self, x: &[f64], n: usize, d: usize) -> KernelResult<()> {
-        if n > 0 && d == 0 {
+    fn validate_batch(&self, x: &[f64], n: usize, d: usize) -> KernelResult<()> {
+        if n == 0 {
+            return Ok(());
+        }
+        if d == 0 {
             return Err(KernelError::InvalidArgument(
                 "ShingleTransformer expected a 1-D point, got an input of shape (0,).".into(),
             ));
         }
-        for i in 0..n {
-            self.fit_partial(&x[i * d..(i + 1) * d])?;
+        if let Some(first) = self.recent.front() {
+            if d != first.len() {
+                return Err(KernelError::InvalidArgument(format!(
+                    "ShingleTransformer got a point with {d} features after points with {}.",
+                    first.len()
+                )));
+            }
+        }
+        if !x.iter().all(|v| v.is_finite()) {
+            return Err(KernelError::InvalidArgument(
+                "ShingleTransformer got a point with non-finite values.".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    fn build_prefix(&self, d: usize, first_row: &[f64]) -> Vec<f64> {
+        let k = self.shingle_size;
+        let mut prefix = Vec::with_capacity((k - 1) * d);
+        let missing = (k - 1).saturating_sub(self.recent.len());
+        let fill = self.recent.front().map(Vec::as_slice).unwrap_or(first_row);
+        for _ in 0..missing {
+            prefix.extend_from_slice(fill);
+        }
+        for prev in &self.recent {
+            prefix.extend_from_slice(prev);
+        }
+        prefix
+    }
+
+    pub fn fit_batch(&mut self, x: &[f64], n: usize, d: usize) -> KernelResult<()> {
+        self.validate_batch(x, n, d)?;
+        let k = self.shingle_size;
+        if n > 0 && k > 1 {
+            let keep = (k - 1).min(n);
+            for i in (n - keep)..n {
+                if self.recent.len() == k - 1 {
+                    self.recent.pop_front();
+                }
+                self.recent.push_back(x[i * d..(i + 1) * d].to_vec());
+            }
         }
         Ok(())
     }
 
     pub fn transform_batch(&self, x: &[f64], n: usize, d: usize) -> KernelResult<Vec<f64>> {
-        if n > 0 && d == 0 {
-            return Err(KernelError::InvalidArgument(
-                "ShingleTransformer expected a 1-D point, got an input of shape (0,).".into(),
-            ));
+        self.validate_batch(x, n, d)?;
+        if n == 0 {
+            return Ok(Vec::new());
         }
-        let out_d = self.shingle_size * d;
-        let mut out = Vec::with_capacity(n * out_d);
-        let mut row_out = Vec::with_capacity(out_d);
-        for i in 0..n {
-            self.transform_into(&x[i * d..(i + 1) * d], &mut row_out)?;
-            out.extend_from_slice(&row_out);
+        let k = self.shingle_size;
+        if k == 1 {
+            return Ok(x.to_vec());
+        }
+        let out_d = k * d;
+        let prefix_len = (k - 1) * d;
+        let mut out = vec![0.0f64; n * out_d];
+        if self.recent.is_empty() {
+            for (i, dst) in out.chunks_exact_mut(out_d).enumerate() {
+                let row = &x[i * d..(i + 1) * d];
+                for slot in dst.chunks_exact_mut(d) {
+                    slot.copy_from_slice(row);
+                }
+            }
+            return Ok(out);
+        }
+        let prefix = self.build_prefix(d, &x[..d]);
+        for (i, dst) in out.chunks_exact_mut(out_d).enumerate() {
+            dst[..prefix_len].copy_from_slice(&prefix);
+            dst[prefix_len..].copy_from_slice(&x[i * d..(i + 1) * d]);
         }
         Ok(out)
     }
 
     pub fn fit_transform_batch(&mut self, x: &[f64], n: usize, d: usize) -> KernelResult<Vec<f64>> {
-        if n > 0 && d == 0 {
-            return Err(KernelError::InvalidArgument(
-                "ShingleTransformer expected a 1-D point, got an input of shape (0,).".into(),
-            ));
+        self.validate_batch(x, n, d)?;
+        if n == 0 {
+            return Ok(Vec::new());
         }
-        let out_d = self.shingle_size * d;
-        let mut out = Vec::with_capacity(n * out_d);
-        let mut row_out = Vec::with_capacity(out_d);
-        for i in 0..n {
-            self.fit_transform_partial_into(&x[i * d..(i + 1) * d], &mut row_out)?;
-            out.extend_from_slice(&row_out);
+        let k = self.shingle_size;
+        if k == 1 {
+            return Ok(x.to_vec());
+        }
+        let out_d = k * d;
+        let mut out = vec![0.0f64; n * out_d];
+        let prefix = self.build_prefix(d, &x[..d]);
+        let warmup = (k - 1).min(n);
+        for (i, dst) in out.chunks_exact_mut(out_d).take(warmup).enumerate() {
+            let p_start = i * d;
+            let p_len = prefix.len() - p_start;
+            dst[..p_len].copy_from_slice(&prefix[p_start..]);
+            dst[p_len..].copy_from_slice(&x[..(i + 1) * d]);
+        }
+        for i in warmup..n {
+            let src_start = (i + 1 - k) * d;
+            let dst_start = i * out_d;
+            out[dst_start..dst_start + out_d].copy_from_slice(&x[src_start..src_start + out_d]);
+        }
+        let keep = warmup;
+        for i in (n - keep)..n {
+            if self.recent.len() == k - 1 {
+                self.recent.pop_front();
+            }
+            self.recent.push_back(x[i * d..(i + 1) * d].to_vec());
         }
         Ok(out)
     }
@@ -761,6 +834,10 @@ pub struct StreamhashProjectorEngine {
     constant: f64,
     cached_ndim: Option<usize>,
     r_mat: Vec<f64>,
+    pos_offsets: Vec<usize>,
+    pos_cols: Vec<usize>,
+    neg_offsets: Vec<usize>,
+    neg_cols: Vec<usize>,
 }
 
 impl Default for StreamhashProjectorEngine {
@@ -788,7 +865,42 @@ impl StreamhashProjectorEngine {
             constant,
             cached_ndim: None,
             r_mat: Vec::new(),
+            pos_offsets: Vec::new(),
+            pos_cols: Vec::new(),
+            neg_offsets: Vec::new(),
+            neg_cols: Vec::new(),
         })
+    }
+
+    fn rebuild_sparse(&mut self) {
+        let Some(ndim) = self.cached_ndim else {
+            self.pos_offsets.clear();
+            self.pos_cols.clear();
+            self.neg_offsets.clear();
+            self.neg_cols.clear();
+            return;
+        };
+        let m = self.num_components;
+        self.pos_offsets.clear();
+        self.pos_offsets.reserve(m + 1);
+        self.neg_offsets.clear();
+        self.neg_offsets.reserve(m + 1);
+        self.pos_cols.clear();
+        self.neg_cols.clear();
+        self.pos_offsets.push(0);
+        self.neg_offsets.push(0);
+        for i in 0..m {
+            let row = &self.r_mat[i * ndim..(i + 1) * ndim];
+            for (j, &v) in row.iter().enumerate() {
+                if v > 0.0 {
+                    self.pos_cols.push(j);
+                } else if v < 0.0 {
+                    self.neg_cols.push(j);
+                }
+            }
+            self.pos_offsets.push(self.pos_cols.len());
+            self.neg_offsets.push(self.neg_cols.len());
+        }
     }
 
     fn ensure_matrix(&mut self, ndim: usize) {
@@ -822,6 +934,22 @@ impl StreamhashProjectorEngine {
         }
         self.r_mat = r;
         self.cached_ndim = Some(ndim);
+        self.rebuild_sparse();
+    }
+
+    #[inline]
+    fn project_row_sparse(&self, row: &[f64], dst: &mut [f64]) {
+        let c = self.constant;
+        for (i, out_val) in dst.iter_mut().enumerate() {
+            let mut acc = 0.0f64;
+            for &col in &self.pos_cols[self.pos_offsets[i]..self.pos_offsets[i + 1]] {
+                acc += row[col];
+            }
+            for &col in &self.neg_cols[self.neg_offsets[i]..self.neg_offsets[i + 1]] {
+                acc -= row[col];
+            }
+            *out_val = acc * c;
+        }
     }
 
     pub fn fit_partial(&mut self, _x: &[f64]) -> KernelResult<()> {
@@ -832,8 +960,12 @@ impl StreamhashProjectorEngine {
         let d = x.len();
         self.ensure_matrix(d);
         out.resize(self.num_components, 0.0);
-        for (i, dst) in out.iter_mut().enumerate() {
-            *dst = dot_f64(&self.r_mat[i * d..(i + 1) * d], x);
+        if x.iter().all(|v| v.is_finite()) {
+            self.project_row_sparse(x, out);
+        } else {
+            for (i, dst) in out.iter_mut().enumerate() {
+                *dst = dot_f64(&self.r_mat[i * d..(i + 1) * d], x);
+            }
         }
         Ok(())
     }
@@ -849,11 +981,16 @@ impl StreamhashProjectorEngine {
         }
         self.ensure_matrix(d);
         let mut out = vec![0.0f64; n * m];
-        for r_idx in 0..n {
-            let row = &x[r_idx * d..(r_idx + 1) * d];
-            let dst = &mut out[r_idx * m..(r_idx + 1) * m];
-            for c_idx in 0..m {
-                dst[c_idx] = dot_f64(&self.r_mat[c_idx * d..(c_idx + 1) * d], row);
+        if x.iter().all(|v| v.is_finite()) {
+            for (r_idx, dst) in out.chunks_exact_mut(m).enumerate() {
+                self.project_row_sparse(&x[r_idx * d..(r_idx + 1) * d], dst);
+            }
+        } else {
+            for (r_idx, dst) in out.chunks_exact_mut(m).enumerate() {
+                let row = &x[r_idx * d..(r_idx + 1) * d];
+                for (c_idx, out_val) in dst.iter_mut().enumerate() {
+                    *out_val = dot_f64(&self.r_mat[c_idx * d..(c_idx + 1) * d], row);
+                }
             }
         }
         out
@@ -878,6 +1015,7 @@ impl StreamhashProjectorEngine {
         let mut eng = Self::new(num_components, density)?;
         eng.cached_ndim = cached_ndim;
         eng.r_mat = r_mat;
+        eng.rebuild_sparse();
         Ok(eng)
     }
 }

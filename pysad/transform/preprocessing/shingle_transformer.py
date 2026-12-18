@@ -165,20 +165,20 @@ class ShingleTransformer(BaseTransformer):
         self.fit_partial(X)
         return shingle
 
-    def _validate_batch(self, X: NDArray[Any]) -> NDArray[Any] | None:
+    def _validate_batch(self, X: NDArray[Any], *, check_finite: bool = True) -> NDArray[Any] | None:
         if not isinstance(X, np.ndarray) or X.dtype == object or X.ndim == 0:
             return None
         if X.ndim > 2:
             raise ValueError(
                 f"ShingleTransformer expected a 1-D point, got an input of shape {X.shape[1:]}."
             )
-        arr = np.asarray(X, dtype=np.float64)
+        arr = np.ascontiguousarray(X, dtype=np.float64)
         if arr.ndim == 1:
             arr = arr.reshape(-1, 1)
         n, d = arr.shape
         if n > 0 and d == 0:
             raise ValueError("ShingleTransformer expected a 1-D point, got an input of shape (0,).")
-        if n > 0:
+        if check_finite and n > 0:
             if not np.isfinite(arr).all():
                 raise ValueError("ShingleTransformer got a point with non-finite values.")
             if self.recent and d != self.recent[0].shape[0]:
@@ -191,12 +191,14 @@ class ShingleTransformer(BaseTransformer):
     def fit(self, X: NDArray[Any]) -> ShingleTransformer:
         """Adds all points in the batch to the history, keeping the last ``shingle_size - 1``."""
         X = maybe_arrow_to_numpy(X)
-        arr = self._validate_batch(X)
+        use_rs = self._rust_engine is not None and not _kernels.is_verify_mode()
+        arr = self._validate_batch(X, check_finite=not use_rs)
         if arr is None:
             super().fit(X)
             return self
-        if self._rust_engine is not None and not _kernels.is_verify_mode():
-            self._rust_engine.fit_batch(np.asarray(arr, dtype=np.float64))
+        if use_rs:
+            assert self._rust_engine is not None
+            self._rust_engine.fit_batch(arr)
             return self
         k = self.shingle_size
         if k > 1 and len(arr) > 0:
@@ -207,17 +209,17 @@ class ShingleTransformer(BaseTransformer):
     def transform(self, X: NDArray[Any]) -> NDArray[Any]:
         """Returns the shingles for all points in the batch without changing the history."""
         X = maybe_arrow_to_numpy(X)
-        arr = self._validate_batch(X)
+        use_rs = self._rust_engine is not None and not _kernels.is_verify_mode()
+        arr = self._validate_batch(X, check_finite=not use_rs)
         if arr is None:
             return super().transform(X)
         n, d = arr.shape
         k = self.shingle_size
         self.output_dims = k * d
-        if self._rust_engine is not None and not _kernels.is_verify_mode():
-            return np.asarray(
-                self._rust_engine.transform_batch(np.asarray(arr, dtype=np.float64)),
-                dtype=np.float64,
-            )
+        if use_rs:
+            assert self._rust_engine is not None
+            res: NDArray[Any] = self._rust_engine.transform_batch(arr)
+            return res
         if n == 0:
             return np.empty((0, k * d), dtype=np.float64)
         if k == 1:
@@ -236,17 +238,17 @@ class ShingleTransformer(BaseTransformer):
     def fit_transform(self, X: NDArray[Any]) -> NDArray[Any]:
         """Builds shingles for all points in stream order and updates the history."""
         X = maybe_arrow_to_numpy(X)
-        arr = self._validate_batch(X)
+        use_rs = self._rust_engine is not None and not _kernels.is_verify_mode()
+        arr = self._validate_batch(X, check_finite=not use_rs)
         if arr is None:
             return super().fit_transform(X)
         n, d = arr.shape
         k = self.shingle_size
         self.output_dims = k * d
-        if self._rust_engine is not None and not _kernels.is_verify_mode():
-            return np.asarray(
-                self._rust_engine.fit_transform_batch(np.asarray(arr, dtype=np.float64)),
-                dtype=np.float64,
-            )
+        if use_rs:
+            assert self._rust_engine is not None
+            res: NDArray[Any] = self._rust_engine.fit_transform_batch(arr)
+            return res
         if n == 0:
             return np.empty((0, k * d), dtype=np.float64)
         if k == 1:

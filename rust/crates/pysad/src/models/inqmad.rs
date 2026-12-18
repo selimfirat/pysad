@@ -1,3 +1,6 @@
+#[cfg(feature = "parallel")]
+use rayon::prelude::*;
+
 use crate::core::error::{KernelError, KernelResult};
 use crate::core::linalg::dot_f64;
 use crate::core::rng::Mt19937;
@@ -252,6 +255,103 @@ impl InqmadEngine {
     }
 
     #[allow(clippy::too_many_arguments)]
+    fn process_adapt_chunk(
+        xb_chunk: &[f32],
+        yb_chunk: &[f32],
+        target_chunk: &[f32],
+        w32: &[f32],
+        b32: &[f32],
+        d: usize,
+        dim_x: usize,
+        scale_err: f32,
+        eps_norm: f32,
+        zx_chunk: &mut [f32],
+        zy_chunk: &mut [f32],
+        px_chunk: &mut [f32],
+        py_chunk: &mut [f32],
+        dzx_chunk: &mut [f32],
+        dzy_chunk: &mut [f32],
+        gb_local: &mut [f32],
+    ) {
+        let rows = target_chunk.len();
+        unsafe {
+            matrixmultiply::sgemm(
+                rows,
+                d,
+                dim_x,
+                1.0,
+                xb_chunk.as_ptr(),
+                d as isize,
+                1,
+                w32.as_ptr(),
+                dim_x as isize,
+                1,
+                0.0,
+                zx_chunk.as_mut_ptr(),
+                dim_x as isize,
+                1,
+            );
+            matrixmultiply::sgemm(
+                rows,
+                d,
+                dim_x,
+                1.0,
+                yb_chunk.as_ptr(),
+                d as isize,
+                1,
+                w32.as_ptr(),
+                dim_x as isize,
+                1,
+                0.0,
+                zy_chunk.as_mut_ptr(),
+                dim_x as isize,
+                1,
+            );
+        }
+
+        gb_local.fill(0.0);
+        for (row, &tgt) in target_chunk.iter().enumerate() {
+            let off = row * dim_x;
+            let mut nxs = 0.0f32;
+            let mut nys = 0.0f32;
+            for c in 0..dim_x {
+                let (sx, cx) = (zx_chunk[off + c] + b32[c]).sin_cos();
+                let (sy, cy) = (zy_chunk[off + c] + b32[c]).sin_cos();
+                px_chunk[off + c] = cx;
+                py_chunk[off + c] = cy;
+                dzx_chunk[off + c] = sx;
+                dzy_chunk[off + c] = sy;
+                nxs += cx * cx;
+                nys += cy * cy;
+            }
+            let nx = nxs.sqrt().max(eps_norm);
+            let ny = nys.sqrt().max(eps_norm);
+            let inv_nx = 1.0 / nx;
+            let inv_ny = 1.0 / ny;
+            let mut approx = 0.0f32;
+            for c in 0..dim_x {
+                let pxn = px_chunk[off + c] * inv_nx;
+                let pyn = py_chunk[off + c] * inv_ny;
+                px_chunk[off + c] = pxn;
+                py_chunk[off + c] = pyn;
+                approx += pxn * pyn;
+            }
+            let err = (approx - tgt) * scale_err;
+            let neg_err_nx = -err * inv_nx;
+            let neg_err_ny = -err * inv_ny;
+            for c in 0..dim_x {
+                let pxn = px_chunk[off + c];
+                let pyn = py_chunk[off + c];
+                let dx = dzx_chunk[off + c] * ((pyn - approx * pxn) * neg_err_nx);
+                let dy = dzy_chunk[off + c] * ((pxn - approx * pyn) * neg_err_ny);
+                dzx_chunk[off + c] = dx;
+                dzy_chunk[off + c] = dy;
+                gb_local[c] += dx + dy;
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
     fn adapt_features(
         adapt_data: &[f32],
         n_adapt: usize,
@@ -293,6 +393,13 @@ impl InqmadEngine {
         let mut x_idx = vec![0usize; batch_size];
         let mut y_idx = vec![0usize; batch_size];
 
+        #[cfg(feature = "parallel")]
+        let chunk_rows = 64usize;
+        #[cfg(feature = "parallel")]
+        let num_chunks = batch_size / chunk_rows;
+        #[cfg(feature = "parallel")]
+        let mut gb_locals = vec![0.0f32; num_chunks * dim_x];
+
         for step in 1..=num_steps {
             for slot in &mut x_idx {
                 *slot = rng.randint_usize(0, n_adapt);
@@ -320,78 +427,42 @@ impl InqmadEngine {
                 *dst = src as f32;
             }
 
-            unsafe {
-                matrixmultiply::sgemm(
-                    batch_size,
-                    d,
-                    dim_x,
-                    1.0,
-                    xb.as_ptr(),
-                    d as isize,
-                    1,
-                    w32.as_ptr(),
-                    dim_x as isize,
-                    1,
-                    0.0,
-                    zx.as_mut_ptr(),
-                    dim_x as isize,
-                    1,
-                );
-                matrixmultiply::sgemm(
-                    batch_size,
-                    d,
-                    dim_x,
-                    1.0,
-                    yb.as_ptr(),
-                    d as isize,
-                    1,
-                    w32.as_ptr(),
-                    dim_x as isize,
-                    1,
-                    0.0,
-                    zy.as_mut_ptr(),
-                    dim_x as isize,
-                    1,
-                );
+            #[cfg(feature = "parallel")]
+            {
+                let row_d = chunk_rows * d;
+                let row_m = chunk_rows * dim_x;
+                zx.par_chunks_mut(row_m)
+                    .zip(zy.par_chunks_mut(row_m))
+                    .zip(px.par_chunks_mut(row_m))
+                    .zip(py.par_chunks_mut(row_m))
+                    .zip(dzx.par_chunks_mut(row_m))
+                    .zip(dzy.par_chunks_mut(row_m))
+                    .zip(gb_locals.par_chunks_mut(dim_x))
+                    .enumerate()
+                    .for_each(
+                        |(ci, ((((((zxc, zyc), pxc), pyc), dzxc), dzyc), gbl))| {
+                            let xb_c = &xb[ci * row_d..(ci + 1) * row_d];
+                            let yb_c = &yb[ci * row_d..(ci + 1) * row_d];
+                            let tgt_c = &target[ci * chunk_rows..(ci + 1) * chunk_rows];
+                            Self::process_adapt_chunk(
+                                xb_c, yb_c, tgt_c, &w32, &b32, d, dim_x, scale_err, eps_norm, zxc,
+                                zyc, pxc, pyc, dzxc, dzyc, gbl,
+                            );
+                        },
+                    );
+                gb32.fill(0.0);
+                for gbl in gb_locals.chunks_exact(dim_x) {
+                    for (dst, &src) in gb32.iter_mut().zip(gbl.iter()) {
+                        *dst += src;
+                    }
+                }
             }
-
-            for (row, &tgt) in target.iter().enumerate() {
-                let off = row * dim_x;
-                let mut nxs = 0.0f32;
-                let mut nys = 0.0f32;
-                for c in 0..dim_x {
-                    let zxv = zx[off + c] + b32[c];
-                    let zyv = zy[off + c] + b32[c];
-                    zx[off + c] = zxv;
-                    zy[off + c] = zyv;
-                    let cx = zxv.cos();
-                    let cy = zyv.cos();
-                    px[off + c] = cx;
-                    py[off + c] = cy;
-                    nxs += cx * cx;
-                    nys += cy * cy;
-                }
-                let nx = nxs.sqrt().max(eps_norm);
-                let ny = nys.sqrt().max(eps_norm);
-                let inv_nx = 1.0 / nx;
-                let inv_ny = 1.0 / ny;
-                let mut approx = 0.0f32;
-                for c in 0..dim_x {
-                    let pxn = px[off + c] * inv_nx;
-                    let pyn = py[off + c] * inv_ny;
-                    px[off + c] = pxn;
-                    py[off + c] = pyn;
-                    approx += pxn * pyn;
-                }
-                let err = (approx - tgt) * scale_err;
-                let neg_err_nx = -err * inv_nx;
-                let neg_err_ny = -err * inv_ny;
-                for c in 0..dim_x {
-                    let pxn = px[off + c];
-                    let pyn = py[off + c];
-                    dzx[off + c] = zx[off + c].sin() * ((pyn - approx * pxn) * neg_err_nx);
-                    dzy[off + c] = zy[off + c].sin() * ((pxn - approx * pyn) * neg_err_ny);
-                }
+            #[cfg(not(feature = "parallel"))]
+            {
+                Self::process_adapt_chunk(
+                    &xb, &yb, &target, &w32, &b32, d, dim_x, scale_err, eps_norm, &mut zx, &mut zy,
+                    &mut px, &mut py, &mut dzx, &mut dzy, &mut gb32,
+                );
             }
 
             unsafe {
@@ -427,16 +498,6 @@ impl InqmadEngine {
                     dim_x as isize,
                     1,
                 );
-            }
-            gb32.fill(0.0);
-            for row in 0..batch_size {
-                let off = row * dim_x;
-                for (gb, (&dx, &dy)) in gb32
-                    .iter_mut()
-                    .zip(dzx[off..off + dim_x].iter().zip(dzy[off..off + dim_x].iter()))
-                {
-                    *gb += dx + dy;
-                }
             }
 
             let lr = learning_rate + (1e-7 - learning_rate) * ((step - 1) as f64) / (num_steps as f64);

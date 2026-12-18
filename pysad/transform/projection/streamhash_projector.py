@@ -169,10 +169,10 @@ class StreamhashProjector(BaseTransformer):
             and X.ndim == 2
             and X.dtype.kind in "fiu"
         ):
-            return np.asarray(
-                self._rust_engine.transform_batch(np.asarray(X, dtype=np.float64)),
-                dtype=np.float64,
+            res: NDArray[Any] = self._rust_engine.transform_batch(
+                np.ascontiguousarray(X, dtype=np.float64)
             )
+            return res
         if isinstance(X, np.ndarray) and X.ndim == 2:
             if len(X) == 0:
                 return np.empty((0, self.n_components), dtype=np.float64)

@@ -494,7 +494,7 @@ Install the optional Rust extension with PySAD:
 
    $ pip install "pysad[kernels]"
 
-When installed, ``pysad_kernels`` accelerates 38 detectors, 4 drift meters, 4 preprocessors/calibrators, 3 postprocessors, 2 metrics, and fused :class:`~pysad.models.StreamPipeline`, :class:`~pysad.models.ModelEnsemble`, and :class:`~pysad.models.DriftAdaptiveDetector` execution automatically (with ``pysad.set_backend("python")`` to override globally).
+When installed, ``pysad_kernels`` accelerates 63 detectors, 9 preprocessors/projectors/parsers, 7 postprocessors/filters, 5 probability calibrators, 4 drift meters, 2 metrics (89 Rust engines total), and fused :class:`~pysad.models.StreamPipeline`, :class:`~pysad.models.ModelEnsemble`, and :class:`~pysad.models.DriftAdaptiveDetector` execution automatically (with ``pysad.set_backend("python")`` to override globally).
 
 Without the extension, PySAD falls back to pure Python and NumPy automatically, and pickled models work across both environments.
 

@@ -50,7 +50,7 @@ To time pure-Python vs Rust per-point (``fit_score_partial``) and batch (``fit_s
 Measured results
 ----------------
 
-On an Apple Silicon host (macOS arm64, Python 3.13.2, NumPy 2.2.6, ``benchmarks/bench_rust_kernels.py --repeats 3`` across 2,000-point streams, or 500-point streams for quadratic detectors), Rust kernels yield an **11.49x median per-point speedup** and **32.77x median batch speedup** over pure Python:
+On an Apple Silicon host (macOS arm64, Python 3.13.2, NumPy 2.2.6, ``benchmarks/bench_rust_kernels.py --repeats 3`` across 2,000-point streams, or 500-point streams for quadratic detectors), Rust kernels yield an **11.01x median per-point speedup** and **31.42x median batch speedup** over pure Python:
 
 .. list-table::
    :header-rows: 1
@@ -62,88 +62,100 @@ On an Apple Silicon host (macOS arm64, Python 3.13.2, NumPy 2.2.6, ``benchmarks/
      - Batch Rust
    * - :class:`~pysad.models.LODA`
      - 2,000
-     - 1.08M/s (28.1x)
-     - 2.68M/s (66.3x)
+     - 1.02M/s (27.5x)
+     - 2.47M/s (63.6x)
    * - :class:`~pysad.models.HalfSpaceTrees`
      - 2,000
-     - 468k/s (8.6x)
-     - 665k/s (13.0x)
+     - 462k/s (8.8x)
+     - 622k/s (11.1x)
    * - :class:`~pysad.models.RobustRandomCutForest`
      - 500
-     - 119k/s (79.4x)
-     - 133k/s (87.5x)
+     - 116k/s (76.0x)
+     - 128k/s (87.8x)
    * - :class:`~pysad.models.StreamKMPlusPlus`
      - 500
-     - 38.8k/s (44.9x)
-     - 40.3k/s (47.3x)
+     - 37.1k/s (47.0x)
+     - 40.0k/s (47.4x)
    * - :class:`~pysad.models.RSHash`
      - 2,000
-     - 611k/s (36.4x)
-     - 981k/s (56.8x)
+     - 635k/s (39.2x)
+     - 1.06M/s (61.6x)
    * - :class:`~pysad.models.ExactStorm`
      - 2,000
-     - 1.38M/s (11.5x)
-     - 5.35M/s (39.4x)
+     - 1.37M/s (11.2x)
+     - 5.74M/s (40.4x)
    * - :class:`~pysad.models.AnyOut`
      - 2,000
-     - 1.17M/s (55.9x)
-     - 3.15M/s (147.1x)
+     - 543k/s (26.3x)
+     - 2.83M/s (139.5x)
    * - :class:`~pysad.models.D3`
      - 2,000
-     - 1.02M/s (25.4x)
-     - 2.45M/s (57.2x)
+     - 927k/s (31.9x)
+     - 2.34M/s (63.7x)
    * - :class:`~pysad.models.MCOD`
      - 2,000
-     - 1.08M/s (15.8x)
-     - 2.52M/s (33.8x)
+     - 1.07M/s (15.9x)
+     - 2.47M/s (32.6x)
    * - :class:`~pysad.models.DAMP`
      - 2,000
-     - 1.08M/s (64.7x)
-     - 2.74M/s (161.1x)
+     - 823k/s (50.5x)
+     - 2.45M/s (179.6x)
+   * - :class:`~pysad.models.Inqmad`
+     - 500
+     - 11.5k/s (1.4x)
+     - 12.7k/s (1.5x)
    * - :class:`~pysad.models.OeSNNUAD`
      - 2,000
-     - 714k/s (30.3x)
-     - 1.24M/s (52.3x)
+     - 642k/s (31.2x)
+     - 1.15M/s (54.7x)
    * - :class:`~pysad.models.ChangeFinder`
      - 2,000
-     - 1.67M/s (51.0x)
-     - 11.84M/s (352.9x)
+     - 1.61M/s (58.2x)
+     - 11.50M/s (393.1x)
    * - :class:`~pysad.models.StreamingAutoregressiveDetector`
      - 2,000
-     - 1.84M/s (26.4x)
-     - 31.79M/s (446.1x)
+     - 1.63M/s (23.2x)
+     - 10.15M/s (169.4x)
    * - :class:`~pysad.transform.preprocessing.OneShotSTL`
      - 2,000
-     - 777k/s (135.4x)
-     - 1.80M/s (313.4x)
+     - 770k/s (139.7x)
+     - 1.73M/s (308.2x)
    * - :class:`~pysad.transform.preprocessing.MinMaxScaler`
      - 2,000
-     - 2.47M/s (8.6x)
-     - 73.39M/s (262.3x)
+     - 2.36M/s (9.2x)
+     - 68.67M/s (261.4x)
+   * - :class:`~pysad.transform.preprocessing.ShingleTransformer`
+     - 2,000
+     - 2.01M/s (7.0x)
+     - 246.15M/s (3.1x)
+   * - :class:`~pysad.transform.projection.StreamhashProjector`
+     - 2,000
+     - 2.18M/s (1.4x)
+     - 47.71M/s (0.9x)
    * - :class:`~pysad.transform.postprocessing.QuantileFilter`
      - 2,000
-     - 10.20M/s (10.5x)
-     - 112.15M/s (121.5x)
+     - 10.54M/s (11.0x)
+     - 112.41M/s (123.4x)
    * - :class:`~pysad.transform.postprocessing.NonparametricDynamicThresholdPostprocessor`
      - 2,000
-     - 2.84M/s (27.6x)
-     - 4.71M/s (46.4x)
+     - 2.72M/s (26.4x)
+     - 4.66M/s (44.9x)
    * - :class:`~pysad.transform.probability_calibration.ConformalTSFMCalibrator`
      - 2,000
-     - 5.32M/s (20.7x)
-     - 12.36M/s (46.6x)
+     - 5.40M/s (22.8x)
+     - 12.02M/s (49.1x)
    * - ``Pipeline[OneShotSTL|DAMP|Conformal]``
      - 2,000
-     - 327k/s (81.5x)
-     - 824k/s (198.5x)
+     - 334k/s (96.1x)
+     - 841k/s (221.8x)
    * - ``ModelEnsemble[LODA & xStream & RRCF]``
      - 500
      -
-     - 127k/s (99.0x)
+     - 108k/s (89.2x)
    * - ``Rayon 8-stream ExactStorm``
      - 16,000
      -
-     - 14.93M/s (107.7x)
+     - 15.54M/s (112.3x)
 
 Across the 17-dataset ODDS prequential benchmark (``benchmarks/results/summary.csv``, ``pysad[kernels]`` active across 43 of 44 ODDS detectors, with overall benchmark median throughput at **55.2k points/s**), median per-point latencies reach **0.001 ms** for ``DenStream``, ``CostSensitiveStreamModel``, and ``ZeroShotEmbeddingDetector``, **0.002 ms** for ``LODA`` and ``OnlineKMeans``, **0.003 ms** for ``TEDA``, **0.004 ms** for ``AnyOut``, **0.005 ms** for ``HalfSpaceTrees``, ``KitNet``, and ``ADeMS``, **0.006 ms** for ``LocalOutlierProbability`` and ``OnlineOneClassSVM``, **0.007 ms** for ``RSHash`` and ``FRAHST``, **0.008 ms** for ``ExactStorm``, ``ThreshLEAP``, and ``SmartSifter``, **0.009 ms** for ``MStream``, **0.01 ms** for ``SDOstream``, ``MCOD``, and ``IDKS``, **0.03 ms** for ``GNGA``, **0.07 ms** for ``PCBIsolationForest``, **0.13 ms** for ``ABSAD``, and **0.49 ms** for ``RobustRandomCutForest``. On 1,000,000-point synthetic streams (``benchmarks/memory_stability.py``), ``LODA`` (4.6 s), ``MedianAbsoluteDeviation`` (2.9 s), and ``StandardAbsoluteDeviation`` (2.7 s) maintain **0.05 KiB** max traced memory growth. Across all 64 detectors on 6,000-point streams (``benchmarks/results/memory.csv``), max traced memory growth is **20.3 KiB** (all 63 Rust-accelerated detectors at **0.0 KiB**).
 

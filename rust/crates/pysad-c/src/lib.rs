@@ -2335,7 +2335,7 @@ pub extern "C" fn pysad_pipeline_builder_push_zscore_post(
     }
 }
 
-fn c_str_or_default<'a>(ptr: *const c_char, default: &'a str) -> KernelResult<&'a str> {
+fn c_str_or_default(ptr: *const c_char, default: &str) -> KernelResult<&str> {
     if ptr.is_null() {
         return Ok(default);
     }

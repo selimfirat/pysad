@@ -1,4 +1,4 @@
-"""Benchmark all 51 Rust-accelerated detectors (63 engines), pipeline fusion, and multi-stream parallelism."""
+"""Benchmark all 63 Rust-accelerated detectors (89 engines), pipeline fusion, and multi-stream parallelism."""
 
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ from pysad.models import (
     D3,
     DAMP,
     DILOF,
+    FRAHST,
     GNGA,
     HTM,
     IDKS,
@@ -31,8 +32,11 @@ from pysad.models import (
     SAND,
     STARE,
     TEDA,
+    ADeMS,
     AnyOut,
     ApproxStorm,
+    ChangeFinder,
+    CostSensitiveStreamModel,
     DenStream,
     DriftAdaptiveDetector,
     ExactStorm,
@@ -40,38 +44,70 @@ from pysad.models import (
     FeedbackHST,
     FluxEV,
     HalfSpaceTrees,
+    HoltWinters,
     IncrementalLOF,
     Inqmad,
     KitNet,
     LocalOutlierProbability,
+    LocalPolynomialDetector,
     MatrixProfile,
     MedianAbsoluteDeviation,
     MemStream,
     MiLOF,
     ModelEnsemble,
     MStream,
+    OeSNNUAD,
     OnlineIsolationForest,
     OnlineKMeans,
     OnlineOneClassSVM,
     PCBIsolationForest,
+    RelativeEntropy,
     RobustRandomCutForest,
     RSForest,
     RSHash,
     SDOstream,
     SeasonalESD,
     SeasonalHybridESD,
+    SedanSpot,
     SmartSifter,
+    SpectralResidual,
     StandardAbsoluteDeviation,
+    StreamingAutoregressiveDetector,
     StreamingRHF,
     StreamKMPlusPlus,
     StreamPipeline,
     ThreshLEAP,
+    ZeroShotEmbeddingDetector,
     xStream,
 )
-from pysad.statistics import ADWINMeter, PageHinkleyMeter
-from pysad.transform.postprocessing import ZScorePostprocessor
-from pysad.transform.preprocessing import DrainLogParser, OneShotSTL, StandardScaler
-from pysad.transform.probability_calibration import ConformalProbabilityCalibrator
+from pysad.statistics import ADWINMeter, DDMMeter, EDDMMeter, PageHinkleyMeter
+from pysad.transform.postprocessing import (
+    AveragePostprocessor,
+    MaxPostprocessor,
+    MedianPostprocessor,
+    NonparametricDynamicThresholdPostprocessor,
+    QuantileFilter,
+    ThresholdFilter,
+    ZScorePostprocessor,
+)
+from pysad.transform.preprocessing import (
+    DrainLogParser,
+    InstanceStandardScaler,
+    InstanceUnitNormScaler,
+    MinMaxScaler,
+    OneShotSTL,
+    SeasonalTrendDecomposer,
+    ShingleTransformer,
+    StandardScaler,
+)
+from pysad.transform.probability_calibration import (
+    AnomalyLikelihoodProbabilityCalibrator,
+    ConformalProbabilityCalibrator,
+    ConformalTSFMCalibrator,
+    GaussianTailProbabilityCalibrator,
+    SPOTProbabilityCalibrator,
+)
+from pysad.transform.projection import StreamhashProjector
 from pysad.utils import run_multi_stream_fit_score
 
 
@@ -106,6 +142,8 @@ def _make_streams(seed: int = 42, d: int = 8) -> dict[str, Any]:
         ]
     ).astype(np.float64)
     cal_fast = rng.normal(0.0, 1.0, size=n_fast).astype(np.float64)
+    cal_pos = np.abs(cal_fast)
+    bin_fast = (rng.rand(n_fast) > 0.9).astype(np.float64)
     logs_fast = [
         f"2026-01-01 00:{i % 60:02d}:00 INFO worker-{i % 8} processed item={i % 100} latency={(i % 17) + 1}ms"
         for i in range(n_fast)
@@ -121,6 +159,8 @@ def _make_streams(seed: int = 42, d: int = 8) -> dict[str, Any]:
         "pos_fast": pos_fast,
         "edge_fast": edge_fast,
         "cal_fast": cal_fast,
+        "cal_pos": cal_pos,
+        "bin_fast": bin_fast,
         "logs_fast": logs_fast,
     }
 
@@ -490,12 +530,131 @@ def _component_specs(d: int = 8, seed: int = 7) -> list[tuple[str, str, Callable
             "mv_fast",
         ),
         (
+            "OeSNNUAD",
+            "detector",
+            lambda: OeSNNUAD(
+                window_size=100, num_input_neurons=10, num_output_neurons=50, random_state=seed
+            ),
+            "uv_fast",
+        ),
+        (
+            "SedanSpot",
+            "detector",
+            lambda: SedanSpot(sample_size=50, tick_size=10, num_walks=10, random_state=seed),
+            "edge_fast",
+        ),
+        ("ChangeFinder", "detector", lambda: ChangeFinder(order=1, window_size=5), "uv_fast"),
+        (
+            "StreamingAutoregressiveDetector",
+            "detector",
+            lambda: StreamingAutoregressiveDetector(order=1, discount=0.01),
+            "uv_fast",
+        ),
+        ("SpectralResidual", "detector", lambda: SpectralResidual(window_size=64), "uv_fast"),
+        (
+            "LocalPolynomialDetector",
+            "detector",
+            lambda: LocalPolynomialDetector(window_size=50, degree=1),
+            "uv_fast",
+        ),
+        ("ADeMS", "detector", lambda: ADeMS(num_components=4, sketch_size=8), "mv_fast"),
+        ("FRAHST", "detector", lambda: FRAHST(alpha=0.96, random_state=seed), "mv_fast"),
+        (
+            "RelativeEntropy",
+            "detector",
+            lambda: RelativeEntropy(min_val=0.0, max_val=10.0, num_bins=5, window_size=52),
+            "uv_fast",
+        ),
+        ("HoltWinters", "detector", lambda: HoltWinters(period=24), "uv_fast"),
+        ("CostSensitiveStreamModel", "detector", lambda: CostSensitiveStreamModel(), "mv_fast"),
+        (
+            "ZeroShotEmbeddingDetector",
+            "detector",
+            lambda: ZeroShotEmbeddingDetector(
+                semantic_anchors=np.random.RandomState(seed).normal(size=(10, d))
+            ),
+            "mv_fast",
+        ),
+        ("MinMaxScaler", "transformer", lambda: MinMaxScaler(), "mv_fast"),
+        ("InstanceStandardScaler", "transformer", lambda: InstanceStandardScaler(), "mv_fast"),
+        ("InstanceUnitNormScaler", "transformer", lambda: InstanceUnitNormScaler(), "mv_fast"),
+        (
+            "ShingleTransformer",
+            "transformer",
+            lambda: ShingleTransformer(shingle_size=4),
+            "uv_fast",
+        ),
+        (
+            "SeasonalTrendDecomposer",
+            "transformer",
+            lambda: SeasonalTrendDecomposer(season_length=24),
+            "uv_fast",
+        ),
+        (
+            "StreamhashProjector",
+            "transformer",
+            lambda: StreamhashProjector(num_components=8),
+            "mv_fast",
+        ),
+        (
+            "AveragePostprocessor",
+            "calibrator",
+            lambda: AveragePostprocessor(window_size=128),
+            "cal_fast",
+        ),
+        ("MaxPostprocessor", "calibrator", lambda: MaxPostprocessor(window_size=128), "cal_fast"),
+        (
+            "MedianPostprocessor",
+            "calibrator",
+            lambda: MedianPostprocessor(window_size=128),
+            "cal_fast",
+        ),
+        (
             "ZScorePostprocessor",
             "calibrator",
             lambda: ZScorePostprocessor(window_size=128),
             "cal_fast",
         ),
+        ("ThresholdFilter", "calibrator", lambda: ThresholdFilter(threshold=0.5), "cal_fast"),
+        ("QuantileFilter", "calibrator", lambda: QuantileFilter(q=0.95), "cal_fast"),
+        (
+            "NonparametricDynamicThresholdPostprocessor",
+            "calibrator",
+            lambda: NonparametricDynamicThresholdPostprocessor(window_size=256, span=32.0),
+            "cal_pos",
+        ),
+        (
+            "GaussianTailProbabilityCalibrator",
+            "calibrator",
+            lambda: GaussianTailProbabilityCalibrator(window_size=256),
+            "cal_fast",
+        ),
+        (
+            "AnomalyLikelihoodProbabilityCalibrator",
+            "calibrator",
+            lambda: AnomalyLikelihoodProbabilityCalibrator(
+                learning_period=48,
+                num_estimation_samples=20,
+                window_size=256,
+                reestimation_period=25,
+            ),
+            "cal_fast",
+        ),
+        (
+            "SPOTProbabilityCalibrator",
+            "calibrator",
+            lambda: SPOTProbabilityCalibrator(q=0.01, num_init=100, level=0.95),
+            "cal_fast",
+        ),
+        (
+            "ConformalTSFMCalibrator",
+            "calibrator",
+            lambda: ConformalTSFMCalibrator(alpha=0.1, gamma=0.05, window_size=256),
+            "cal_fast",
+        ),
         ("ADWINMeter", "meter", lambda: ADWINMeter(delta=0.002, max_buckets=5), "cal_fast"),
+        ("DDMMeter", "meter", lambda: DDMMeter(), "bin_fast"),
+        ("EDDMMeter", "meter", lambda: EDDMMeter(), "bin_fast"),
         (
             "PageHinkleyMeter",
             "meter",
@@ -544,7 +703,7 @@ def _run_batch(factory: Callable[[], Any], kind: str, data: Any) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Benchmark all 63 PySAD Rust engines vs Python fallback."
+        description="Benchmark all 89 PySAD Rust engines vs Python fallback."
     )
     parser.add_argument("--repeats", type=int, default=3, help="Timed repeats after warmup.")
     parser.add_argument("--dims", type=int, default=8, help="Multivariate feature dimensionality.")

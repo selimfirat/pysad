@@ -32,7 +32,6 @@ Detector,Standard,AUROC
 :class:`~pysad.models.SDOstream`,31.3,0.527
 :class:`~pysad.models.OnlineOneClassSVM`,31.2,0.508
 ":class:`~pysad.models.GNGA`, shingles",30.8,0.505
-:class:`~pysad.models.OeSNNUAD`,30.4,0.527
 ":class:`~pysad.models.RSHash`, shingles",30.3,0.550
 ":class:`~pysad.models.OnlineOneClassSVM`, shingles",28.9,0.503
 :class:`~pysad.models.DenStream`,27.4,0.525
@@ -52,6 +51,7 @@ Detector,Standard,AUROC
 ":class:`~pysad.models.OnlineKMeans`, shingles",22.8,0.549
 ":class:`~pysad.models.STARE`, shingles",22.2,0.490
 ":class:`~pysad.models.MStream`, shingles",22.0,0.581
+:class:`~pysad.models.OeSNNUAD`,21.8,0.543
 ":class:`~pysad.models.HalfSpaceTrees`, shingles",21.4,0.535
 ":class:`~pysad.models.xStream`, shingles",21.3,0.572
 :class:`~pysad.models.PEWMA`,21.1,0.487

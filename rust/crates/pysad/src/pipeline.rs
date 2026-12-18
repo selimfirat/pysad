@@ -71,10 +71,20 @@ use crate::models::thresh_leap::ThreshLeapEngine;
 use crate::models::xstream::XStreamEngine;
 use crate::models::zero_shot_embedding::ZeroShotEmbeddingEngine;
 use crate::models::StreamingDetector;
+use crate::transforms::calibrators::{
+    AnomalyLikelihoodCalibratorEngine, ConformalTsfmCalibratorEngine, GaussianTailCalibratorEngine,
+    SpotCalibratorEngine,
+};
 use crate::transforms::conformal::ConformalEngine;
 use crate::transforms::one_shot_stl::OneShotStlEngine;
 use crate::transforms::postprocessors::{
-    AveragePostprocessorEngine, MaxPostprocessorEngine, ZScorePostprocessorEngine,
+    AveragePostprocessorEngine, MaxPostprocessorEngine, MedianPostprocessorEngine,
+    NonparametricDynamicThresholdEngine, QuantileFilterEngine, ThresholdFilterEngine,
+    ZScorePostprocessorEngine,
+};
+use crate::transforms::preprocessors::{
+    InstanceStandardScalerEngine, InstanceUnitNormScalerEngine, MinMaxScalerEngine,
+    SeasonalTrendDecomposerEngine, ShingleTransformerEngine, StreamhashProjectorEngine,
 };
 use crate::transforms::standard_scaler::StandardScalerEngine;
 
@@ -106,9 +116,20 @@ use crate::models::{
 };
 #[cfg(feature = "python")]
 use crate::transforms::{
-    conformal::PyConformalEngine, one_shot_stl::PyOneShotStlEngine,
+    calibrators::{
+        PyAnomalyLikelihoodCalibratorEngine, PyConformalTsfmCalibratorEngine,
+        PyGaussianTailCalibratorEngine, PySpotCalibratorEngine,
+    },
+    conformal::PyConformalEngine,
+    one_shot_stl::PyOneShotStlEngine,
     postprocessors::{
-        PyAveragePostprocessorEngine, PyMaxPostprocessorEngine, PyZScorePostprocessorEngine,
+        PyAveragePostprocessorEngine, PyMaxPostprocessorEngine, PyMedianPostprocessorEngine,
+        PyNonparametricDynamicThresholdEngine, PyQuantileFilterEngine, PyThresholdFilterEngine,
+        PyZScorePostprocessorEngine,
+    },
+    preprocessors::{
+        PyInstanceStandardScalerEngine, PyInstanceUnitNormScalerEngine, PyMinMaxScalerEngine,
+        PySeasonalTrendDecomposerEngine, PyShingleTransformerEngine, PyStreamhashProjectorEngine,
     },
     standard_scaler::PyStandardScalerEngine,
 };
@@ -116,6 +137,12 @@ use crate::transforms::{
 pub enum PreprocessorSlot {
     StandardScaler(StandardScalerEngine),
     OneShotStl(OneShotStlEngine),
+    MinMaxScaler(MinMaxScalerEngine),
+    InstanceStandardScaler(InstanceStandardScalerEngine),
+    InstanceUnitNormScaler(InstanceUnitNormScalerEngine),
+    ShingleTransformer(ShingleTransformerEngine),
+    SeasonalTrendDecomposer(SeasonalTrendDecomposerEngine),
+    StreamhashProjector(StreamhashProjectorEngine),
 }
 
 impl PreprocessorSlot {
@@ -137,6 +164,24 @@ impl PreprocessorSlot {
                 out[0] = eng.step_scalar(x[0], true);
                 Ok(())
             }
+            PreprocessorSlot::MinMaxScaler(eng) => {
+                out.resize(x.len(), 0.0);
+                eng.fit_transform_partial_into(x, out)
+            }
+            PreprocessorSlot::InstanceStandardScaler(eng) => {
+                out.resize(x.len(), 0.0);
+                eng.fit_transform_partial_into(x, out)
+            }
+            PreprocessorSlot::InstanceUnitNormScaler(eng) => {
+                out.resize(x.len(), 0.0);
+                eng.fit_transform_partial_into(x, out)
+            }
+            PreprocessorSlot::ShingleTransformer(eng) => eng.fit_transform_partial_into(x, out),
+            PreprocessorSlot::SeasonalTrendDecomposer(eng) => {
+                out.resize(x.len(), 0.0);
+                eng.fit_transform_partial_into(x, out)
+            }
+            PreprocessorSlot::StreamhashProjector(eng) => eng.fit_transform_partial_into(x, out),
         }
     }
 
@@ -158,6 +203,24 @@ impl PreprocessorSlot {
                 out[0] = eng.step_scalar(x[0], false);
                 Ok(())
             }
+            PreprocessorSlot::MinMaxScaler(eng) => {
+                out.resize(x.len(), 0.0);
+                eng.transform_into(x, out)
+            }
+            PreprocessorSlot::InstanceStandardScaler(eng) => {
+                out.resize(x.len(), 0.0);
+                eng.transform_into(x, out)
+            }
+            PreprocessorSlot::InstanceUnitNormScaler(eng) => {
+                out.resize(x.len(), 0.0);
+                eng.transform_into(x, out)
+            }
+            PreprocessorSlot::ShingleTransformer(eng) => eng.transform_into(x, out),
+            PreprocessorSlot::SeasonalTrendDecomposer(eng) => {
+                out.resize(x.len(), 0.0);
+                eng.transform_into(x, out)
+            }
+            PreprocessorSlot::StreamhashProjector(eng) => eng.transform_into(x, out),
         }
     }
 }
@@ -167,16 +230,32 @@ pub enum PostprocessorSlot {
     Average(AveragePostprocessorEngine),
     Max(MaxPostprocessorEngine),
     ZScore(ZScorePostprocessorEngine),
+    Median(MedianPostprocessorEngine),
+    ThresholdFilter(ThresholdFilterEngine),
+    QuantileFilter(QuantileFilterEngine),
+    NonparametricDynamicThreshold(NonparametricDynamicThresholdEngine),
+    GaussianTail(GaussianTailCalibratorEngine),
+    AnomalyLikelihood(AnomalyLikelihoodCalibratorEngine),
+    Spot(SpotCalibratorEngine),
+    ConformalTsfm(ConformalTsfmCalibratorEngine),
 }
 
 impl PostprocessorSlot {
     #[inline]
-    pub fn fit_transform_partial(&mut self, score: f64) -> f64 {
+    pub fn fit_transform_partial(&mut self, score: f64) -> KernelResult<f64> {
         match self {
-            PostprocessorSlot::Conformal(eng) => eng.fit_transform_scalar(score),
-            PostprocessorSlot::Average(eng) => eng.fit_transform_scalar(score),
-            PostprocessorSlot::Max(eng) => eng.fit_transform_scalar(score),
-            PostprocessorSlot::ZScore(eng) => eng.fit_transform_scalar(score),
+            PostprocessorSlot::Conformal(eng) => Ok(eng.fit_transform_scalar(score)),
+            PostprocessorSlot::Average(eng) => Ok(eng.fit_transform_scalar(score)),
+            PostprocessorSlot::Max(eng) => Ok(eng.fit_transform_scalar(score)),
+            PostprocessorSlot::ZScore(eng) => Ok(eng.fit_transform_scalar(score)),
+            PostprocessorSlot::Median(eng) => Ok(eng.fit_transform_scalar(score)),
+            PostprocessorSlot::ThresholdFilter(eng) => Ok(eng.fit_transform_scalar(score)),
+            PostprocessorSlot::QuantileFilter(eng) => Ok(eng.fit_transform_scalar(score)),
+            PostprocessorSlot::NonparametricDynamicThreshold(eng) => eng.fit_transform_scalar(score),
+            PostprocessorSlot::GaussianTail(eng) => Ok(eng.fit_transform_scalar(score)),
+            PostprocessorSlot::AnomalyLikelihood(eng) => Ok(eng.fit_transform_scalar(score)),
+            PostprocessorSlot::Spot(eng) => Ok(eng.fit_transform_scalar(score)),
+            PostprocessorSlot::ConformalTsfm(eng) => Ok(eng.fit_transform_scalar(score)),
         }
     }
 
@@ -187,6 +266,14 @@ impl PostprocessorSlot {
             PostprocessorSlot::Average(eng) => eng.transform_scalar(),
             PostprocessorSlot::Max(eng) => eng.transform_scalar(),
             PostprocessorSlot::ZScore(eng) => eng.transform_scalar(score),
+            PostprocessorSlot::Median(eng) => eng.transform_scalar(),
+            PostprocessorSlot::ThresholdFilter(eng) => eng.transform_scalar(score),
+            PostprocessorSlot::QuantileFilter(eng) => eng.transform_scalar(score),
+            PostprocessorSlot::NonparametricDynamicThreshold(eng) => eng.transform_scalar(),
+            PostprocessorSlot::GaussianTail(eng) => eng.transform_scalar(score),
+            PostprocessorSlot::AnomalyLikelihood(eng) => eng.transform_scalar(score),
+            PostprocessorSlot::Spot(eng) => eng.transform_scalar(score),
+            PostprocessorSlot::ConformalTsfm(eng) => eng.transform_scalar(score),
         }
     }
 }
@@ -377,16 +464,23 @@ impl DetectorSlot {
 
 #[cfg(feature = "python")]
 fn take_preprocessor(obj: &Bound<'_, PyAny>) -> PyResult<PreprocessorSlot> {
-    if let Ok(b) = obj.cast::<PyStandardScalerEngine>() {
-        return Ok(PreprocessorSlot::StandardScaler(std::mem::take(
-            &mut b.borrow_mut().inner,
-        )));
+    macro_rules! try_take_pre {
+        ($py_ty:ty, $variant:ident) => {
+            if let Ok(b) = obj.cast::<$py_ty>() {
+                return Ok(PreprocessorSlot::$variant(std::mem::take(
+                    &mut b.borrow_mut().inner,
+                )));
+            }
+        };
     }
-    if let Ok(b) = obj.cast::<PyOneShotStlEngine>() {
-        return Ok(PreprocessorSlot::OneShotStl(std::mem::take(
-            &mut b.borrow_mut().inner,
-        )));
-    }
+    try_take_pre!(PyStandardScalerEngine, StandardScaler);
+    try_take_pre!(PyOneShotStlEngine, OneShotStl);
+    try_take_pre!(PyMinMaxScalerEngine, MinMaxScaler);
+    try_take_pre!(PyInstanceStandardScalerEngine, InstanceStandardScaler);
+    try_take_pre!(PyInstanceUnitNormScalerEngine, InstanceUnitNormScaler);
+    try_take_pre!(PyShingleTransformerEngine, ShingleTransformer);
+    try_take_pre!(PySeasonalTrendDecomposerEngine, SeasonalTrendDecomposer);
+    try_take_pre!(PyStreamhashProjectorEngine, StreamhashProjector);
     Err(KernelError::InvalidArgument("Unsupported preprocessor engine for pipeline fusion".into()).into())
 }
 
@@ -399,32 +493,64 @@ fn put_preprocessor(obj: &Bound<'_, PyAny>, slot: PreprocessorSlot) -> PyResult<
         PreprocessorSlot::OneShotStl(eng) => {
             obj.cast::<PyOneShotStlEngine>()?.borrow_mut().inner = eng;
         }
+        PreprocessorSlot::MinMaxScaler(eng) => {
+            obj.cast::<PyMinMaxScalerEngine>()?.borrow_mut().inner = eng;
+        }
+        PreprocessorSlot::InstanceStandardScaler(eng) => {
+            obj.cast::<PyInstanceStandardScalerEngine>()?
+                .borrow_mut()
+                .inner = eng;
+        }
+        PreprocessorSlot::InstanceUnitNormScaler(eng) => {
+            obj.cast::<PyInstanceUnitNormScalerEngine>()?
+                .borrow_mut()
+                .inner = eng;
+        }
+        PreprocessorSlot::ShingleTransformer(eng) => {
+            obj.cast::<PyShingleTransformerEngine>()?
+                .borrow_mut()
+                .inner = eng;
+        }
+        PreprocessorSlot::SeasonalTrendDecomposer(eng) => {
+            obj.cast::<PySeasonalTrendDecomposerEngine>()?
+                .borrow_mut()
+                .inner = eng;
+        }
+        PreprocessorSlot::StreamhashProjector(eng) => {
+            obj.cast::<PyStreamhashProjectorEngine>()?
+                .borrow_mut()
+                .inner = eng;
+        }
     }
     Ok(())
 }
 
 #[cfg(feature = "python")]
 fn take_postprocessor(obj: &Bound<'_, PyAny>) -> PyResult<PostprocessorSlot> {
-    if let Ok(b) = obj.cast::<PyConformalEngine>() {
-        return Ok(PostprocessorSlot::Conformal(std::mem::take(
-            &mut b.borrow_mut().inner,
-        )));
+    macro_rules! try_take_post {
+        ($py_ty:ty, $variant:ident) => {
+            if let Ok(b) = obj.cast::<$py_ty>() {
+                return Ok(PostprocessorSlot::$variant(std::mem::take(
+                    &mut b.borrow_mut().inner,
+                )));
+            }
+        };
     }
-    if let Ok(b) = obj.cast::<PyAveragePostprocessorEngine>() {
-        return Ok(PostprocessorSlot::Average(std::mem::take(
-            &mut b.borrow_mut().inner,
-        )));
-    }
-    if let Ok(b) = obj.cast::<PyMaxPostprocessorEngine>() {
-        return Ok(PostprocessorSlot::Max(std::mem::take(
-            &mut b.borrow_mut().inner,
-        )));
-    }
-    if let Ok(b) = obj.cast::<PyZScorePostprocessorEngine>() {
-        return Ok(PostprocessorSlot::ZScore(std::mem::take(
-            &mut b.borrow_mut().inner,
-        )));
-    }
+    try_take_post!(PyConformalEngine, Conformal);
+    try_take_post!(PyAveragePostprocessorEngine, Average);
+    try_take_post!(PyMaxPostprocessorEngine, Max);
+    try_take_post!(PyZScorePostprocessorEngine, ZScore);
+    try_take_post!(PyMedianPostprocessorEngine, Median);
+    try_take_post!(PyThresholdFilterEngine, ThresholdFilter);
+    try_take_post!(PyQuantileFilterEngine, QuantileFilter);
+    try_take_post!(
+        PyNonparametricDynamicThresholdEngine,
+        NonparametricDynamicThreshold
+    );
+    try_take_post!(PyGaussianTailCalibratorEngine, GaussianTail);
+    try_take_post!(PyAnomalyLikelihoodCalibratorEngine, AnomalyLikelihood);
+    try_take_post!(PySpotCalibratorEngine, Spot);
+    try_take_post!(PyConformalTsfmCalibratorEngine, ConformalTsfm);
     Err(KernelError::InvalidArgument("Unsupported postprocessor engine for pipeline fusion".into()).into())
 }
 
@@ -435,13 +561,51 @@ fn put_postprocessor(obj: &Bound<'_, PyAny>, slot: PostprocessorSlot) -> PyResul
             obj.cast::<PyConformalEngine>()?.borrow_mut().inner = eng;
         }
         PostprocessorSlot::Average(eng) => {
-            obj.cast::<PyAveragePostprocessorEngine>()?.borrow_mut().inner = eng;
+            obj.cast::<PyAveragePostprocessorEngine>()?
+                .borrow_mut()
+                .inner = eng;
         }
         PostprocessorSlot::Max(eng) => {
             obj.cast::<PyMaxPostprocessorEngine>()?.borrow_mut().inner = eng;
         }
         PostprocessorSlot::ZScore(eng) => {
-            obj.cast::<PyZScorePostprocessorEngine>()?.borrow_mut().inner = eng;
+            obj.cast::<PyZScorePostprocessorEngine>()?
+                .borrow_mut()
+                .inner = eng;
+        }
+        PostprocessorSlot::Median(eng) => {
+            obj.cast::<PyMedianPostprocessorEngine>()?
+                .borrow_mut()
+                .inner = eng;
+        }
+        PostprocessorSlot::ThresholdFilter(eng) => {
+            obj.cast::<PyThresholdFilterEngine>()?.borrow_mut().inner = eng;
+        }
+        PostprocessorSlot::QuantileFilter(eng) => {
+            obj.cast::<PyQuantileFilterEngine>()?.borrow_mut().inner = eng;
+        }
+        PostprocessorSlot::NonparametricDynamicThreshold(eng) => {
+            obj.cast::<PyNonparametricDynamicThresholdEngine>()?
+                .borrow_mut()
+                .inner = eng;
+        }
+        PostprocessorSlot::GaussianTail(eng) => {
+            obj.cast::<PyGaussianTailCalibratorEngine>()?
+                .borrow_mut()
+                .inner = eng;
+        }
+        PostprocessorSlot::AnomalyLikelihood(eng) => {
+            obj.cast::<PyAnomalyLikelihoodCalibratorEngine>()?
+                .borrow_mut()
+                .inner = eng;
+        }
+        PostprocessorSlot::Spot(eng) => {
+            obj.cast::<PySpotCalibratorEngine>()?.borrow_mut().inner = eng;
+        }
+        PostprocessorSlot::ConformalTsfm(eng) => {
+            obj.cast::<PyConformalTsfmCalibratorEngine>()?
+                .borrow_mut()
+                .inner = eng;
         }
     }
     Ok(())
@@ -644,7 +808,7 @@ pub fn fused_pipeline_fit_score<'py>(
                 det_slot.fit_score_partial(&buf_in)?
             };
             for post in &mut post_slots {
-                sc = post.fit_transform_partial(sc);
+                sc = post.fit_transform_partial(sc)?;
             }
             out[i] = sc;
         }
@@ -824,7 +988,7 @@ impl EnsembleMember {
                 self.det.fit_score_partial(&buf_in)?
             };
             for post in &mut self.post {
-                sc = post.fit_transform_partial(sc);
+                sc = post.fit_transform_partial(sc)?;
             }
             out[i] = sc;
         }

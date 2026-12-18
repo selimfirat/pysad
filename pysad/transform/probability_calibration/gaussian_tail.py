@@ -7,6 +7,8 @@ from typing import Any, ClassVar, Literal, cast
 import numpy as np
 from numpy.typing import NDArray
 
+from pysad import _kernels
+from pysad.core._arrow import maybe_arrow_to_numpy
 from pysad.core.base_postprocessor import BasePostprocessor
 from pysad.core.base_statistic import BaseStatistic
 from pysad.statistics.basic import VarianceMeter
@@ -62,6 +64,13 @@ class GaussianTailProbabilityCalibrator(BasePostprocessor):
             self._variance_meter = cast(VarianceMeter, running.statistic)
 
         self.short_window: deque[float] = deque(maxlen=self.short_window_size)
+        self._rust_engine = (
+            _kernels.GaussianTailCalibratorEngine(
+                window_size=window_size, short_window_size=short_window_size
+            )
+            if _kernels.should_use_rust(None, _kernels.GaussianTailCalibratorEngine)
+            else None
+        )
 
     def fit_partial(self, score: float) -> GaussianTailProbabilityCalibrator:
         """Fits particular (next) timestep's score to train the postprocessor.
@@ -73,6 +82,10 @@ class GaussianTailProbabilityCalibrator(BasePostprocessor):
             object: self.
         """
         score = self._validate_score(score)
+        if self._rust_engine is not None:
+            self._rust_engine.fit_partial(score)
+            if not _kernels.is_verify_mode():
+                return self
         self.meter.update(score)
         self.short_window.append(score)
 
@@ -92,15 +105,27 @@ class GaussianTailProbabilityCalibrator(BasePostprocessor):
             float: One minus the Gaussian tail p-value of the score, or 0.0 before the first fit.
         """
         score = self._validate_score(score)
-        if not self.short_window:
-            return 0.0
-        if self.short_window_size == 1:
-            short_mean = score
+        if self._rust_engine is not None:
+            out_rs = float(self._rust_engine.transform_partial(score))
+            if not _kernels.is_verify_mode():
+                return out_rs
         else:
-            prev = list(self.short_window)[-(self.short_window_size - 1) :]
-            short_mean = (sum(prev) + score) / (len(prev) + 1)
+            out_rs = None
 
-        return self._calibrate(short_mean)
+        if not self.short_window:
+            out_py = 0.0
+        else:
+            if self.short_window_size == 1:
+                short_mean = score
+            else:
+                prev = list(self.short_window)[-(self.short_window_size - 1) :]
+                short_mean = (sum(prev) + score) / (len(prev) + 1)
+            out_py = self._calibrate(short_mean)
+
+        if out_rs is not None:
+            assert abs(out_rs - out_py) <= 1e-10 or (math.isnan(out_rs) and math.isnan(out_py))
+            return out_rs
+        return out_py
 
     def fit_transform_partial(self, score: float) -> float:
         """Updates the postprocessor with the next score and transforms it.
@@ -114,13 +139,41 @@ class GaussianTailProbabilityCalibrator(BasePostprocessor):
         Returns:
             float: One minus the Gaussian tail p-value of the score.
         """
+        score = self._validate_score(score)
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return float(self._rust_engine.fit_transform_partial(score))
         self.fit_partial(score)
         window = list(self.short_window)[-self.short_window_size :]
 
         return self._calibrate(sum(window) / len(window))
 
+    def fit(self, scores: NDArray[Any]) -> GaussianTailProbabilityCalibrator:
+        scores = maybe_arrow_to_numpy(scores)
+        if (
+            self._rust_engine is not None
+            and not _kernels.is_verify_mode()
+            and isinstance(scores, np.ndarray)
+            and scores.ndim == 1
+            and scores.dtype.kind in "fiu"
+        ):
+            self._rust_engine.fit_batch(np.asarray(scores, dtype=np.float64))
+            return self
+        return cast(GaussianTailProbabilityCalibrator, super().fit(scores))
+
     def transform(self, scores: NDArray[Any]) -> NDArray[Any]:
         """Transforms a 1-D batch of scores against the current frozen Gaussian statistics."""
+        scores = maybe_arrow_to_numpy(scores)
+        if (
+            self._rust_engine is not None
+            and not _kernels.is_verify_mode()
+            and isinstance(scores, np.ndarray)
+            and scores.ndim == 1
+            and scores.dtype.kind in "fiu"
+        ):
+            return np.asarray(
+                self._rust_engine.transform_batch(np.asarray(scores, dtype=np.float64)),
+                dtype=np.float64,
+            )
         arr = np.asarray(scores, dtype=np.float64)
         if arr.ndim != 1:
             return super().transform(scores)
@@ -141,6 +194,21 @@ class GaussianTailProbabilityCalibrator(BasePostprocessor):
         zs = ((short_means - mean) / std) / math.sqrt(2)
         _erfc = math.erfc
         return 1.0 - 0.5 * np.fromiter((_erfc(z) for z in zs.tolist()), dtype=np.float64, count=n)
+
+    def fit_transform(self, scores: NDArray[Any]) -> NDArray[Any]:
+        scores = maybe_arrow_to_numpy(scores)
+        if (
+            self._rust_engine is not None
+            and not _kernels.is_verify_mode()
+            and isinstance(scores, np.ndarray)
+            and scores.ndim == 1
+            and scores.dtype.kind in "fiu"
+        ):
+            return np.asarray(
+                self._rust_engine.fit_transform_batch(np.asarray(scores, dtype=np.float64)),
+                dtype=np.float64,
+            )
+        return super().fit_transform(scores)
 
     def _calibrate(self, short_mean: float) -> float:
         mean = self._variance_meter.mean

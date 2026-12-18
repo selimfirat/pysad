@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import math
 from collections import deque
-from typing import Any, ClassVar, Literal
+from typing import Any, ClassVar, Literal, cast
 
 import numpy as np
 from numpy.typing import NDArray
 from scipy.optimize import brentq
 
+from pysad import _kernels
+from pysad.core._arrow import maybe_arrow_to_numpy
 from pysad.core.base_postprocessor import BasePostprocessor
 
 
@@ -68,18 +70,107 @@ class SPOTProbabilityCalibrator(BasePostprocessor):
 
         self.window_: deque[float] = deque(maxlen=depth)
         self.init_scores_: list[float] = []
-        self.peaks_: deque[float] = deque(maxlen=max_peaks)
-        self.num_peaks_ = 0
-        self.num_scores_ = 0
-        self.t_ = math.inf
-        self.z_q_ = math.inf
-        self.gamma_ = 0.0
-        self.sigma_ = 0.0
+        self._py_peaks: deque[float] = deque(maxlen=max_peaks)
+        self._py_num_peaks = 0
+        self._py_num_scores = 0
+        self._py_t = math.inf
+        self._py_z_q = math.inf
+        self._py_gamma = 0.0
+        self._py_sigma = 0.0
+        use_rust = (
+            num_init >= 1
+            and depth >= 0
+            and max_peaks >= 0
+            and _kernels.should_use_rust(None, _kernels.SpotCalibratorEngine)
+        )
+        self._rust_engine = (
+            _kernels.SpotCalibratorEngine(
+                q=float(q),
+                num_init=int(num_init),
+                level=float(level),
+                depth=int(depth),
+                max_peaks=int(max_peaks),
+            )
+            if use_rust
+            else None
+        )
+
+    @property
+    def peaks_(self) -> deque[float] | list[float]:
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return list(self._rust_engine.peaks_values())
+        return self._py_peaks
+
+    @peaks_.setter
+    def peaks_(self, value: deque[float]) -> None:
+        self._py_peaks = value
+
+    @property
+    def num_peaks_(self) -> int:
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return int(self._rust_engine.num_peaks)
+        return int(self._py_num_peaks)
+
+    @num_peaks_.setter
+    def num_peaks_(self, value: int) -> None:
+        self._py_num_peaks = value
+
+    @property
+    def num_scores_(self) -> int:
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return int(self._rust_engine.num_scores)
+        return int(self._py_num_scores)
+
+    @num_scores_.setter
+    def num_scores_(self, value: int) -> None:
+        self._py_num_scores = value
+
+    @property
+    def t_(self) -> float:
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return float(self._rust_engine.t)
+        return float(self._py_t)
+
+    @t_.setter
+    def t_(self, value: float) -> None:
+        self._py_t = value
+
+    @property
+    def z_q_(self) -> float:
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return float(self._rust_engine.z_q)
+        return float(self._py_z_q)
+
+    @z_q_.setter
+    def z_q_(self, value: float) -> None:
+        self._py_z_q = value
+
+    @property
+    def gamma_(self) -> float:
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return float(self._rust_engine.gamma)
+        return float(self._py_gamma)
+
+    @gamma_.setter
+    def gamma_(self, value: float) -> None:
+        self._py_gamma = value
+
+    @property
+    def sigma_(self) -> float:
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return float(self._rust_engine.sigma)
+        return float(self._py_sigma)
+
+    @sigma_.setter
+    def sigma_(self, value: float) -> None:
+        self._py_sigma = value
 
     @property
     def threshold_(self) -> float:
         """float: The alarm threshold :math:`z_q` on the scale of the raw scores."""
-        return self.z_q_ + self._baseline()
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return float(self._rust_engine.threshold)
+        return self._py_z_q + self._baseline()
 
     def fit_partial(self, score: float) -> SPOTProbabilityCalibrator:
         """Fits particular (next) timestep's score to train the postprocessor.
@@ -91,22 +182,27 @@ class SPOTProbabilityCalibrator(BasePostprocessor):
             object: self.
         """
         score = self._validate_score(score)
+        if self._rust_engine is not None:
+            self._rust_engine.fit_partial(score)
+            if not _kernels.is_verify_mode():
+                return self
+
         if len(self.window_) < self.depth:
             self.window_.append(score)
             return self
 
         x = score - self._baseline()
-        if self.t_ == math.inf:
+        if self._py_t == math.inf:
             self.init_scores_.append(x)
             if len(self.init_scores_) == self.num_init:
                 self._initialize()
-        elif x > self.z_q_:
+        elif x > self._py_z_q:
             return self  # An anomaly does not update the calibrator.
         else:
-            self.num_scores_ += 1
-            if x > self.t_:
-                self.peaks_.append(x - self.t_)
-                self.num_peaks_ += 1
+            self._py_num_scores += 1
+            if x > self._py_t:
+                self._py_peaks.append(x - self._py_t)
+                self._py_num_peaks += 1
                 self._fit()
 
         self.window_.append(score)
@@ -122,19 +218,30 @@ class SPOTProbabilityCalibrator(BasePostprocessor):
             float: One minus the tail probability of the score.
         """
         score = self._validate_score(score)
-        excess = score - self._baseline() - self.t_
-        if math.isnan(excess) or excess <= 0:
-            return 0.0
-        if not self.num_peaks_:
-            return 1.0
-
-        if self.gamma_ == 0:
-            tail = math.exp(-excess / self.sigma_)
+        if self._rust_engine is not None:
+            out_rs = float(self._rust_engine.transform_partial(score))
+            if not _kernels.is_verify_mode():
+                return out_rs
         else:
-            base = 1 + self.gamma_ * excess / self.sigma_
-            tail = base ** (-1 / self.gamma_) if base > 0 else 0.0
+            out_rs = None
 
-        return 1 - self.num_peaks_ / self.num_scores_ * tail
+        excess = score - self._baseline() - self._py_t
+        if math.isnan(excess) or excess <= 0:
+            out_py = 0.0
+        elif not self._py_num_peaks:
+            out_py = 1.0
+        else:
+            if self._py_gamma == 0:
+                tail = math.exp(-excess / self._py_sigma)
+            else:
+                base = 1 + self._py_gamma * excess / self._py_sigma
+                tail = base ** (-1 / self._py_gamma) if base > 0 else 0.0
+            out_py = 1 - self._py_num_peaks / self._py_num_scores * tail
+
+        if out_rs is not None:
+            assert abs(out_rs - out_py) <= 1e-10 or (math.isnan(out_rs) and math.isnan(out_py))
+            return out_rs
+        return out_py
 
     def fit_transform_partial(self, score: float) -> float:
         """Transforms the score with the state before the score, then fits the score.
@@ -145,34 +252,79 @@ class SPOTProbabilityCalibrator(BasePostprocessor):
         Returns:
             float: One minus the tail probability of the score.
         """
+        score = self._validate_score(score)
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return float(self._rust_engine.fit_transform_partial(score))
         calibrated = self.transform_partial(score)
         self.fit_partial(score)
         return calibrated
 
+    def fit(self, scores: NDArray[Any]) -> SPOTProbabilityCalibrator:
+        scores = maybe_arrow_to_numpy(scores)
+        if (
+            self._rust_engine is not None
+            and not _kernels.is_verify_mode()
+            and isinstance(scores, np.ndarray)
+            and scores.ndim == 1
+            and scores.dtype.kind in "fiu"
+        ):
+            self._rust_engine.fit_batch(np.asarray(scores, dtype=np.float64))
+            return self
+        return cast(SPOTProbabilityCalibrator, super().fit(scores))
+
     def transform(self, scores: NDArray[Any]) -> NDArray[Any]:
         """Transforms a 1-D batch of scores against the current frozen Pareto tail."""
+        scores = maybe_arrow_to_numpy(scores)
+        if (
+            self._rust_engine is not None
+            and not _kernels.is_verify_mode()
+            and isinstance(scores, np.ndarray)
+            and scores.ndim == 1
+            and scores.dtype.kind in "fiu"
+        ):
+            return np.asarray(
+                self._rust_engine.transform_batch(np.asarray(scores, dtype=np.float64)),
+                dtype=np.float64,
+            )
         arr = np.asarray(scores, dtype=np.float64)
         if arr.ndim != 1:
             return super().transform(scores)
         n = len(arr)
         out = np.zeros(n, dtype=np.float64)
-        if n == 0 or math.isinf(self.t_):
+        if n == 0 or math.isinf(self._py_t):
             return out
-        excess = arr - self._baseline() - self.t_
+        excess = arr - self._baseline() - self._py_t
         pos = excess > 0
         if not pos.any():
             return out
-        if not self.num_peaks_:
+        if not self._py_num_peaks:
             out[pos] = 1.0
             return out
         exc_pos = excess[pos]
-        if self.gamma_ == 0:
-            tails = np.exp(-exc_pos / self.sigma_)
+        if self._py_gamma == 0:
+            tails = np.exp(-exc_pos / self._py_sigma)
         else:
-            base = 1.0 + self.gamma_ * exc_pos / self.sigma_
-            tails = np.where(base > 0, np.power(np.maximum(base, 1e-300), -1.0 / self.gamma_), 0.0)
-        out[pos] = 1.0 - (self.num_peaks_ / self.num_scores_) * tails
+            base = 1.0 + self._py_gamma * exc_pos / self._py_sigma
+            tails = np.where(
+                base > 0, np.power(np.maximum(base, 1e-300), -1.0 / self._py_gamma), 0.0
+            )
+        out[pos] = 1.0 - (self._py_num_peaks / self._py_num_scores) * tails
         return out
+
+    def fit_transform(self, scores: NDArray[Any]) -> NDArray[Any]:
+        scores = maybe_arrow_to_numpy(scores)
+        if (
+            self._rust_engine is not None
+            and not _kernels.is_verify_mode()
+            and isinstance(scores, np.ndarray)
+            and scores.ndim == 1
+            and scores.dtype.kind in "fiu"
+        ):
+            return np.asarray(
+                self._rust_engine.fit_transform_batch(np.asarray(scores, dtype=np.float64)),
+                dtype=np.float64,
+            )
+        return super().fit_transform(scores)
 
     def _baseline(self) -> float:
         return sum(self.window_) / len(self.window_) if self.window_ else 0.0
@@ -180,23 +332,25 @@ class SPOTProbabilityCalibrator(BasePostprocessor):
     def _initialize(self) -> None:
         scores = np.array(self.init_scores_)
         self.init_scores_ = []
-        self.t_ = float(np.quantile(scores, self.level))
-        peaks = scores[scores > self.t_] - self.t_
-        self.peaks_.extend(peaks.tolist())
-        self.num_peaks_ = len(peaks)
-        self.num_scores_ = len(scores)
+        self._py_t = float(np.quantile(scores, self.level))
+        peaks = scores[scores > self._py_t] - self._py_t
+        self._py_peaks.extend(peaks.tolist())
+        self._py_num_peaks = len(peaks)
+        self._py_num_scores = len(scores)
         self._fit()
 
     def _fit(self) -> None:
-        if not self.peaks_:
+        if not self._py_peaks:
             return
 
-        self.gamma_, self.sigma_ = _grimshaw(np.array(self.peaks_))
-        ratio = self.q * self.num_scores_ / self.num_peaks_
-        if self.gamma_ == 0:
-            self.z_q_ = self.t_ - self.sigma_ * math.log(ratio)
+        self._py_gamma, self._py_sigma = _grimshaw(np.array(self._py_peaks))
+        ratio = self.q * self._py_num_scores / self._py_num_peaks
+        if self._py_gamma == 0:
+            self._py_z_q = self._py_t - self._py_sigma * math.log(ratio)
         else:
-            self.z_q_ = self.t_ + self.sigma_ / self.gamma_ * (ratio ** (-self.gamma_) - 1)
+            self._py_z_q = self._py_t + self._py_sigma / self._py_gamma * (
+                ratio ** (-self._py_gamma) - 1
+            )
 
 
 def _grimshaw(peaks: NDArray[np.float64]) -> tuple[float, float]:

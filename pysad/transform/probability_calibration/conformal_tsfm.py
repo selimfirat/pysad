@@ -7,6 +7,8 @@ from typing import Any, ClassVar, Literal, cast
 import numpy as np
 from numpy.typing import NDArray
 
+from pysad import _kernels
+from pysad.core._arrow import maybe_arrow_to_numpy
 from pysad.core.base_postprocessor import BasePostprocessor
 from pysad.transform.probability_calibration.conformal_prediction import (
     _push_sorted_window,
@@ -115,13 +117,29 @@ class ConformalTSFMCalibrator(BasePostprocessor):
         self._alphat = float(alpha)
         self._weighted_err_sum: float = 0.0
         self._weight_sum: float = 0.0
+        self._rust_engine = (
+            _kernels.ConformalTsfmCalibratorEngine(
+                alpha=self.alpha,
+                gamma=self.gamma,
+                window_size=self.window_size,
+                method=self.method,
+                momentum_bw=self.momentum_bw,
+                clip_alpha=self.clip_alpha,
+            )
+            if _kernels.should_use_rust(None, _kernels.ConformalTsfmCalibratorEngine)
+            else None
+        )
 
     @property
     def alpha_t(self) -> float:
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return float(self._rust_engine.alpha_t)
         return self._alphat
 
     @property
     def threshold_(self) -> float:
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return float(self._rust_engine.threshold)
         return self._compute_qhat()
 
     def _compute_qhat(self) -> float:
@@ -168,6 +186,10 @@ class ConformalTSFMCalibrator(BasePostprocessor):
             object: self.
         """
         score = self._validate_score(score)
+        if self._rust_engine is not None:
+            self._rust_engine.fit_partial(score)
+            if not _kernels.is_verify_mode():
+                return self
         qhat = self._compute_qhat()
         err_t = self._miscoverage(score, qhat)
         self._update_alpha(err_t)
@@ -187,6 +209,14 @@ class ConformalTSFMCalibrator(BasePostprocessor):
         Returns:
             float: Fraction of window scores below the input score, or ``0.0`` if the window is empty.
         """
+        score = self._validate_score(score)
+        if self._rust_engine is not None:
+            out_rs = float(self._rust_engine.transform_partial(score))
+            if not _kernels.is_verify_mode():
+                return out_rs
+            out_py = _transform_conformal_partial(score, len(self.window), self._sorted)
+            assert abs(out_rs - out_py) <= 1e-10
+            return out_rs
         return _transform_conformal_partial(score, len(self.window), self._sorted)
 
     def fit_transform_partial(self, score: float) -> float:
@@ -201,12 +231,40 @@ class ConformalTSFMCalibrator(BasePostprocessor):
         Returns:
             float: Calibrated score (empirical p-value).
         """
+        score = self._validate_score(score)
+        if self._rust_engine is not None and not _kernels.is_verify_mode():
+            return float(self._rust_engine.fit_transform_partial(score))
         calibrated = self.transform_partial(score)
         self.fit_partial(score)
         return calibrated
 
+    def fit(self, scores: NDArray[Any]) -> ConformalTSFMCalibrator:
+        scores = maybe_arrow_to_numpy(scores)
+        if (
+            self._rust_engine is not None
+            and not _kernels.is_verify_mode()
+            and isinstance(scores, np.ndarray)
+            and scores.ndim == 1
+            and scores.dtype.kind in "fiu"
+        ):
+            self._rust_engine.fit_batch(np.asarray(scores, dtype=np.float64))
+            return self
+        return cast(ConformalTSFMCalibrator, super().fit(scores))
+
     def transform(self, scores: NDArray[Any]) -> NDArray[Any]:
         """Transforms a batch of scores against the frozen calibration window and alpha_t."""
+        scores = maybe_arrow_to_numpy(scores)
+        if (
+            self._rust_engine is not None
+            and not _kernels.is_verify_mode()
+            and isinstance(scores, np.ndarray)
+            and scores.ndim == 1
+            and scores.dtype.kind in "fiu"
+        ):
+            return np.asarray(
+                self._rust_engine.transform_batch(np.asarray(scores, dtype=np.float64)),
+                dtype=np.float64,
+            )
         return _transform_conformal_batch(self, scores, len(self.window), self._sorted)
 
     def _fit_transform_1d(self, scores: NDArray[Any]) -> NDArray[np.float64]:
@@ -234,6 +292,18 @@ class ConformalTSFMCalibrator(BasePostprocessor):
 
     def fit_transform(self, scores: NDArray[Any]) -> NDArray[Any]:
         """Fits and calibrates a 1-D score batch in ``O(N log W)`` time."""
+        scores = maybe_arrow_to_numpy(scores)
+        if (
+            self._rust_engine is not None
+            and not _kernels.is_verify_mode()
+            and isinstance(scores, np.ndarray)
+            and scores.ndim == 1
+            and scores.dtype.kind in "fiu"
+        ):
+            return np.asarray(
+                self._rust_engine.fit_transform_batch(np.asarray(scores, dtype=np.float64)),
+                dtype=np.float64,
+            )
         if isinstance(scores, np.ndarray) and scores.ndim == 1 and not np.isnan(scores).any():
             return self._fit_transform_1d(scores)
         return super().fit_transform(scores)

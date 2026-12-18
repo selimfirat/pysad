@@ -5,6 +5,8 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
+from pysad import _kernels
+from pysad.core._arrow import maybe_arrow_to_numpy
 from pysad.core.base_transformer import BaseTransformer
 
 
@@ -97,6 +99,22 @@ class StreamhashProjector(BaseTransformer):
         self.n_components = num_components
         self._R = None
         self._R_ndim = None
+        use_rust = (
+            isinstance(num_components, int)
+            and not isinstance(num_components, bool)
+            and num_components >= 1
+            and isinstance(density, (int, float))
+            and not isinstance(density, bool)
+            and density > 0
+            and _kernels.should_use_rust(None, _kernels.StreamhashProjectorEngine)
+        )
+        self._rust_engine = (
+            _kernels.StreamhashProjectorEngine(
+                num_components=int(num_components), density=float(density)
+            )
+            if use_rust
+            else None
+        )
 
     def fit_partial(self, X: NDArray[Any]) -> StreamhashProjector:
         """Fits particular (next) timestep's features to train the projector.
@@ -118,15 +136,24 @@ class StreamhashProjector(BaseTransformer):
         Returns:
             np.float64 array of shape (num_components,): Projected feature vector.
         """
-        X = X.reshape(1, -1)
+        if self._rust_engine is not None:
+            out_rs = np.asarray(
+                self._rust_engine.transform_partial(np.asarray(X, dtype=np.float64).ravel()),
+                dtype=np.float64,
+            )
+            if not _kernels.is_verify_mode():
+                return out_rs
+        else:
+            out_rs = None
 
-        ndim = X.shape[1]
-
+        X_mat = X.reshape(1, -1)
+        ndim = X_mat.shape[1]
         R = self._get_projection_matrix(ndim)
-
-        Y: NDArray[Any] = np.dot(X, R.T)[0]
-
-        return Y
+        out_py: NDArray[Any] = np.dot(X_mat, R.T)[0]
+        if out_rs is not None:
+            assert np.allclose(out_rs, out_py, atol=1e-10, rtol=1e-10, equal_nan=True)
+            return out_rs
+        return out_py
 
     def fit(self, X: NDArray[Any]) -> StreamhashProjector:
         """Returns the projector unchanged without iterating the batch."""
@@ -134,6 +161,18 @@ class StreamhashProjector(BaseTransformer):
 
     def transform(self, X: NDArray[Any]) -> NDArray[Any]:
         """Projects all instances in a 2-D batch using a single matrix product."""
+        X = maybe_arrow_to_numpy(X)
+        if (
+            self._rust_engine is not None
+            and not _kernels.is_verify_mode()
+            and isinstance(X, np.ndarray)
+            and X.ndim == 2
+            and X.dtype.kind in "fiu"
+        ):
+            return np.asarray(
+                self._rust_engine.transform_batch(np.asarray(X, dtype=np.float64)),
+                dtype=np.float64,
+            )
         if isinstance(X, np.ndarray) and X.ndim == 2:
             if len(X) == 0:
                 return np.empty((0, self.n_components), dtype=np.float64)

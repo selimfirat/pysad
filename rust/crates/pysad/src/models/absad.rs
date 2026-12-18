@@ -128,7 +128,7 @@ fn kde_cdf(t: f64, los_history: &[f64], bandwidth: f64) -> f64 {
 }
 
 /// Brent's root finder matching `scipy.optimize.brentq(..., xtol=1e-5)`.
-fn brentq<F: Fn(f64) -> f64>(f: F, xa: f64, xb: f64, xtol: f64, max_iter: usize) -> f64 {
+pub(crate) fn brentq<F: Fn(f64) -> f64>(f: F, xa: f64, xb: f64, xtol: f64, max_iter: usize) -> f64 {
     let mut a = xa;
     let mut b = xb;
     let mut c = a;

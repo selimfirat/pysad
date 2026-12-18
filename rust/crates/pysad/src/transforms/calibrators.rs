@@ -303,7 +303,7 @@ impl AnomalyLikelihoodCalibratorEngine {
 
         let num_init = self.learning_period + self.num_estimation_samples;
         if self.num_scores == num_init
-            || (self.num_scores > num_init && self.num_scores.is_multiple_of(self.reestimation_period))
+            || (self.num_scores > num_init && self.num_scores % self.reestimation_period == 0)
         {
             self.fit_gaussian();
         }
@@ -473,7 +473,7 @@ fn grimshaw(peaks: &[f64]) -> (f64, f64) {
             let v0 = values[i];
             let v1 = values[i + 1];
             if v0.is_finite() && v1.is_finite() && v0.signum() != v1.signum() {
-                let x = brentq(&w_fn, grid[i], grid[i + 1], 2e-12, 100);
+                let x = brentq(w_fn, grid[i], grid[i + 1], 2e-12, 100);
                 let gamma = peaks.iter().map(|&p| (x * p).ln_1p()).sum::<f64>() / n_f;
                 let sigma = gamma / x;
                 let ll = gpd_log_likelihood(peaks, gamma, sigma);

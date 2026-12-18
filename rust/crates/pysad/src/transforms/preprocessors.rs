@@ -1615,12 +1615,12 @@ mod tests {
 
         let mut dec = SeasonalTrendDecomposerEngine::new(2, Some(2)).unwrap();
         dec.fit_partial(&[1.0, 1.0]).unwrap();
-        let mut dout = vec![0.0; 2];
-        dec.transform_into(&[3.0, 3.0], &mut dout).unwrap();
-        assert_eq!(dout, vec![2.0, 2.0]);
+        let mut dec_out = vec![0.0; 2];
+        dec.transform_into(&[3.0, 3.0], &mut dec_out).unwrap();
+        assert_eq!(dec_out, vec![2.0, 2.0]);
         let dec2 = SeasonalTrendDecomposerEngine::from_bytes(&dec.to_bytes()).unwrap();
-        dec2.transform_into(&[3.0, 3.0], &mut dout).unwrap();
-        assert_eq!(dout, vec![2.0, 2.0]);
+        dec2.transform_into(&[3.0, 3.0], &mut dec_out).unwrap();
+        assert_eq!(dec_out, vec![2.0, 2.0]);
 
         let mut sp = StreamhashProjectorEngine::new(2, 1.0 / 3.0).unwrap();
         let mut sout = Vec::new();

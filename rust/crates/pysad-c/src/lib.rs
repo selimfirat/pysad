@@ -2536,11 +2536,18 @@ pub extern "C" fn pysad_postprocessor_fit_transform_scalar(
         set_error("Null pointer");
         return -1;
     }
-    let val = unsafe { &mut (*ptr).0 }.fit_transform_partial(score);
-    unsafe {
-        *out_score = val;
+    match unsafe { &mut (*ptr).0 }.fit_transform_partial(score) {
+        Ok(val) => {
+            unsafe {
+                *out_score = val;
+            }
+            0
+        }
+        Err(e) => {
+            set_kernel_error(e);
+            -1
+        }
     }
-    0
 }
 
 #[no_mangle]

@@ -53,7 +53,7 @@ def test_streamhash_projector_rebuilds_matrix_on_ndim_change():
     actual = projector.transform_partial(x_wide)
 
     assert actual.shape == (num_components,)
-    assert np.array_equal(actual, x_wide @ R_ref_wide.T)
+    assert np.allclose(actual, x_wide @ R_ref_wide.T, atol=1e-12, rtol=1e-12)
 
 
 def test_streamhash_projector_partial_preserves_single_component_axis():

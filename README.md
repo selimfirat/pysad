@@ -8,7 +8,7 @@
 
 <p align="center">
   Streaming anomaly detection in Python for real-time telemetry, logs, transactions, and time series.<br>
-  PySAD scores and learns from each point as it arrives with bounded memory, calibrated alerts, drift handling, and prequential evaluation—in pure Python, NumPy, SciPy, and scikit-learn.
+  Score and learn from each point in one pass with bounded memory, calibrated alerts, drift handling, and prequential evaluation—in pure Python/NumPy with optional <b>Rust kernels</b> (up to <b>387× faster</b>, ~3 µs/point) plus native <b>Rust</b>, <b>C/C++20</b>, and <b>WebAssembly</b> packages.
 </p>
 
 <p align="center">
@@ -20,11 +20,8 @@
   <a href="https://github.com/pyOpenSci/software-submission/issues/372"><img src="https://img.shields.io/badge/pyOpenSci-Peer%20Reviewed-00757a?style=flat-square&labelColor=0d1b22&logo=data%3Aimage%2Fpng%3Bbase64%2CiVBORw0KGgoAAAANSUhEUgAAABgAAAAWCAYAAADafVyIAAABIUlEQVR42qVUwW3DMAy8Gtkj6iTlKNqkyiR1NlE3USe5PEIDDEPZknsAAVugcRbveCAJV4Vk4xONZCWZg76h%2BiAJgwIgAWgAvvGKTz2fwuLemxJI0JtwAov5WAxJBXAPCHKHvA%2Bd7wiKeZZRDRad%2ByzyaOMFwNWd%2FQZ91WmQZggs7kZoCwHwdUbkC4A%2Fc4vInhGaG9W6J7IVbx0UXLRoFnKNxN8WLZvZ2hvczOI1Z%2BMM4Cf459uLcRyjt%2BwWFZVkCmyYdQLZxAtttBwRbM11wPvJZVhI4MNuay6Di%2FW2jDibkp0SP6ZlwtLFCHxk326aHuGqC9cLPHkjm7h%2BcvsS9QyJvFerIxElFnXaoU1nSXqxjv8QwOyGRd2LirNIew4CgAcgn5NKRt%2B1SgAAAABJRU5ErkJggg%3D%3D" alt="pyOpenSci Peer-Reviewed"></a>
   <br>
   <a href="https://github.com/selimfirat/pysad/actions/workflows/coverage.yml"><img src="https://img.shields.io/github/actions/workflow/status/selimfirat/pysad/coverage.yml?branch=master&style=flat-square&logo=githubactions&logoColor=white&label=tests&labelColor=0d1b22&color=1b7f5c" alt="Tests"></a>
-  <a href="https://results.pre-commit.ci/latest/github/selimfirat/pysad/master"><img src="https://img.shields.io/badge/dynamic/xml?url=https%3A%2F%2Fresults.pre-commit.ci%2Fbadge%2Fgithub%2Fselimfirat%2Fpysad%2Fmaster.svg&query=substring-after(%2F%2F*%5Blocal-name()%3D%27title%27%5D%2C%27%3A%20%27)&label=pre-commit.ci&style=flat-square&logo=precommit&logoColor=white&labelColor=0d1b22&color=1b7f5c" alt="pre-commit.ci status"></a>
   <a href="https://coveralls.io/github/selimfirat/pysad?branch=master"><img src="https://img.shields.io/coverallsCoverage/github/selimfirat/pysad?branch=master&style=flat-square&logo=coveralls&logoColor=white&label=coverage&labelColor=0d1b22&color=00757a" alt="Coverage"></a>
   <a href="https://pysad.readthedocs.io/en/stable/"><img src="https://img.shields.io/readthedocs/pysad?style=flat-square&logo=readthedocs&logoColor=white&label=docs&labelColor=0d1b22&color=1b7f5c" alt="Documentation"></a>
-  <a href="https://github.com/selimfirat/pysad/commits/master"><img src="https://img.shields.io/github/last-commit/selimfirat/pysad?style=flat-square&label=last%20commit&labelColor=0d1b22&color=00757a" alt="Last commit"></a>
-  <br>
   <a href="https://pysad.readthedocs.io/en/stable/benchmark.html"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fselimfirat%2Fpysad%2Fmaster%2Fdocs%2F_static%2Fthroughput.json&style=flat-square&labelColor=0d1b22" alt="Median throughput"></a>
   <a href="https://selimfirat-pysad-space.static.hf.space/?tab=scaling"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fselimfirat%2Fpysad%2Fmaster%2Fdocs%2F_static%2Fmemory.json&style=flat-square&labelColor=0d1b22" alt="Maximum traced memory growth in three measured detectors"></a>
   <a href="https://pysad.readthedocs.io/en/stable/detectors.html"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fselimfirat%2Fpysad%2Fmaster%2Fdocs%2F_static%2Funivariate_detectors.json&style=flat-square&labelColor=0d1b22" alt="Univariate detectors"></a>
@@ -35,23 +32,13 @@
 
 <p align="center">
   <a href="https://pysad.readthedocs.io/en/stable/"><b>Documentation</b></a> ·
-  <a href="https://pysad.readthedocs.io/en/latest/use_cases.html"><b>Use cases</b></a> ·
   <a href="https://pysad.readthedocs.io/en/stable/getting_started.html">Getting started</a> ·
-  <a href="https://pysad.readthedocs.io/en/stable/cheatsheet.html">Quick reference</a> ·
-  <a href="#live-cli">Live CLI</a> ·
-  <a href="https://pysad.readthedocs.io/en/stable/guides/index.html">How-to guides</a> ·
   <a href="https://pysad.readthedocs.io/en/stable/benchmark.html">Benchmarks</a> ·
   <a href="https://pysad.readthedocs.io/en/stable/detectors.html">Detectors</a> ·
-  <a href="https://pysad.readthedocs.io/en/stable/api.html">API</a> ·
-  <a href="https://huggingface.co/spaces/selimfirat/pysad-space">PySAD Space</a> ·
-  <a href="https://selimfirat-pysad-space.static.hf.space/?tab=playground">Playground</a> ·
-  <a href="https://selimfirat-pysad-space.static.hf.space/?tab=notebooks&path=nyc_taxi_alerts.ipynb">Notebooks</a> ·
-  <a href="https://selimfirat-pysad-space.static.hf.space/?tab=selector">Detector selector</a> ·
-  <a href="https://colab.research.google.com/github/selimfirat/pysad/blob/master/examples/quickstart.ipynb">Try in Colab</a>
-</p>
-
-<p align="center">
-  If you find PySAD useful, please consider <a href="https://github.com/selimfirat/pysad"><b>starring the repository on GitHub</b></a>—it helps others discover the project and supports ongoing maintenance.
+  <a href="https://pysad.readthedocs.io/en/latest/use_cases.html">Use cases</a> ·
+  <a href="#live-cli">Live CLI</a> ·
+  <a href="https://selimfirat-pysad-space.static.hf.space/?tab=playground">WASM Playground</a> ·
+  <a href="https://selimfirat-pysad-space.static.hf.space/?tab=notebooks&path=nyc_taxi_alerts.ipynb">Notebooks</a>
 </p>
 
 <p align="center">
@@ -64,47 +51,14 @@
 
 <p align="center"><sub>A Robust Random Cut Forest scores three synthetic sensors one point at a time. Conformal calibration converts each score into the fraction of recent scores that it exceeds, and raises an alert at 0.995.</sub></p>
 
-## Built for real-world streams
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/selimfirat/pysad/master/docs/images/applications-dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/selimfirat/pysad/master/docs/images/applications-light.svg">
-    <img src="https://raw.githubusercontent.com/selimfirat/pysad/master/docs/images/applications-light.svg" alt="Six real-world streaming anomaly detection domains powered by PySAD: Space &amp; Satellite Telemetry, Financial Fraud &amp; Payments, AIOps &amp; Log Streams, Industrial IoT &amp; Sensors, Network Security, and Traffic &amp; Demand Spikes, each showing a live signal with highlighted anomaly alerts and a composable PySAD pipeline." width="100%">
-  </picture>
-</p>
-
-<p align="center"><sub>Six production domains where PySAD scores incoming events in one pass—without waiting for batch retraining or storing the full stream history.</sub></p>
-
-| Domain | Real-world streaming problem | Composable PySAD pipeline | Blueprint & runnable example |
-|---|---|---|---|
-| **Space & Satellite Telemetry** | Multi-channel spacecraft telemetry with shifting orbital regimes (NASA `SMAP` & `MSL`) | `StandardScaler() \| RobustRandomCutForest() \| NonparametricDynamicThresholdPostprocessor()` | [Use case](https://pysad.readthedocs.io/en/latest/use_cases.html#use-case-space-telemetry) · [Drift notebook](https://github.com/selimfirat/pysad/blob/master/examples/concept_drift_and_adaptation.ipynb) |
-| **Financial Fraud & Payments** | Sub-millisecond scoring per transaction with real-time feature attribution (`ULB` 30-feature fraud) | `LODA() \| ConformalProbabilityCalibrator() \| ThresholdFilter(0.99)` (+ `explain_partial`) | [Use case](https://pysad.readthedocs.io/en/latest/use_cases.html#use-case-financial-fraud) · [Explainability notebook](https://github.com/selimfirat/pysad/blob/master/examples/interpretability.ipynb) |
-| **AIOps & Log Streams** | Raw unstructured server log lines and cluster metrics (`SMD`) | `DrainLogParser() \| ShingleTransformer(4) \| LODA() \| ConformalProbabilityCalibrator()` | [Use case](https://pysad.readthedocs.io/en/latest/use_cases.html#use-case-aiops-logs) · [Pipelines guide](https://pysad.readthedocs.io/en/stable/guides/pipelines.html) |
-| **Industrial IoT & Sensors** | Drifting multi-sensor telemetry from turbines, pumps, and factory lines | `DriftAdaptiveDetector(lambda: LODA()) \| SPOTProbabilityCalibrator()` | [Use case](https://pysad.readthedocs.io/en/latest/use_cases.html#use-case-industrial-iot) · [AWS Lookout guide](https://pysad.readthedocs.io/en/stable/guides/migrate_aws.html) |
-| **Network Security** | High-throughput packet flows (`KDD`) and dynamic host-to-host edge graphs | `KitNet()` (packet features) or `MIDAS()` (graph edge streams) | [Use case](https://pysad.readthedocs.io/en/latest/use_cases.html#use-case-network-security) · [Kafka & serving guide](https://pysad.readthedocs.io/en/stable/guides/serving.html) |
-| **Traffic & Demand Spikes** | Daily/weekly seasonal demand with sudden event surges (NAB NYC Taxi) | `SeasonalHybridESD(period=48)` or `FluxEV(period=48)` | [Use case](https://pysad.readthedocs.io/en/latest/use_cases.html#use-case-traffic-demand) · [NYC Taxi notebook](https://selimfirat-pysad-space.static.hf.space/?tab=notebooks&path=nyc_taxi_alerts.ipynb) |
-
-## Used in research & industry
-
-More than 60 publications on [Google Scholar](https://scholar.google.com/scholar?cites=3884618599898298487) cite PySAD, and [30+ public repositories](https://github.com/selimfirat/pysad/network/dependents) depend on it across aerospace, cloud infrastructure, manufacturing, energy, and cybersecurity:
-
-| Domain | Work & organization | How PySAD is used |
-|---|---|---|
-| **Space & Satellite Telemetry** | **StrAD** — Parrino et al., CNRS / Inria / ENS-PSL / EDF R&D (KDD 2026) · [Paper](https://inria.hal.science/hal-05654228) · [Code](https://github.com/magaliparrino/StrAD) | Directly runs PySAD's `RobustRandomCutForest`, `HalfSpaceTrees`, `RSHash`, and `LODA` on NASA **SMAP** satellite telemetry, NASA **MSL** (Curiosity Mars rover) telemetry, SMD servers, SWaT ICS, and fraud streams. PySAD is also cited in dedicated spacecraft telemetry literature ([Yue et al., SPIE MeETech 2026](https://doi.org/10.1117/12.3124298)). |
-| **Cloud & Database Telemetry** | **SEAD** — Shah et al., Amazon Web Services (ICML 2025) · [Paper](https://proceedings.mlr.press/v267/shah25c.html) | Uses PySAD's `IForestASD`, `xStream`, and `RobustRandomCutForest` as base detectors in an unsupervised streaming ensemble evaluated on 14 public streams and an internal AWS multiserver database telemetry stream. |
-| **Supercomputer Logs & Satellite Data** | **METER** — Zhu et al., BIT / NUS / Zhejiang Univ. (PVLDB 2023) · [Paper](https://arxiv.org/abs/2312.16831) | Evaluates seven PySAD streaming detectors across 4.7M Blue Gene/L supercomputer logs, NSL-KDD/KDD99 network intrusion streams, and multi-spectral satellite data. |
-| **Live Network Intrusion** | **AutoZeekWatch** — NYU High Speed Research Network · [Code](https://github.com/NYU-HSRN-Network-Data-Science-Group/AutoZeekWatch) | Embeds `pysad.models.KitNet` in a multiprocessed real-time intrusion detector scoring live Zeek network traffic logs. |
-| **Industrial Manufacturing** | **Dynamic Classifier Auditing** — Mateo et al., Univ. of Valencia (*Applied Sciences* 2025) · [Paper](https://arxiv.org/abs/2405.11960) | Uses PySAD's sliding-window streaming framework to audit predictive-maintenance classifier decisions in real time on industrial packaging-machine sensor streams. |
-| **Energy & Natural Gas Wells** | **Abnormal Status in Natural Gas Wells** — Cao et al. (ADMA 2024) · [Paper](https://doi.org/10.1007/978-981-96-0811-9_8) · [Code](https://github.com/charles-cao/Anomaly-detection-in-natural-gas-wells) | Runs seven PySAD detectors (`HalfSpaceTrees`, `IForestASD`, `LODA`, `RobustRandomCutForest`, `RSHash`, `ExactStorm`, `xStream`) to detect abnormal operating states in natural gas well streams. |
-| **IoT & Smart Agriculture** | **DQAT** — Romero & Suyama (SBrT 2024) · [Code](https://github.com/RomeroCode/DQAT) | Builds an event-driven real-time IoT data-quality assurance framework directly on PySAD and River for agricultural and aquaculture sensor streams. |
-
-See the full [Real-World Applications & Adoption Guide](https://pysad.readthedocs.io/en/latest/use_cases.html#used-in-research-and-industry) for domain blueprints and end-to-end pipelines.
-
 ## Installation & quick start
 
 ```bash
-pip install pysad
+pip install pysad             # pure Python / NumPy core (zero JVM)
+pip install "pysad[kernels]"  # optional: 89 Rust engines (up to 387× faster)
+
+# Launch the live web dashboard on a synthetic stream:
+pysad-live --source synthetic --detector loda --calibrator conformal --web
 ```
 
 Or with Conda / Mamba / Pixi (`conda install -c conda-forge pysad`). PySAD supports Python 3.11–3.14 on Linux, macOS, and Windows with zero JVM or optional extras required for core detectors. To install from `master`, run `pip install git+https://github.com/selimfirat/pysad.git`.
@@ -113,6 +67,12 @@ Or with Conda / Mamba / Pixi (`conda install -c conda-forge pysad`). PySAD suppo
 [![Playground & Notebooks](https://img.shields.io/badge/Playground-WebAssembly-00757a?style=flat-square&logo=huggingface&logoColor=white&labelColor=0d1b22)](https://selimfirat-pysad-space.static.hf.space/?tab=playground)
 [![Open in JupyterLite](https://img.shields.io/badge/JupyterLite-Notebooks-00757a?style=flat-square&logo=jupyter&logoColor=white&labelColor=0d1b22)](https://selimfirat-pysad-space.static.hf.space/?tab=notebooks&path=nyc_taxi_alerts.ipynb)
 [![Open in Colab](https://img.shields.io/badge/Colab-Open%20Notebook-00757a?style=flat-square&logo=googlecolab&logoColor=white&labelColor=0d1b22)](https://colab.research.google.com/github/selimfirat/pysad/blob/master/examples/quickstart.ipynb)
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/selimfirat/pysad/master/docs/images/demo.gif" alt="Live demo showing pysad-live --web streaming LODA with conformal alerts, followed by the browser WebAssembly Playground running Spacecraft Telemetry and injecting an anomaly." width="100%">
+</p>
+
+<p align="center"><sub>First half: <a href="#live-cli"><code>pysad-live --web</code></a> streaming LODA with conformal calibration and live alerts · Second half: zero-install <a href="https://selimfirat-pysad-space.static.hf.space/?tab=playground">WebAssembly Playground</a> running Spacecraft Telemetry and injecting an anomaly.</sub></p>
 
 ### Score a stream point by point
 
@@ -230,6 +190,79 @@ for x in ArrayStreamer().iter(X[100:]):
 
 PySAD also provides `PySADToRiverAdapter` and `PredictiveAnomalyDetector` for [River](https://github.com/online-ml/river) pipelines, `PySADToScikitLearnAdapter` for [scikit-learn](https://scikit-learn.org/) pipelines, and `PySADToCapyMoaAdapter` for [CapyMoa](https://github.com/adaptive-machine-learning/CapyMOA) streams without installing CapyMoa or Java. Follow the [real-world use cases](https://pysad.readthedocs.io/en/latest/use_cases.html), [getting started tutorial](https://pysad.readthedocs.io/en/stable/getting_started.html), [how-to guides](https://pysad.readthedocs.io/en/stable/guides/index.html), and [API reference](https://pysad.readthedocs.io/en/stable/api.html) for full workflows.
 
+## Benchmarks & library comparisons
+
+PySAD benchmarks its detectors prequentially (scoring each point before learning from it via `fit_score_partial`, with default parameters and seed 0):
+
+- **Multivariate streams**: 17 datasets from [ODDS](http://odds.cs.stonybrook.edu/) and 18 real streams with drift (`KDD http`, `INSECTS`, `SMD`, `SMAP`, `MSL`), plus dimensionality scaling up to 1,000 features and 1M-point memory-stability checks.
+- **Univariate streams**: All 58 series of the Numenta Anomaly Benchmark (NAB) using official NAB scoring (where `HTM` reaches `64.2`, `RelativeEntropy` reaches `58.9`, and `KNNCAD` reproduces the official `58.0` scoreboard result) and the UCR Time Series Anomaly Archive.
+
+Before streaming begins, each benchmark scales every feature to `[0, 1]` using the minimum and maximum of the evaluated points (see [evaluation methodology](https://pysad.readthedocs.io/en/stable/benchmarks/methodology.html)). A live stream does not know its future range in advance. Scaling causally from an initial prefix can shift AUROC and detector rankings on some streams, especially for bounded-grid detectors such as `HalfSpaceTrees` and `RSHash`. For live streams, take bounds from historical data or known physical limits.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/selimfirat/pysad/master/docs/images/comparison-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/selimfirat/pysad/master/docs/images/comparison-light.svg">
+    <img src="https://raw.githubusercontent.com/selimfirat/pysad/master/docs/images/comparison-light.svg" alt="Scatter plot of throughput in points per second versus mean AUROC across 17 ODDS datasets comparing PySAD, River, CapyMOA, and PyOD." width="100%">
+  </picture>
+</p>
+
+<p align="center"><sub>Same-hardware prequential benchmark across 17 ODDS datasets (default parameters, seed 0; features scaled to [0, 1] using the min and max of each evaluated stream). PySAD detectors span the upper-right speed/accuracy frontier.</sub></p>
+
+### Same-algorithm comparison on 17 ODDS datasets
+
+Comparing implementations of the same streaming algorithm under the exact same prequential protocol ([`benchmarks/compare.py`](https://github.com/selimfirat/pysad/blob/master/benchmarks/compare.py)). Install optional Rust kernels (`pip install "pysad[kernels]"`) to reproduce the PySAD timings below:
+
+| Algorithm | PySAD (AUROC / ms/pt) | Other library (AUROC / ms/pt) | Comparison |
+|---|---|---|---|
+| `LODA` | **0.811** / **0.003 ms** | River `0.771` / `0.26 ms` · CapyMOA `0.715` / `1.16 ms` · StreamAD `0.673` / `0.36 ms` | +0.040 to +0.138 AUROC, **87×–387× faster** |
+| `HalfSpaceTrees` | **0.818** / **0.007 ms** | River `0.702` / `0.03 ms` · CapyMOA `0.500` / `0.01 ms` | **+0.116 AUROC** over River, **1.4×–4.3× faster** |
+| `IncrementalLOF` | **0.693** / **0.07 ms** | River `0.693` / `9.86 ms` | Matching AUROC, **141× faster** |
+| `RobustRandomCutForest` | **0.816** / **0.45 ms** | CapyMOA `0.808` / `74.97 ms` | **+0.008 AUROC**, **167× faster**, no Java |
+| `RSHash` | **0.834** / **0.007 ms** | CapyMOA `0.621` / `2.13 ms` | **+0.213 AUROC**, **304× faster** |
+| `OnlineOneClassSVM` | **0.713** / `0.007 ms` | River `0.477` / **<0.01 ms** | **+0.236 AUROC** |
+
+<sub>PySAD (with `pysad[kernels]`), River 0.27.0, CapyMOA 0.15.1, and PyOD 3.6.9 (via `ReferenceWindowModel`) ran on the same computer; StreamAD 0.3.1 requires Python `&lt;3.12` and NumPy 1 (tabled for `LODA` only because StreamAD's `HSTreeDetector`, `RShashDetector`, and `xStreamDetector` invert score orientation). All libraries receive the same `[0, 1]` whole-stream min-max scaled inputs; see the [evaluation methodology](https://pysad.readthedocs.io/en/stable/benchmarks/methodology.html) for causal-scaling caveats. See the full [benchmark results](https://pysad.readthedocs.io/en/stable/benchmark.html) and detailed [library comparisons](https://pysad.readthedocs.io/en/stable/comparisons/index.html) (River, CapyMOA, StreamAD, PyOD, Alibi Detect, and Darts).</sub>
+
+To compare PySAD detectors with River's streaming detectors, run `benchmarks/compare_river_adapter.py`. It scores each PySAD detector through `PySADToRiverAdapter` against River on the same shuffled, scaled ODDS points and writes `benchmarks/results/comparison_river_adapter.csv` with AUROC, AUPR and milliseconds per point for each detector and dataset. River is optional. Without it, the script prints a message and writes nothing.
+
+## Built for real-world streams
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/selimfirat/pysad/master/docs/images/applications-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/selimfirat/pysad/master/docs/images/applications-light.svg">
+    <img src="https://raw.githubusercontent.com/selimfirat/pysad/master/docs/images/applications-light.svg" alt="Six real-world streaming anomaly detection domains powered by PySAD: Space &amp; Satellite Telemetry, Financial Fraud &amp; Payments, AIOps &amp; Log Streams, Industrial IoT &amp; Sensors, Network Security, and Traffic &amp; Demand Spikes, each showing a live signal with highlighted anomaly alerts and a composable PySAD pipeline." width="100%">
+  </picture>
+</p>
+
+<p align="center"><sub>Six production domains where PySAD scores incoming events in one pass—without waiting for batch retraining or storing the full stream history.</sub></p>
+
+| Domain | Real-world streaming problem | Composable PySAD pipeline | Blueprint & runnable example |
+|---|---|---|---|
+| **Space & Satellite Telemetry** | Multi-channel spacecraft telemetry with shifting orbital regimes (NASA `SMAP` & `MSL`) | `StandardScaler() \| RobustRandomCutForest() \| NonparametricDynamicThresholdPostprocessor()` | [Use case](https://pysad.readthedocs.io/en/latest/use_cases.html#use-case-space-telemetry) · [Drift notebook](https://github.com/selimfirat/pysad/blob/master/examples/concept_drift_and_adaptation.ipynb) |
+| **Financial Fraud & Payments** | Sub-millisecond scoring per transaction with real-time feature attribution (`ULB` 30-feature fraud) | `LODA() \| ConformalProbabilityCalibrator() \| ThresholdFilter(0.99)` (+ `explain_partial`) | [Use case](https://pysad.readthedocs.io/en/latest/use_cases.html#use-case-financial-fraud) · [Explainability notebook](https://github.com/selimfirat/pysad/blob/master/examples/interpretability.ipynb) |
+| **AIOps & Log Streams** | Raw unstructured server log lines and cluster metrics (`SMD`) | `DrainLogParser() \| ShingleTransformer(4) \| LODA() \| ConformalProbabilityCalibrator()` | [Use case](https://pysad.readthedocs.io/en/latest/use_cases.html#use-case-aiops-logs) · [Pipelines guide](https://pysad.readthedocs.io/en/stable/guides/pipelines.html) |
+| **Industrial IoT & Sensors** | Drifting multi-sensor telemetry from turbines, pumps, and factory lines | `DriftAdaptiveDetector(lambda: LODA()) \| SPOTProbabilityCalibrator()` | [Use case](https://pysad.readthedocs.io/en/latest/use_cases.html#use-case-industrial-iot) · [AWS Lookout guide](https://pysad.readthedocs.io/en/stable/guides/migrate_aws.html) |
+| **Network Security** | High-throughput packet flows (`KDD`) and dynamic host-to-host edge graphs | `KitNet()` (packet features) or `MIDAS()` (graph edge streams) | [Use case](https://pysad.readthedocs.io/en/latest/use_cases.html#use-case-network-security) · [Kafka & serving guide](https://pysad.readthedocs.io/en/stable/guides/serving.html) |
+| **Traffic & Demand Spikes** | Daily/weekly seasonal demand with sudden event surges (NAB NYC Taxi) | `SeasonalHybridESD(period=48)` or `FluxEV(period=48)` | [Use case](https://pysad.readthedocs.io/en/latest/use_cases.html#use-case-traffic-demand) · [NYC Taxi notebook](https://selimfirat-pysad-space.static.hf.space/?tab=notebooks&path=nyc_taxi_alerts.ipynb) |
+
+## Used in research & industry
+
+More than 60 publications on [Google Scholar](https://scholar.google.com/scholar?cites=3884618599898298487) cite PySAD, and [30+ public repositories](https://github.com/selimfirat/pysad/network/dependents) depend on it across aerospace, cloud infrastructure, manufacturing, energy, and cybersecurity:
+
+| Domain | Work & organization | How PySAD is used |
+|---|---|---|
+| **Space & Satellite Telemetry** | **StrAD** — Parrino et al., CNRS / Inria / ENS-PSL / EDF R&D (KDD 2026) · [Paper](https://inria.hal.science/hal-05654228) · [Code](https://github.com/magaliparrino/StrAD) | Directly runs PySAD's `RobustRandomCutForest`, `HalfSpaceTrees`, `RSHash`, and `LODA` on NASA **SMAP** satellite telemetry, NASA **MSL** (Curiosity Mars rover) telemetry, SMD servers, SWaT ICS, and fraud streams. PySAD is also cited in dedicated spacecraft telemetry literature ([Yue et al., SPIE MeETech 2026](https://doi.org/10.1117/12.3124298)). |
+| **Cloud & Database Telemetry** | **SEAD** — Shah et al., Amazon Web Services (ICML 2025) · [Paper](https://proceedings.mlr.press/v267/shah25c.html) | Uses PySAD's `IForestASD`, `xStream`, and `RobustRandomCutForest` as base detectors in an unsupervised streaming ensemble evaluated on 14 public streams and an internal AWS multiserver database telemetry stream. |
+| **Supercomputer Logs & Satellite Data** | **METER** — Zhu et al., BIT / NUS / Zhejiang Univ. (PVLDB 2023) · [Paper](https://arxiv.org/abs/2312.16831) | Evaluates seven PySAD streaming detectors across 4.7M Blue Gene/L supercomputer logs, NSL-KDD/KDD99 network intrusion streams, and multi-spectral satellite data. |
+| **Live Network Intrusion** | **AutoZeekWatch** — NYU High Speed Research Network · [Code](https://github.com/NYU-HSRN-Network-Data-Science-Group/AutoZeekWatch) | Embeds `pysad.models.KitNet` in a multiprocessed real-time intrusion detector scoring live Zeek network traffic logs. |
+| **Industrial Manufacturing** | **Dynamic Classifier Auditing** — Mateo et al., Univ. of Valencia (*Applied Sciences* 2025) · [Paper](https://arxiv.org/abs/2405.11960) | Uses PySAD's sliding-window streaming framework to audit predictive-maintenance classifier decisions in real time on industrial packaging-machine sensor streams. |
+| **Energy & Natural Gas Wells** | **Abnormal Status in Natural Gas Wells** — Cao et al. (ADMA 2024) · [Paper](https://doi.org/10.1007/978-981-96-0811-9_8) · [Code](https://github.com/charles-cao/Anomaly-detection-in-natural-gas-wells) | Runs seven PySAD detectors (`HalfSpaceTrees`, `IForestASD`, `LODA`, `RobustRandomCutForest`, `RSHash`, `ExactStorm`, `xStream`) to detect abnormal operating states in natural gas well streams. |
+| **IoT & Smart Agriculture** | **DQAT** — Romero & Suyama (SBrT 2024) · [Code](https://github.com/RomeroCode/DQAT) | Builds an event-driven real-time IoT data-quality assurance framework directly on PySAD and River for agricultural and aquaculture sensor streams. |
+
+See the full [Real-World Applications & Adoption Guide](https://pysad.readthedocs.io/en/latest/use_cases.html#used-in-research-and-industry) for domain blueprints and end-to-end pipelines.
+
 ## Why PySAD
 
 Batch detectors train on a fixed dataset. Streaming detectors update as points arrive, without waiting for a complete dataset. PySAD provides a common interface for scoring and learning from each point across both multivariate and univariate streams, including streams with concept drift.
@@ -285,43 +318,7 @@ Wrap any [PyOD](https://github.com/yzhao062/pyod) detector on a sliding window (
 </tr>
 </table>
 
-Batch outlier detectors such as [PyOD](https://github.com/yzhao062/pyod) can score new points after training, but need retraining to update what they have learned. General online learning frameworks such as [River](https://github.com/online-ml/river) and [CapyMOA](https://github.com/adaptive-machine-learning/CapyMOA) treat anomaly detection as one module among many (and CapyMOA requires Java). PySAD is built specifically for streaming anomaly detection: fast pure-NumPy/SciPy detectors, pipeline composition, score calibration, drift handling, and prequential evaluation in one lightweight package.
-
-## Benchmarks & library comparisons
-
-PySAD benchmarks its detectors prequentially (scoring each point before learning from it via `fit_score_partial`, with default parameters and seed 0):
-
-- **Multivariate streams**: 17 datasets from [ODDS](http://odds.cs.stonybrook.edu/) and 18 real streams with drift (`KDD http`, `INSECTS`, `SMD`, `SMAP`, `MSL`), plus dimensionality scaling up to 1,000 features and 1M-point memory-stability checks.
-- **Univariate streams**: All 58 series of the Numenta Anomaly Benchmark (NAB) using official NAB scoring (where `HTM` reaches `64.2`, `RelativeEntropy` reaches `58.9`, and `KNNCAD` reproduces the official `58.0` scoreboard result) and the UCR Time Series Anomaly Archive.
-
-Before streaming begins, each benchmark scales every feature to `[0, 1]` using the minimum and maximum of the evaluated points (see [evaluation methodology](https://pysad.readthedocs.io/en/stable/benchmarks/methodology.html)). A live stream does not know its future range in advance. Scaling causally from an initial prefix can shift AUROC and detector rankings on some streams, especially for bounded-grid detectors such as `HalfSpaceTrees` and `RSHash`. For live streams, take bounds from historical data or known physical limits.
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/selimfirat/pysad/master/docs/images/comparison-dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/selimfirat/pysad/master/docs/images/comparison-light.svg">
-    <img src="https://raw.githubusercontent.com/selimfirat/pysad/master/docs/images/comparison-light.svg" alt="Scatter plot of throughput in points per second versus mean AUROC across 17 ODDS datasets comparing PySAD, River, CapyMOA, and PyOD." width="100%">
-  </picture>
-</p>
-
-<p align="center"><sub>Same-hardware prequential benchmark across 17 ODDS datasets (default parameters, seed 0; features scaled to [0, 1] using the min and max of each evaluated stream). PySAD detectors span the upper-right speed/accuracy frontier.</sub></p>
-
-### Same-algorithm comparison on 17 ODDS datasets
-
-Comparing implementations of the same streaming algorithm under the exact same prequential protocol ([`benchmarks/compare.py`](https://github.com/selimfirat/pysad/blob/master/benchmarks/compare.py)):
-
-| Algorithm | PySAD (AUROC / ms/pt) | Other library (AUROC / ms/pt) | Comparison |
-|---|---|---|---|
-| `LODA` | **0.811** / **0.003 ms** | River `0.771` / `0.26 ms` · CapyMOA `0.715` / `1.16 ms` · StreamAD `0.673` / `0.36 ms` | +0.040 to +0.138 AUROC, **87×–387× faster** |
-| `HalfSpaceTrees` | **0.818** / **0.007 ms** | River `0.702` / `0.03 ms` · CapyMOA `0.500` / `0.01 ms` | **+0.116 AUROC** over River, **1.4×–4.3× faster** |
-| `IncrementalLOF` | **0.693** / **0.07 ms** | River `0.693` / `9.86 ms` | Matching AUROC, **141× faster** |
-| `RobustRandomCutForest` | **0.816** / **0.45 ms** | CapyMOA `0.808` / `74.97 ms` | **+0.008 AUROC**, **167× faster**, no Java |
-| `RSHash` | **0.834** / **0.007 ms** | CapyMOA `0.621` / `2.13 ms` | **+0.213 AUROC**, **304× faster** |
-| `OnlineOneClassSVM` | **0.713** / `0.007 ms` | River `0.477` / **<0.01 ms** | **+0.236 AUROC** |
-
-<sub>PySAD (with `pysad[kernels]`), River 0.27.0, CapyMOA 0.15.1, and PyOD 3.6.9 (via `ReferenceWindowModel`) ran on the same computer; StreamAD 0.3.1 requires Python `&lt;3.12` and NumPy 1 (tabled for `LODA` only because StreamAD's `HSTreeDetector`, `RShashDetector`, and `xStreamDetector` invert score orientation). All libraries receive the same `[0, 1]` whole-stream min-max scaled inputs; see the [evaluation methodology](https://pysad.readthedocs.io/en/stable/benchmarks/methodology.html) for causal-scaling caveats. See the full [benchmark results](https://pysad.readthedocs.io/en/stable/benchmark.html) and detailed [library comparisons](https://pysad.readthedocs.io/en/stable/comparisons/index.html) (River, CapyMOA, StreamAD, PyOD, Alibi Detect, and Darts).</sub>
-
-To compare PySAD detectors with River's streaming detectors, run `benchmarks/compare_river_adapter.py`. It scores each PySAD detector through `PySADToRiverAdapter` against River on the same shuffled, scaled ODDS points and writes `benchmarks/results/comparison_river_adapter.csv` with AUROC, AUPR and milliseconds per point for each detector and dataset. River is optional. Without it, the script prints a message and writes nothing.
+Batch outlier detectors such as [PyOD](https://github.com/yzhao062/pyod) can score new points after training, but need retraining to update what they have learned. General online learning frameworks such as [River](https://github.com/online-ml/river) and [CapyMOA](https://github.com/adaptive-machine-learning/CapyMOA) treat anomaly detection as one module among many (and CapyMOA requires Java). PySAD is built specifically for streaming anomaly detection: fast pure-NumPy/SciPy detectors with optional Rust kernels, pipeline composition, score calibration, drift handling, and prequential evaluation in one lightweight package.
 
 ## Detectors
 

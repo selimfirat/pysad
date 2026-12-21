@@ -444,7 +444,14 @@ PySAD 采用逐点预评估（使用默认参数与随机种子 0，在学习每
 
 ```bash
 uvx --from pysad pysad-live --source synthetic --detector loda --calibrator conformal
-./stream_metrics.sh | uvx --from pysad pysad-live --source - --detector loda --web
+
+# 或将实时维基百科编辑流直接通过管道送入 Web 仪表盘：
+curl -sN -A "pysad-demo" https://stream.wikimedia.org/v2/stream/recentchange \
+  | jq -Rc --unbuffered '
+      select(startswith("data: ")) | .[6:] | fromjson | select(.length)
+      | {old: (.length.old // 0), new: (.length.new // 0), delta: ((.length.new // 0) - (.length.old // 0))}
+    ' \
+  | uvx --from pysad pysad-live --source - --detector loda --web
 ```
 
 添加 `--web` 可在浏览器中打开仪表盘，使用 `--source data.csv` 为本地文件打分，或使用 `--source -` 从标准输入管道读取。所有参数请参阅[实时仪表盘指南](https://pysad.readthedocs.io/en/stable/guides/live_dashboard.html)与 [CLI 参考](https://pysad.readthedocs.io/en/stable/api/live.html)。

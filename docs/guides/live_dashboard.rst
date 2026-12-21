@@ -36,8 +36,13 @@ Pass ``--source -`` to score CSV rows, whitespace-separated numbers, or JSON lin
 
 .. code-block:: console
 
-   # Pipe live JSONL metrics into the web dashboard
-   $ ./stream_metrics.sh | uvx --from pysad pysad-live --source - --detector loda --web
+   # Pipe live Wikipedia edits into the web dashboard
+   $ curl -sN -A "pysad-demo" https://stream.wikimedia.org/v2/stream/recentchange \
+       | jq -Rc --unbuffered '
+           select(startswith("data: ")) | .[6:] | fromjson | select(.length)
+           | {old: (.length.old // 0), new: (.length.new // 0), delta: ((.length.new // 0) - (.length.old // 0))}
+         ' \
+       | uvx --from pysad pysad-live --source - --detector loda --web
 
    # Pipe CSV or whitespace-separated numbers into the terminal dashboard
    $ tail -f sensors.csv | uvx --from pysad pysad-live --source - --detector robust_random_cut_forest

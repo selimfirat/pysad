@@ -447,7 +447,14 @@ These starting points come from the design of each method. They are not benchmar
 
 ```bash
 uvx --from pysad pysad-live --source synthetic --detector loda --calibrator conformal
-./stream_metrics.sh | uvx --from pysad pysad-live --source - --detector loda --web
+
+# Or pipe live Wikipedia edits straight into the web dashboard:
+curl -sN -A "pysad-demo" https://stream.wikimedia.org/v2/stream/recentchange \
+  | jq -Rc --unbuffered '
+      select(startswith("data: ")) | .[6:] | fromjson | select(.length)
+      | {old: (.length.old // 0), new: (.length.new // 0), delta: ((.length.new // 0) - (.length.old // 0))}
+    ' \
+  | uvx --from pysad pysad-live --source - --detector loda --web
 ```
 
 Add `--web` to open the dashboard in your browser, `--source data.csv` to score a file, or `--source -` to pipe from `stdin`. See the [live dashboard guide](https://pysad.readthedocs.io/en/stable/guides/live_dashboard.html) and the [CLI reference](https://pysad.readthedocs.io/en/stable/api/live.html) for all options.

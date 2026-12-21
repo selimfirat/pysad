@@ -77,8 +77,13 @@ Examples:
   # Run with custom CSV file
   pysad-live --source data.csv --detector rs_hash --calibrator conformal --threshold 0.99
 
-  # Pipe CSV, whitespace-separated numbers, or JSON lines from stdin (zero-install via uvx)
-  ./stream_metrics.sh | uvx --from pysad pysad-live --source - --detector loda --web
+  # Pipe live Wikipedia edits from stdin (zero-install via uvx)
+  curl -sN -A "pysad-demo" https://stream.wikimedia.org/v2/stream/recentchange \
+    | jq -Rc --unbuffered '
+        select(startswith("data: ")) | .[6:] | fromjson | select(.length)
+        | {old: (.length.old // 0), new: (.length.new // 0), delta: ((.length.new // 0) - (.length.old // 0))}
+      ' \
+    | uvx --from pysad pysad-live --source - --detector loda --web
 
   # Start web dashboard on port 8080
   pysad-live --source synthetic --web --port 8080

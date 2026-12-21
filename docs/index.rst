@@ -1,5 +1,5 @@
 .. meta::
-   :description: PySAD is a Python library for streaming anomaly detection on multivariate and univariate data streams—used across space telemetry, financial fraud, AIOps logs, industrial IoT, network security, and demand monitoring—with 50+ online detectors, conformal and SPOT calibration, drift monitoring, and prequential evaluation.
+   :description: PySAD is a Python library for streaming anomaly detection on multivariate and univariate data streams—used across space telemetry, financial fraud, AIOps logs, industrial IoT, network security, and demand monitoring—with 60+ online detectors, optional Rust kernels (up to 387× faster), conformal and SPOT calibration, drift monitoring, and prequential evaluation.
 
 :hide-toc:
 

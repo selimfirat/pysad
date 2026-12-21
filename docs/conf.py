@@ -64,10 +64,11 @@ def _on_source_read(app: Sphinx, docname: str, source: list[str]) -> None:
         source[0] = source[0].replace("|release|", str(app.config.release))
 
 
+_DOC_COUNTS = doc_counts(ROOT_DIR)
 _DEFAULT_SEO_DESCRIPTION = (
-    "PySAD is a Python library for streaming anomaly detection with 50+ online multivariate and "
-    "univariate detectors, calibrated alerts (conformal and SPOT), drift monitoring, and "
-    "prequential evaluation."
+    f"PySAD is a Python library for streaming anomaly detection with {_DOC_COUNTS['num_detectors']} "
+    "online multivariate and univariate detectors, optional Rust kernels (up to 387× faster), "
+    "calibrated alerts (conformal and SPOT), drift monitoring, and prequential evaluation."
 )
 _META_TAG_RE = re.compile(r"<meta\b[^>]*>", re.I)
 _META_NAME_DESC_RE = re.compile(r"""name\s*=\s*(["'])description\1""", re.I)
@@ -119,6 +120,8 @@ def _add_seo_context(
                     "conformal prediction",
                     "prequential evaluation",
                     "Python",
+                    "Rust",
+                    "WebAssembly",
                 ],
             }
         )
@@ -135,9 +138,7 @@ def setup(app: Sphinx) -> None:
 
 # Live substitutions computed from Data.datasets(), pysad.models.__all__, and benchmark.py.
 rst_epilog = (
-    "\n"
-    + "\n".join(f".. |{name}| replace:: {value}" for name, value in doc_counts(ROOT_DIR).items())
-    + "\n"
+    "\n" + "\n".join(f".. |{name}| replace:: {value}" for name, value in _DOC_COUNTS.items()) + "\n"
 )
 
 _COLLECTED_BIB = DOCS_DIR / "_build" / "collected.bib"

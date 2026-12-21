@@ -120,12 +120,12 @@ test = [
   "pillow>=12.3.0",
   # Adapters for River pipelines in pysad.integrations.
   "river==0.27.0",
-  "hypothesis==6.170.32",
+  "hypothesis==6.173.3",
   # The reference that StreamhashProjector's NumPy MurmurHash3 is tested against.
   "mmh3==5.3.2",
   "pytest==9.2.0",
   "pytest-cov==7.1.0",
-  "pytest-xdist==3.8.0",
+  "pytest-xdist==3.9.0",
 ]
 docs = [
   "sphinx==9.0.4",
@@ -160,9 +160,9 @@ compare-numpy1 = [
 # The packages that .github/workflows/hf-space.yml deploys into the consolidated
 # selimfirat/pysad-space Space, so Dependabot bumps pins with the weekly cooldown.
 jupyterlite = [
-  "jupyterlite-core==0.8.8",
-  "jupyterlite-pyodide-kernel==0.8.7",
-  "jupyter-server==2.21.1",
+  "jupyterlite-core==0.9.0",
+  "jupyterlite-pyodide-kernel==0.8.8",
+  "jupyter-server==2.21.2",
 ]
 dev = [
   {include-group = "runtime"},

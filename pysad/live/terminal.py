@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import importlib
 import inspect
+import json
 import sys
 import time
 from collections.abc import Iterator, Sequence
@@ -752,6 +753,128 @@ def _stream_csv(params: CSVStreamParams) -> Iterator[tuple[NDArray[Any], int | N
     return _iter_csv_items(csv_streamer, params.source, params.max_points)
 
 
+def _parse_json_stream_line(
+    stripped: str,
+    config: CSVStreamConfig,
+) -> tuple[NDArray[np.float64], int | None]:
+    """Parse a JSON object or array line into `(features, label)`."""
+    parsed = json.loads(stripped)
+    if isinstance(parsed, list):
+        excluded: set[int] = set()
+        label: int | None = None
+        if isinstance(config.target_column, int):
+            target_idx = config.target_column
+            _validate_column_index(target_idx, len(parsed))
+            label = int(parsed[target_idx])
+            excluded.add(target_idx)
+        elif isinstance(config.target_column, str) and config.target_column.strip().isdigit():
+            target_idx = int(config.target_column.strip())
+            _validate_column_index(target_idx, len(parsed))
+            label = int(parsed[target_idx])
+            excluded.add(target_idx)
+        if isinstance(config.timestamp_column, int):
+            ts_idx = config.timestamp_column
+            _validate_column_index(ts_idx, len(parsed))
+            excluded.add(ts_idx)
+        elif isinstance(config.timestamp_column, str) and config.timestamp_column.strip().isdigit():
+            ts_idx = int(config.timestamp_column.strip())
+            _validate_column_index(ts_idx, len(parsed))
+            excluded.add(ts_idx)
+        features = [float(v) for i, v in enumerate(parsed) if i not in excluded]
+        return np.asarray(features, dtype=np.float64), label
+    if isinstance(parsed, dict):
+        label = None
+        excluded_keys: set[str] = set()
+        if isinstance(config.target_column, str) and config.target_column in parsed:
+            label = int(parsed[config.target_column])
+            excluded_keys.add(config.target_column)
+        if isinstance(config.timestamp_column, str):
+            excluded_keys.add(config.timestamp_column)
+        features = [
+            float(v)
+            for k, v in parsed.items()
+            if k not in excluded_keys and isinstance(v, (int, float)) and not isinstance(v, bool)
+        ]
+        return np.asarray(features, dtype=np.float64), label
+    raise ValueError(f"Expected JSON object or array per line, got {type(parsed).__name__}.")
+
+
+def _split_delimited_line(stripped: str, delimiter: str) -> list[str]:
+    """Split a delimited line, falling back to whitespace for single-field CSV lines."""
+    row = next(csv.reader([stripped], delimiter=delimiter))
+    if len(row) == 1 and delimiter == "," and any(ch.isspace() for ch in row[0].strip()):
+        return row[0].split()
+    return row
+
+
+def _row_looks_like_header(row: list[str], config: CSVStreamConfig) -> bool:
+    """Return whether the first non-JSON line should be treated as a header row."""
+    for spec in (config.target_column, config.timestamp_column):
+        if isinstance(spec, str) and not spec.strip().isdigit() and spec in row:
+            return True
+    try:
+        for cell in row:
+            float(cell)
+    except ValueError:
+        return True
+    return False
+
+
+def _parse_delimited_row(
+    row: list[str],
+    feature_columns: tuple[int, ...] | None,
+    label_column: int | None,
+) -> tuple[NDArray[np.float64], int | None]:
+    """Convert a parsed delimited row into `(features, label)`."""
+    if feature_columns is None:
+        cols = tuple(i for i in range(len(row)) if i != label_column)
+    else:
+        cols = feature_columns
+    features = np.asarray([float(row[i]) for i in cols], dtype=np.float64)
+    label = int(float(row[label_column])) if label_column is not None else None
+    return features, label
+
+
+def _stream_stdin(
+    max_points: int | None = None,
+    delimiter: str = ",",
+    has_header: bool = True,
+    **kwargs: Any,
+) -> Iterator[tuple[NDArray[Any], int | None]]:
+    """Yield `(x, label)` pairs from stdin (CSV, whitespace-separated numbers, or JSON lines)."""
+    input_stream = kwargs.pop("input_stream", sys.stdin)
+    config = _build_csv_config(kwargs)
+    first_delimited = True
+    feature_columns = config.feature_columns
+    label_column = config.label_column
+    count = 0
+
+    for raw_line in input_stream:
+        if max_points is not None and count >= max_points:
+            break
+        stripped = raw_line.strip()
+        if not stripped:
+            continue
+        if stripped.startswith("{") or stripped.startswith("["):
+            yield _parse_json_stream_line(stripped, config)
+            count += 1
+            continue
+        row = _split_delimited_line(stripped, delimiter)
+        if first_delimited:
+            first_delimited = False
+            if has_header and _row_looks_like_header(row, config):
+                layout = CSVLayout(header=row, width=len(row), has_header=True)
+                label_column = _resolve_label_column(config, layout)
+                feature_columns = _resolve_feature_columns(config, layout, label_column)
+                continue
+            if config.target_column is not None or config.timestamp_column is not None:
+                layout = CSVLayout(header=None, width=len(row), has_header=False)
+                label_column = _resolve_label_column(config, layout)
+                feature_columns = _resolve_feature_columns(config, layout, label_column)
+        yield _parse_delimited_row(row, feature_columns, label_column)
+        count += 1
+
+
 def create_data_stream(
     source: str,
     max_points: int | None = None,
@@ -770,6 +893,13 @@ def create_data_stream(
     if source in _DATASET_STREAMS:
         dataset_file, drop_ts = _DATASET_STREAMS[source]
         return _stream_remote_dataset(dataset_file, drop_ts, max_points)
+    if source == "-":
+        return _stream_stdin(
+            max_points=max_points,
+            delimiter=delimiter,
+            has_header=has_header,
+            **kwargs,
+        )
     if source.endswith(".csv"):
         params = CSVStreamParams(
             source=source,
@@ -800,6 +930,29 @@ def compute_feature_bounds(
         return np.array([-10.0]), np.array([10.0])
     arr = np.array(samples)
     return np.min(arr, axis=0), np.max(arr, axis=0)
+
+
+def resolve_live_feature_bounds(
+    source: str,
+    detector: str,
+    detector_kwargs: dict[str, Any],
+    max_points: int | None,
+    csv_kwargs: dict[str, Any],
+) -> tuple[NDArray[np.float64] | None, NDArray[np.float64] | None]:
+    """Resolve feature bounds for a live detector without pre-consuming stdin."""
+    if not detector_needs_bounds(detector):
+        return None, None
+    if source == "-":
+        if "feature_mins" in detector_kwargs and "feature_maxes" in detector_kwargs:
+            mins = np.asarray(detector_kwargs.pop("feature_mins"), dtype=np.float64)
+            maxes = np.asarray(detector_kwargs.pop("feature_maxes"), dtype=np.float64)
+            return mins, maxes
+        raise ValueError(
+            f"Detector {detector!r} requires feature bounds and cannot pre-scan stdin ('-'). "
+            'Pass --detector-kwargs \'{"feature_mins": [...], "feature_maxes": [...]}\' '
+            "or use a bound-free detector such as loda, robust_random_cut_forest, or xstream."
+        )
+    return compute_feature_bounds(source, max_points=max_points, **csv_kwargs)
 
 
 def _discover_detector_classes() -> dict[str, tuple[str, str]]:

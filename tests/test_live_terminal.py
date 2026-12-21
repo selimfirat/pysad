@@ -495,3 +495,71 @@ def test_feature_lines_use_index_names_when_metadata_names_run_out():
 def test_synthetic_stream_uses_one_thousand_points_by_default():
     rows = list(create_data_stream("synthetic", num_features=2, random_state=7))
     assert len(rows) == 1000
+
+
+def test_stdin_stream_csv_with_header_target_and_timestamp():
+    raw = "ts,cpu,mem,label\n2026-01-01T00:00:00Z,0.2,0.5,0\n\n2026-01-01T00:01:00Z,0.9,0.8,1\n"
+    rows = list(
+        create_data_stream(
+            "-",
+            input_stream=StringIO(raw),
+            target_column="label",
+            timestamp_column="ts",
+        )
+    )
+    assert len(rows) == 2
+    np.testing.assert_allclose(rows[0][0], [0.2, 0.5])
+    assert rows[0][1] == 0
+    np.testing.assert_allclose(rows[1][0], [0.9, 0.8])
+    assert rows[1][1] == 1
+
+
+@pytest.mark.parametrize("raw", ["1.0,2.0\n3.0,4.0\n", "1.0 2.0\n3.0\t4.0\n"])
+def test_stdin_stream_numeric_lines_keep_first_row(raw):
+    rows = list(create_data_stream("-", input_stream=StringIO(raw)))
+    assert len(rows) == 2
+    np.testing.assert_allclose(rows[0][0], [1.0, 2.0])
+    np.testing.assert_allclose(rows[1][0], [3.0, 4.0])
+    assert all(label is None for _, label in rows)
+
+
+def test_stdin_stream_json_lines_dict_and_list():
+    raw = (
+        '{"ts": 1, "host": "api-1", "cpu": 0.4, "flag": true, "latency": 12.5, "y": 0}\n'
+        '{"ts": 2, "host": "api-1", "cpu": 0.9, "flag": false, "latency": 220.0, "y": 1}\n'
+    )
+    rows = list(
+        create_data_stream(
+            "-",
+            input_stream=StringIO(raw),
+            target_column="y",
+            timestamp_column="ts",
+        )
+    )
+    assert len(rows) == 2
+    np.testing.assert_allclose(rows[0][0], [0.4, 12.5])
+    assert rows[0][1] == 0
+    np.testing.assert_allclose(rows[1][0], [0.9, 220.0])
+    assert rows[1][1] == 1
+
+    array_raw = "[10, 1.5, 2.5, 1]\n[20, 3.5, 4.5, 0]\n"
+    array_rows = list(
+        create_data_stream(
+            "-",
+            input_stream=StringIO(array_raw),
+            target_column=3,
+            timestamp_column=0,
+        )
+    )
+    assert len(array_rows) == 2
+    np.testing.assert_allclose(array_rows[0][0], [1.5, 2.5])
+    assert array_rows[0][1] == 1
+    np.testing.assert_allclose(array_rows[1][0], [3.5, 4.5])
+    assert array_rows[1][1] == 0
+
+
+def test_stdin_stream_respects_max_points():
+    raw = "1.0,2.0\n3.0,4.0\n5.0,6.0\n"
+    rows = list(create_data_stream("-", input_stream=StringIO(raw), max_points=2))
+    assert len(rows) == 2
+    np.testing.assert_allclose(rows[1][0], [3.0, 4.0])

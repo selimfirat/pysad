@@ -19,6 +19,34 @@ This command streams the built-in synthetic data, scores each point with LODA, c
 
 Open ``http://127.0.0.1:8080`` in your browser. The dashboard stays open until you stop the command with Ctrl+C.
 
+Run with zero install (``uvx`` / ``pipx``)
+-----------------------------------------
+
+You can launch ``pysad-live`` without installing PySAD into your current environment using `uv <https://docs.astral.sh/uv/>`_ or `pipx <https://pipx.pypa.io/>`_:
+
+.. code-block:: console
+
+   $ uvx --from pysad pysad-live --source synthetic --detector loda --calibrator conformal --web
+   $ pipx run --spec pysad pysad-live --source synthetic --detector loda --calibrator conformal --web
+
+Pipe any stream from stdin (``--source -``)
+-------------------------------------------
+
+Pass ``--source -`` to score CSV rows, whitespace-separated numbers, or JSON lines (objects or arrays) directly from ``stdin`` with bounded memory:
+
+.. code-block:: console
+
+   # Pipe live JSONL metrics into the web dashboard
+   $ ./stream_metrics.sh | uvx --from pysad pysad-live --source - --detector loda --web
+
+   # Pipe CSV or whitespace-separated numbers into the terminal dashboard
+   $ tail -f sensors.csv | uvx --from pysad pysad-live --source - --detector robust_random_cut_forest
+
+   # Emit JSON lines back out for jq or alerting hooks
+   $ tail -f metrics.jsonl | uvx --from pysad pysad-live --source - --json-output
+
+Detectors that require known feature bounds (such as ``half_space_trees`` or ``rs_hash``) cannot pre-scan ``stdin``; either pass ``--detector-kwargs '{"feature_mins": [...], "feature_maxes": [...]}'`` or use a bound-free detector like ``loda``, ``robust_random_cut_forest``, or ``xstream``.
+
 Choose a data source
 --------------------
 

@@ -440,13 +440,21 @@ PySAD 采用逐点预评估（使用默认参数与随机种子 0，在学习每
 
 <a id="live-cli"></a>
 
-安装 `pysad` 时会自动提供 `pysad-live` 命令。在终端中实时为数据流打分：
+安装 `pysad` 时会自动提供 `pysad-live` 命令，也可通过 `uvx` 免安装运行，并使用 `--source -` 直接通过管道输入 CSV、空格分隔数值或 JSON lines 数据流：
 
 ```bash
-pysad-live --source synthetic --detector loda --calibrator conformal
+uvx --from pysad pysad-live --source synthetic --detector loda --calibrator conformal
+
+# 或将实时维基百科编辑流直接通过管道送入 Web 仪表盘：
+curl -sN -A "pysad-demo" https://stream.wikimedia.org/v2/stream/recentchange \
+  | jq -Rc --unbuffered '
+      select(startswith("data: ")) | .[6:] | fromjson | select(.length)
+      | {old: (.length.old // 0), new: (.length.new // 0), delta: ((.length.new // 0) - (.length.old // 0))}
+    ' \
+  | uvx --from pysad pysad-live --source - --detector loda --web
 ```
 
-添加 `--web` 可在浏览器中打开仪表盘，或通过 `--source data.csv` 为自己的 CSV 文件打分。所有参数请参阅[实时仪表盘指南](https://pysad.readthedocs.io/en/stable/guides/live_dashboard.html)与 [CLI 参考](https://pysad.readthedocs.io/en/stable/api/live.html)。
+添加 `--web` 可在浏览器中打开仪表盘，使用 `--source data.csv` 为本地文件打分，或使用 `--source -` 从标准输入管道读取。所有参数请参阅[实时仪表盘指南](https://pysad.readthedocs.io/en/stable/guides/live_dashboard.html)与 [CLI 参考](https://pysad.readthedocs.io/en/stable/api/live.html)。
 
 ### MCP 服务器
 

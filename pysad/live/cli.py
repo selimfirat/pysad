@@ -22,11 +22,10 @@ from .terminal import (
     available_detectors,
     calibrator_window_kwargs,
     compute_conformal_bounds,
-    compute_feature_bounds,
     create_data_stream,
-    detector_needs_bounds,
     get_calibrator,
     get_detector,
+    resolve_live_feature_bounds,
 )
 
 
@@ -78,6 +77,14 @@ Examples:
   # Run with custom CSV file
   pysad-live --source data.csv --detector rs_hash --calibrator conformal --threshold 0.99
 
+  # Pipe live Wikipedia edits from stdin (zero-install via uvx)
+  curl -sN -A "pysad-demo" https://stream.wikimedia.org/v2/stream/recentchange \
+    | jq -Rc --unbuffered '
+        select(startswith("data: ")) | .[6:] | fromjson | select(.length)
+        | {old: (.length.old // 0), new: (.length.new // 0), delta: ((.length.new // 0) - (.length.old // 0))}
+      ' \
+    | uvx --from pysad pysad-live --source - --detector loda --web
+
   # Start web dashboard on port 8080
   pysad-live --source synthetic --web --port 8080
 
@@ -106,7 +113,11 @@ Examples:
         "--source",
         type=str,
         default="synthetic",
-        help="Data source: synthetic, nyc_taxi, arrhythmia, creditcard, or path to CSV file (default: synthetic)",
+        help=(
+            "Data source: synthetic, nyc_taxi, arrhythmia, creditcard, path to CSV file, "
+            "or '-' to read CSV, whitespace-separated numbers, or JSON lines from stdin "
+            "(default: synthetic)"
+        ),
     )
     source_group.add_argument(
         "--max-points",
@@ -313,14 +324,13 @@ def _create_live_components(
     csv_kwargs["has_header"] = args.csv_header
 
     # Compute feature bounds for detectors that need them
-    feature_mins = None
-    feature_maxes = None
-    if detector_needs_bounds(args.detector):
-        feature_mins, feature_maxes = compute_feature_bounds(
-            args.source,
-            max_points=args.max_points,
-            **csv_kwargs,
-        )
+    feature_mins, feature_maxes = resolve_live_feature_bounds(
+        args.source,
+        args.detector,
+        detector_kwargs,
+        max_points=args.max_points,
+        csv_kwargs=csv_kwargs,
+    )
 
     # Create detector and calibrator
     detector = get_detector(

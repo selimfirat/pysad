@@ -14,11 +14,10 @@ from urllib.parse import urlparse
 from .terminal import (
     calibrator_window_kwargs,
     compute_conformal_bounds,
-    compute_feature_bounds,
     create_data_stream,
-    detector_needs_bounds,
     get_calibrator,
     get_detector,
+    resolve_live_feature_bounds,
 )
 
 
@@ -699,14 +698,13 @@ def stream_worker(args: Any) -> None:
     csv_kwargs["has_header"] = args.csv_header
 
     # Compute feature bounds for detectors that need them
-    feature_mins = None
-    feature_maxes = None
-    if detector_needs_bounds(args.detector):
-        feature_mins, feature_maxes = compute_feature_bounds(
-            args.source,
-            max_points=args.max_points,
-            **csv_kwargs,
-        )
+    feature_mins, feature_maxes = resolve_live_feature_bounds(
+        args.source,
+        args.detector,
+        detector_kwargs,
+        max_points=args.max_points,
+        csv_kwargs=csv_kwargs,
+    )
 
     # Create detector and calibrator
     detector = get_detector(
@@ -777,6 +775,16 @@ def stream_worker(args: Any) -> None:
 
 def run_server(args: Any) -> int:
     """Run the web dashboard server."""
+    # Validate bounds for stdin before spawning the background worker so errors fail fast.
+    if args.source == "-":
+        resolve_live_feature_bounds(
+            args.source,
+            args.detector,
+            dict(args.detector_kwargs),
+            max_points=args.max_points,
+            csv_kwargs={},
+        )
+
     # Start streaming in background thread
     stream_thread = threading.Thread(target=stream_worker, args=(args,), daemon=True)
     stream_thread.start()

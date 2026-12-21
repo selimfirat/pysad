@@ -443,13 +443,21 @@ These starting points come from the design of each method. They are not benchmar
 
 <a id="live-cli"></a>
 
-`pip install pysad` installs the `pysad-live` command. Score a stream in your terminal:
+`pip install pysad` installs the `pysad-live` command—or run it with zero install via `uvx` and pipe any CSV, whitespace-separated numbers, or JSON lines stream with `--source -`:
 
 ```bash
-pysad-live --source synthetic --detector loda --calibrator conformal
+uvx --from pysad pysad-live --source synthetic --detector loda --calibrator conformal
+
+# Or pipe live Wikipedia edits straight into the web dashboard:
+curl -sN -A "pysad-demo" https://stream.wikimedia.org/v2/stream/recentchange \
+  | jq -Rc --unbuffered '
+      select(startswith("data: ")) | .[6:] | fromjson | select(.length)
+      | {old: (.length.old // 0), new: (.length.new // 0), delta: ((.length.new // 0) - (.length.old // 0))}
+    ' \
+  | uvx --from pysad pysad-live --source - --detector loda --web
 ```
 
-Add `--web` to open the dashboard in your browser, or `--source data.csv` to score your own file. See the [live dashboard guide](https://pysad.readthedocs.io/en/stable/guides/live_dashboard.html) and the [CLI reference](https://pysad.readthedocs.io/en/stable/api/live.html) for all options.
+Add `--web` to open the dashboard in your browser, `--source data.csv` to score a file, or `--source -` to pipe from `stdin`. See the [live dashboard guide](https://pysad.readthedocs.io/en/stable/guides/live_dashboard.html) and the [CLI reference](https://pysad.readthedocs.io/en/stable/api/live.html) for all options.
 
 ### MCP server
 

@@ -325,3 +325,45 @@ def test_main_json_output_accepts_detector_and_calibrator_kwargs(tmp_path, capsy
     assert main(argv) == 0
     lines = [line for line in capsys.readouterr().out.splitlines() if line.strip()]
     assert len(lines) == 2
+
+
+def test_main_json_output_reads_stdin(monkeypatch, capsys) -> None:
+    import io
+
+    raw = (
+        '{"host": "api-1", "cpu": 0.3, "lat": 12.0}\n{"host": "api-1", "cpu": 0.9, "lat": 250.0}\n'
+    )
+    monkeypatch.setattr(sys, "stdin", io.StringIO(raw))
+    assert main(["--source", "-", "--detector", "loda", "--json-output"]) == 0
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line.strip()]
+    assert len(lines) == 2
+    assert lines[0]["features"] == [0.3, 12.0]
+    assert lines[1]["features"] == [0.9, 250.0]
+
+
+def test_main_stdin_bounded_detector_requires_explicit_bounds(monkeypatch) -> None:
+    import io
+
+    monkeypatch.setattr(sys, "stdin", io.StringIO("0.1,0.2\n0.3,0.4\n"))
+    with pytest.raises(ValueError, match="cannot pre-scan stdin"):
+        main(["--source", "-", "--detector", "half_space_trees", "--json-output"])
+
+
+def test_main_stdin_bounded_detector_accepts_explicit_bounds(monkeypatch, capsys) -> None:
+    import io
+
+    monkeypatch.setattr(sys, "stdin", io.StringIO("0.1,0.2\n0.3,0.4\n"))
+    rc = main(
+        [
+            "--source",
+            "-",
+            "--detector",
+            "half_space_trees",
+            "--detector-kwargs",
+            '{"feature_mins": [0.0, 0.0], "feature_maxes": [1.0, 1.0]}',
+            "--json-output",
+        ]
+    )
+    assert rc == 0
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line.strip()]
+    assert len(lines) == 2

@@ -20,7 +20,7 @@ authors = [
 maintainers = [
   {name = "Selim Firat Yilmaz", email = "yilmazselimfirat@gmail.com"}
 ]
-description = "Streaming anomaly detection in Python: 50+ online multivariate and univariate detectors (LODA, RRCF, Half-Space Trees, xStream, DAMP, SAND) with calibrated alerts, drift handling, and prequential evaluation."
+description = "Streaming anomaly detection in Python: 60+ online multivariate and univariate detectors (LODA, RRCF, Half-Space Trees, xStream, DAMP, SAND) with optional Rust kernels (up to 387× faster), calibrated alerts, drift handling, and prequential evaluation."
 readme = {file = "README.md", content-type = "text/markdown"}
 license = {file = "LICENSE"}
 keywords = [
@@ -44,6 +44,8 @@ keywords = [
   "mcp",
   "model context protocol",
   "mcp-server",
+  "rust",
+  "webassembly",
 ]
 classifiers = [
         'Development Status :: 5 - Production/Stable',

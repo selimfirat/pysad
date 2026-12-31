@@ -73,7 +73,8 @@ class PySADToScikitLearnAdapter(OutlierMixin, BaseEstimator):
         """
         if self.threshold is None:
             raise ValueError("Set threshold before calling decision_function or predict.")
-        return self.score_samples(X) + self.threshold
+        distances: NDArray[Any] = self.score_samples(X) + self.threshold
+        return distances
 
     def predict(self, X: NDArray[Any]) -> NDArray[Any]:
         """Label instances with the anomaly threshold.

@@ -142,7 +142,8 @@ def _moving_average(x: NDArray[Any], length: int) -> NDArray[Any]:
     cs = np.empty(x.shape[0] + 1, dtype=np.float64)
     cs[0] = 0.0
     np.cumsum(x - x0, out=cs[1:])
-    return x0 + (cs[length:] - cs[:-length]) / length
+    out: NDArray[Any] = x0 + (cs[length:] - cs[:-length]) / length
+    return out
 
 
 @lru_cache(maxsize=64)

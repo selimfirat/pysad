@@ -88,13 +88,15 @@ class SeasonalTrendDecomposer(BaseTransformer):
         else:
             self.window.append(X)
             self._window_sum = self._window_sum + X
-        return self._window_sum / len(self.window)
+        trend: NDArray[Any] = self._window_sum / len(self.window)
+        return trend
 
     def _trend(self) -> float | NDArray[Any]:
         if not self.window or self._window_sum is None:
             return 0.0
 
-        return self._window_sum / len(self.window)
+        trend: float | NDArray[Any] = self._window_sum / len(self.window)
+        return trend
 
     def _seasonal(self, phase: int) -> float | NDArray[Any]:
         if (

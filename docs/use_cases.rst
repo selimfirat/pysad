@@ -631,6 +631,24 @@ Used in research and industry
 
          Builds an event-driven real-time IoT data-quality monitoring framework evaluated on agricultural and aquaculture sensor streams directly on PySAD and River online anomaly detectors.
 
+   .. container:: research-card
+
+      .. rst-class:: domain-badge
+
+         Crypto Market Data · Direct Use
+
+      .. rst-class:: research-title
+
+         `Catching a Price Move on One Exchange <https://github.com/0xArchiveIO/examples/blob/main/crypto-anomaly-detection/price_gap_detection.ipynb>`_
+
+      .. rst-class:: research-venue
+
+         0xArchive · Open-Source Notebook
+
+      .. rst-class:: research-summary
+
+         Scores the gap between one-minute Bitcoin returns on Hyperliquid and Lighter with ``LODA`` and ``ConformalProbabilityCalibrator``, to catch price moves planted on one of the two exchanges.
+
 PySAD is also used as a standard streaming detector evaluation suite in core machine learning benchmarks—including *Online Isolation Forest* (`ICML 2024 <https://proceedings.mlr.press/v235/leveni24a.html>`_) and *Revisiting Streaming Anomaly Detection* (`Artificial Intelligence Review 2024 <https://doi.org/10.1007/s10462-024-10995-w>`_)—and has been cited in `60+ publications on Google Scholar <https://scholar.google.com/scholar?cites=3884618599898298487>`_.
 
 From prototype to production

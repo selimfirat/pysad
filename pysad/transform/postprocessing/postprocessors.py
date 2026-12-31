@@ -197,7 +197,8 @@ class AveragePostprocessor(_MeterPostprocessor):
             meter.sum = float(cumsum[-1])
             meter.num_items += len(arr)
             self._py_num_seen += len(arr)
-            return cumsum / counts
+            out: NDArray[Any] = cumsum / counts
+            return out
         return super().fit_transform(scores)
 
 

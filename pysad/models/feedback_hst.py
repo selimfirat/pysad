@@ -538,7 +538,10 @@ class FeedbackHST(BaseModel):
         if not np.any(active):
             return None
         active_rows = indices[active]
-        return sign * np.asarray(X_feat[active_rows].sum(axis=0)).ravel() / max(1, len(active_rows))
+        grad: NDArray[np.float64] = (
+            sign * np.asarray(X_feat[active_rows].sum(axis=0)).ravel() / max(1, len(active_rows))
+        )
+        return grad
 
     def _update_weights_from_feedback(
         self,

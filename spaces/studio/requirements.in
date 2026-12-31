@@ -7,7 +7,7 @@ uvicorn[standard]==0.55.0
 python-multipart==0.0.34
 # Transitive security floors (matching pyproject.toml / OSV).
 certifi>=2026.10.18
-orjson>=3.11.6
+orjson>=3.13.0
 pillow>=12.3.0
 # PySAD runtime dependencies (for installing the staged pysad wheel with --require-hashes).
 numpy==2.4.6
